@@ -4,6 +4,10 @@
 
 本文说明当前运行 Spring Boot 后端使用的 PostgreSQL 数据库。实际启动时使用 `server/src/main/resources/db/migration/` 的 Flyway 迁移；`deploy/postgresql/` 是独立的数据基础设施包，字段模型和 ID 类型不同，不能把两套脚本混合执行。
 
+V40 仅扩展 `review_requests` 的审核模式和决定来源约束，`TASK_MANAGER`、`TASK_RECIPIENT` 只允许用于 `TASK_CREATE`。历史行不回填、不重路由；新机制沿用带公司外键、禁止自审的 `review_steps`，关闭新入口不删除历史决定。依赖 V36 的员工职位与目录基线。
+
+V41 为二期 D 新增 `offline_deliveries`、`offline_delivery_participants`、`offline_delivery_commands`。前两者用复合公司外键关联客户、员工及线下记录；主记录存活动和交付的独立状态、对应时间及版本，约束要求交付不能早于活动结束。`review_requests` 增加 `OFFLINE_DELIVERY` 和同公司同记录的待审唯一索引；命令回执按公司、操作者及键隔离。应用回退前应先处理待审 D 申请，避免旧版本识别不了新审核类型；保留 V41 表和 Flyway 历史，不手工降级迁移。
+
 ## 使用约定
 
 - `company_id`：公司租户标识。所有业务表都必须沿公司外键关联，服务端查询还要额外执行角色和组织范围检查。
@@ -106,6 +110,20 @@ V22将旧待审步骤标记为SUPERSEDED并保留历史，每个申请至多一�
 | `ai_task_confirmations` | `job_version`, `action_index`, `request_hash`, `source_refs`, `response` | 原确认版本、0–2行动索引、规范化命令摘要、原来源和原响应；与TASK_CREATE审核同事务，重放前重验来源权限 |
 | `ai_map_nodes` | `owner_id`, `job_id`, `body` | 归用户所有的 AI 地图节点及来源 |
 | `ai_map_edges` | `owner_id`, `source_id`, `target_id`, `body` | 节点关系；复合外键保证节点属于同一用户和公司 |
+
+## 二期商城快照与来源（Issue #107）
+
+V39 在 `server` Flyway 新增三张表。
+
+| 表 | 标识与约束 | 数据 |
+| --- | --- | --- |
+| `commerce_imports` | `(company_id,id)` 主键，`(company_id,sha256)` 唯一 | 执行人、时间、原文件 SHA-256、会员及订单写入与跳过计数。复合外键限制执行人公司。 |
+| `commerce_members` | `(company_id,external_member_id)` 主键 | 会员等级、状态、加入和到期日、源更新时间、导入批次和文件行。 |
+| `commerce_orders` | `(company_id,external_order_id)` 主键，会员及批次复合外键限制同公司 | 可空会员 ID、下单时间、状态、币种、`numeric(19,4)` 原始金额、源更新时间、导入批次和文件行。 |
+
+公司行锁覆盖文件查重、快照写入、回执和审计，各表唯一键保证并发下的外部身份一致性。订单索引支持公司下单窗口和按商城会员查询。C 的 `customer_memberships.mall_member_id` 保存显式客户关联。导入方保留原文件并用 SHA-256 对照，服务端保存凭据及当前快照来源。
+
+客户与会员使用 V37/V38，商城导入使用 V39，任务申请使用 V40。回滚配套应用时保留 V39 表与数据。
 
 ## 开发规则
 
