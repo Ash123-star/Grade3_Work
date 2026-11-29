@@ -36,9 +36,11 @@ import java.time.LocalDate;
 @Tag(name = "commerce", description = "二期商城文件导入与经营概览")
 public class CommerceController {
     private final CommerceService commerce;
+    private final cn.workpanel.module.commerce.application.CommerceExportService exports;
 
-    public CommerceController(CommerceService commerce) {
+    public CommerceController(CommerceService commerce, cn.workpanel.module.commerce.application.CommerceExportService exports) {
         this.commerce = commerce;
+        this.exports = exports;
     }
 
     /** 当前公司 ACTIVE ADMIN 上传 JSON。文件指纹幂等，sourceUpdatedAt 为源版本，错误定位到记录。 */
@@ -86,9 +88,9 @@ public class CommerceController {
         return uncached(commerce.overview(Actor.current(request), params.filter()));
     }
 
-    /** 当前公司 ACTIVE ADMIN 分页读取同范围订单和来源。游标为偏移，末页为空。只读。 */
+    /** 当前公司 ACTIVE ADMIN 查询订单；FOUNDER仅能指定customerId回查关联订单。游标为偏移，末页为空。只读。 */
     @Operation(operationId = "listCommerceOrders", summary = "分页查询商城订单",
-            description = "与概览使用相同筛选条件；每条订单返回原始金额、导入凭据及文件行。无版本或幂等键参数。")
+            description = "ADMIN与概览共用筛选；FOUNDER必须指定本公司customerId且不能使用externalMemberId。其他角色403、跨公司客户404。每条订单返回原始金额、导入凭据及文件行。无版本或幂等键参数。")
     @ApiResponse(responseCode = "200", description = "商城订单分页", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "查询参数无效")
     @ApiResponse(responseCode = "403", description = "无商城权限")
@@ -98,6 +100,16 @@ public class CommerceController {
             HttpServletRequest request, @ParameterObject OrderParameters params,
             @RequestParam(defaultValue = "0") int cursor, @RequestParam(defaultValue = "20") int limit) {
         return uncached(commerce.orders(Actor.current(request), params.filter(), cursor, limit));
+    }
+
+    /** 当前公司在职ADMIN导出与订单列表相同筛选的全部订单，最多2000条，format=xlsx/csv。
+     * 原始金额按币种保留，不代表实收或退款额；无版本/幂等参数。无权限403，条件/超限400。
+     */
+    @GetMapping(value="/orders/export",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<byte[]> export(HttpServletRequest request,@ParameterObject OrderParameters params,@RequestParam(defaultValue="xlsx") String format) {
+        var file=exports.export(Actor.current(request),params.filter(),format);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(file.contentType()))
+            .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,org.springframework.http.ContentDisposition.attachment().filename(file.filename(),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body(file.bytes());
     }
 
     /** 当前公司 ACTIVE ADMIN 分页读取外部商城会员。未绑定客户返回空页。只读。 */

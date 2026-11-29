@@ -1,4 +1,7 @@
 import 'package:dio/dio.dart';
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'package:pandora_mobile/data/models/attachments.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
@@ -6,6 +9,27 @@ import 'package:pandora_mobile/core/state/providers.dart';
 
 typedef CrmRow = Map<String, dynamic>;
 typedef CrmPage = ({List<CrmRow> rows, int? next});
+
+final crmImportPickerProvider =
+    Provider<Future<SelectedAttachment?> Function()>(
+      (ref) => () async {
+        final result = await FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['xlsx', 'csv'],
+          allowMultiple: false,
+          withData: true,
+        );
+        if (result == null) return null;
+        final file = result.files.single;
+        if (file.bytes == null || file.size == 0 || file.size > 1048576) {
+          throw const ApiFailure(
+            FailureKind.validation,
+            '请选择1MB以内的Excel或CSV文件',
+          );
+        }
+        return SelectedAttachment(file.name, file.bytes!);
+      },
+    );
 
 final liveCrmDeniedProvider = StateProvider.autoDispose.family<bool, int>(
   (ref, epoch) => false,
@@ -27,6 +51,51 @@ class LiveCrmApi {
   final Dio _dio;
   final VoidCallback? _onDenied;
   static const _base = '/offline-deliveries';
+
+  ApiFailure _fileFailure(DioException error) {
+    final data = error.response?.data;
+    if (data is List<int>) {
+      try {
+        error.response?.data = jsonDecode(utf8.decode(data));
+      } catch (_) {
+        /* Non-JSON error uses the normal fallback. */
+      }
+    }
+    final failure = ApiFailure.fromDio(error);
+    if (failure.kind == FailureKind.unauthorized ||
+        failure.kind == FailureKind.forbidden) {
+      _onDenied?.call();
+    }
+    const fileCodes = {
+      'INVALID_IMPORT_FILE',
+      'INVALID_IMPORT_COLUMNS',
+      'IMPORT_FORMULA',
+      'IMPORT_LIMIT',
+      'EMPTY_IMPORT',
+      'IMPORT_TOO_LARGE',
+      'IMPORT_HAS_ERRORS',
+      'IMPORT_EXPIRED',
+    };
+    final payload = error.response?.data;
+    final explanation = failure.code == 'EXPORT_TOO_LARGE'
+        ? '超过2000条，请缩小筛选范围'
+        : fileCodes.contains(failure.code) &&
+              payload is Map &&
+              payload['message'] is String
+        ? payload['message'] as String
+        : null;
+    if (explanation != null) {
+      return ApiFailure(
+        failure.kind,
+        explanation,
+        code: failure.code,
+        statusCode: failure.statusCode,
+        traceId: failure.traceId,
+        retryAfter: failure.retryAfter,
+      );
+    }
+    return failure;
+  }
 
   Future<CrmRow> _request(
     String path, {
@@ -56,6 +125,7 @@ class LiveCrmApi {
       return response.data ??
           (throw const ApiFailure(FailureKind.server, '服务响应不完整'));
     } on DioException catch (error) {
+      if (path.startsWith('/customers/imports/')) throw _fileFailure(error);
       final failure = ApiFailure.fromDio(error);
       if (failure.kind == FailureKind.unauthorized ||
           failure.kind == FailureKind.forbidden) {
@@ -92,6 +162,53 @@ class LiveCrmApi {
   Future<CrmPage> customers(int cursor, String search, String kind) =>
       _page('/customers', cursor, {'search': search, 'kind': kind});
 
+  Future<CrmRow> previewCustomers(
+    SelectedAttachment file,
+    CancelToken cancel,
+  ) async {
+    try {
+      final response = await _dio.post<CrmRow>(
+        '/customers/imports/preview',
+        data: FormData.fromMap({
+          'file': MultipartFile.fromBytes(file.bytes, filename: file.name),
+        }),
+        cancelToken: cancel,
+      );
+      return response.data ??
+          (throw const ApiFailure(FailureKind.server, '服务响应不完整'));
+    } on DioException catch (error) {
+      throw _fileFailure(error);
+    }
+  }
+
+  Future<CrmRow> confirmCustomers(String id, bool skipInvalid, String key) =>
+      _request(
+        '/customers/imports/${Uri.encodeComponent(id)}/confirm',
+        body: {'skipInvalid': skipInvalid},
+        key: key,
+      );
+  Future<Uint8List> customerFile({
+    bool template = false,
+    String search = '',
+    String kind = '',
+    String format = 'xlsx',
+    required CancelToken cancel,
+  }) async {
+    try {
+      final response = await _dio.get<List<int>>(
+        template ? '/customers/imports/template' : '/customers/export',
+        queryParameters: template
+            ? null
+            : {'search': search, 'kind': kind, 'format': format},
+        options: Options(responseType: ResponseType.bytes),
+        cancelToken: cancel,
+      );
+      return Uint8List.fromList(response.data ?? []);
+    } on DioException catch (error) {
+      throw _fileFailure(error);
+    }
+  }
+
   String _customer(String id) => '/customers/${Uri.encodeComponent(id)}';
 
   Future<CrmRow> customer(String id) async {
@@ -126,6 +243,35 @@ class LiveCrmApi {
 
   Future<CrmRow> addProgress(String id, CrmRow body, String key) =>
       _request('${_customer(id)}/progress', body: body, key: key);
+
+  Future<CrmRow> saveEntry(
+    String id,
+    CrmRow body, {
+    String? entryId,
+    String? key,
+  }) => _request(
+    '${_customer(id)}/entries${entryId == null ? '' : '/${Uri.encodeComponent(entryId)}'}',
+    body: body,
+    key: key,
+    method: entryId == null ? 'POST' : 'PUT',
+  );
+
+  Future<List<CrmRow>> grants(String id) async =>
+      crmRows(await _read<List<dynamic>>('${_customer(id)}/grants'));
+
+  Future<CrmRow> saveGrants(
+    String id,
+    String recipient,
+    int version,
+    Set<String> resources,
+  ) => _request(
+    '${_customer(id)}/grants/${Uri.encodeComponent(recipient)}',
+    body: {'version': version, 'resources': resources.toList()..sort()},
+    method: 'PUT',
+  );
+
+  Future<CrmPage> people(int cursor, String search) =>
+      _page('/organization/people', cursor, {'search': search});
 
   Future<CrmPage> orders(String customerId, int cursor) =>
       _page('/commerce/orders', cursor, {'customerId': customerId});

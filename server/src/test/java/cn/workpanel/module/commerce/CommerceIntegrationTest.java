@@ -66,6 +66,9 @@ class CommerceIntegrationTest {
         assertEquals(1, receipt.path("members").path("applied").asInt());
         assertEquals(4, receipt.path("orders").path("applied").asInt());
         assertFalse(receipt.path("replayed").asBoolean());
+        var export=http.send(request("/commerce/orders/export?format=csv&currency=USD",admin).GET().build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,export.statusCode(),export.body());assertTrue(export.body().contains("order-c"));assertFalse(export.body().contains("order-b"));
+        assertEquals(403,http.send(request("/commerce/orders/export?format=csv",employee).GET().build(),HttpResponse.BodyHandlers.ofString()).statusCode());
         assertTrue(receipt.path("sha256").asText().matches("[0-9a-f]{64}"));
 
         String day = "from=2026-11-24&to=2026-11-24";
@@ -108,6 +111,27 @@ class CommerceIntegrationTest {
         call(200, "PUT", "/customers/" + customer + "/membership", admin, Map.of("mallMemberId", "not-imported", "version", 1));
         assertEquals(0, get(200, "/commerce/orders?" + filter, admin).path("total").asInt());
         assertEquals(0, get(200, "/commerce/members?" + filter, admin).path("total").asInt());
+    }
+
+    @Test void founderReadsOnlyCustomerBoundOrdersWithoutManagementPrivileges()throws Exception{
+        String founder=user(company,"FOUNDER","ACTIVE",false);
+        String customer=createCustomer(admin);
+        call(200,"PUT","/customers/"+customer+"/membership",founder,Map.of("mallMemberId","founder-member","level","金卡","version",0));
+        upload(200,admin,json.writeValueAsString(Map.of("members",List.of(member("founder-member")),"orders",List.of(order("founder-order","founder-member","PAID","CNY","1280",ORDERED,UPDATED)))));
+        var page=get(200,"/commerce/orders?customerId="+customer,founder);
+        assertEquals(1,page.path("total").asInt());assertEquals("founder-order",page.path("items").get(0).path("externalOrderId").asText());
+        assertEquals(1,get(200,"/commerce/orders?customerId="+customer+"&externalOrderId=founder-order",founder).path("total").asInt());
+        get(403,"/commerce/orders",founder);
+        get(403,"/commerce/orders?externalMemberId=founder-member",founder);
+        get(403,"/commerce/orders?customerId="+customer+"&externalMemberId=founder-member",founder);
+        get(403,"/commerce/orders?customerId="+customer,employee);
+        get(404,"/commerce/orders?customerId="+createCustomer(otherAdmin),founder);
+        get(403,"/commerce/overview?customerId="+customer,founder);
+        get(403,"/commerce/members?customerId="+customer,founder);
+        get(403,"/commerce/orders/export?customerId="+customer,founder);
+        upload(403,founder,"{}");
+        String initialFounder=user(company,"FOUNDER","ACTIVE",true);
+        get(403,"/commerce/orders?customerId="+customer,initialFounder);
     }
 
     @Test
@@ -238,7 +262,9 @@ class CommerceIntegrationTest {
     }
 
     private String createCustomer(String who) throws Exception {
-        return call(201, "POST", "/customers", who, Map.of("kind", "INDIVIDUAL", "name", "商城联调客户"))
+        String tenant=who.equals(otherAdmin)?otherCompany:company;
+        String founder=user(tenant,"FOUNDER","ACTIVE",false);
+        return call(201, "POST", "/customers", founder, Map.of("kind", "INDIVIDUAL", "name", "商城联调客户"))
                 .path("id").asText();
     }
 

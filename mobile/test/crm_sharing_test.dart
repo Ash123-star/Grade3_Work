@@ -1,0 +1,391 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pandora_mobile/core/state/providers.dart';
+import 'package:pandora_mobile/data/models/models.dart';
+import 'package:pandora_mobile/data/models/attachments.dart';
+import 'package:pandora_mobile/data/repositories/repository.dart';
+import 'package:pandora_mobile/features/crm/crm_live_workspace.dart';
+import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/theme/app_theme.dart';
+import 'support/flutter_sdk_assets.dart';
+
+const evidence = String.fromEnvironment('CRM_SCREENSHOTS');
+Future<void> capture(WidgetTester tester, String name) async {
+  if (evidence.isEmpty) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('crm-evidence')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    Directory(evidence).createSync(recursive: true);
+    File('$evidence/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+Future<void> tap(WidgetTester tester, String label) async {
+  final target = find.text(label).last;
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+class _Fixture {
+  _Fixture({this.founder = false});
+  final bool founder;
+  int version = 1, uploads = 0;
+  bool failUpload = true, failSubmit = true, failGrant = false;
+  bool failEntry = false;
+  final entryKeys = <String>[];
+  final submitKeys = <String>[];
+  final grantWrites = <Map<String, dynamic>>[];
+  final permissions = <String, Set<String>>{
+    'p1': {'field:phone'},
+  };
+  final entries = <Map<String, dynamic>>[];
+  final progress = <Map<String, dynamic>>[];
+  final profile = <String, dynamic>{'id': 'c', 'name': '山海客户'};
+  void handle(RequestOptions r, RequestInterceptorHandler h) {
+    void ok(dynamic data, [int status = 200]) =>
+        h.resolve(Response(requestOptions: r, statusCode: status, data: data));
+    void fail(int status, String code) => h.reject(
+      DioException.badResponse(
+        statusCode: status,
+        requestOptions: r,
+        response: Response(
+          requestOptions: r,
+          statusCode: status,
+          data: {'code': code, 'message': '暂时未完成，请重试'},
+        ),
+      ),
+    );
+    switch ((r.method, r.path)) {
+      case ('GET', '/customers'):
+        ok({
+          'items': [profile],
+          'total': 1,
+        });
+      case ('GET', '/customers/c'):
+        ok({
+          'customer': {
+            ...profile,
+            if (founder) ...{
+              'kind': 'INDIVIDUAL',
+              'phone': '13800000000',
+              'status': 'ACTIVE',
+              'version': version,
+            },
+          },
+          if (founder) 'membership': null,
+          if (founder) 'benefits': [],
+          'entries': entries,
+          'progress': progress,
+        });
+      case ('POST', '/customers/c/entries'):
+        entryKeys.add(r.headers['Idempotency-Key'] as String);
+        if (entries.isNotEmpty) {
+          ok(entries.last, 201);
+          return;
+        }
+        entries.add({
+          ...r.data as Map<String, dynamic>,
+          'id': 'e',
+          'version': 1,
+        });
+        version++;
+        if (failEntry) {
+          failEntry = false;
+          fail(503, 'UNAVAILABLE');
+          return;
+        }
+        ok(entries.last, 201);
+      case ('GET', '/customers/c/grants'):
+        ok([
+          for (final user in permissions.entries)
+            for (final key in user.value)
+              {
+                'recipientId': user.key,
+                'recipientName': user.key == 'p1' ? '陈同事' : '王同事',
+                'recipientStatus': 'ACTIVE',
+                'resource': key,
+              },
+        ]);
+      case ('GET', '/organization/people'):
+        ok({
+          'items': [
+            {
+              'id': 'p1',
+              'name': '陈同事',
+              'status': 'ACTIVE',
+              'role': 'EMPLOYEE',
+              'departmentName': '市场部',
+            },
+            {
+              'id': 'p2',
+              'name': '王同事',
+              'status': 'ACTIVE',
+              'role': 'EMPLOYEE',
+              'departmentName': '技术部',
+            },
+          ],
+          'total': 2,
+        });
+      case ('PUT', final path) when path.startsWith('/customers/c/grants/'):
+        final body = Map<String, dynamic>.from(r.data as Map);
+        if (failGrant) {
+          failGrant = false;
+          version++;
+          fail(409, 'VERSION_CONFLICT');
+          return;
+        }
+        if (body['version'] != version) {
+          fail(409, 'VERSION_CONFLICT');
+          return;
+        }
+        grantWrites.add(body);
+        permissions[path.split('/').last] = Set<String>.from(
+          body['resources'] as List,
+        );
+        version++;
+        ok({'version': version});
+      case ('POST', '/attachments'):
+        uploads++;
+        if (failUpload) {
+          failUpload = false;
+          fail(503, 'UNAVAILABLE');
+          return;
+        }
+        ok({'id': 'file', 'filename': 'proof.txt', 'size': 5});
+      case ('POST', '/customers/c/progress'):
+        submitKeys.add(r.headers['Idempotency-Key'] as String);
+        if (failSubmit) {
+          failSubmit = false;
+          fail(503, 'UNAVAILABLE');
+          return;
+        }
+        progress.add({
+          ...r.data as Map<String, dynamic>,
+          'id': 'prg',
+          'createdAt': '2026-11-28T00:00:00Z',
+          'attachments': [
+            {'id': 'file', 'filename': 'proof.txt', 'size': 5},
+          ],
+        });
+        ok(progress.last, 201);
+      case ('GET', '/attachments/file'):
+        h.resolve(
+          Response(
+            requestOptions: r,
+            statusCode: 200,
+            data: Uint8List.fromList('proof'.codeUnits),
+            headers: Headers.fromMap({
+              'content-disposition': ['attachment; filename="proof.txt"'],
+            }),
+          ),
+        );
+      default:
+        fail(500, 'UNEXPECTED');
+    }
+  }
+}
+
+Future<ProviderContainer> _mount(
+  WidgetTester tester,
+  _Fixture fixture, {
+  double width = 390,
+  double scale = 1,
+}) async {
+  await tester.binding.setSurfaceSize(Size(width, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final repository = HttpRepository('https://fixture.invalid/api', 'token');
+  repository.dio.interceptors.add(
+    InterceptorsWrapper(onRequest: fixture.handle),
+  );
+  final container = ProviderContainer(
+    overrides: [
+      httpRepositoryProvider.overrideWithValue(repository),
+      repositoryProvider.overrideWithValue(repository),
+      attachmentPickerProvider.overrideWithValue(
+        (_) async => [
+          SelectedAttachment(
+            'proof.txt',
+            Uint8List.fromList('proof'.codeUnits),
+          ),
+        ],
+      ),
+      attachmentSaverProvider.overrideWithValue((_, _) async => 'saved'),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.read(sessionProvider.notifier).state = Session(
+    id: 'user',
+    token: 'token',
+    role: fixture.founder ? UserRole.founder : UserRole.employee,
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: appTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: RepaintBoundary(
+            key: const ValueKey('crm-evidence'),
+            child: child!,
+          ),
+        ),
+        home: const LiveCrmWorkspace(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return container;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    if (evidence.isNotEmpty) {
+      await (FontLoader('Roboto')..addFont(
+            Future.value(
+              ByteData.sublistView(
+                File('C:/Windows/Fonts/msyh.ttc').readAsBytesSync(),
+              ),
+            ),
+          ))
+          .load();
+      await (FontLoader(
+        'TuantuanDisplay',
+      )..addFont(rootBundle.load('assets/fonts/GenSenRoundedTW-B.ttf'))).load();
+      await (FontLoader('MaterialIcons')..addFont(
+            Future.value(
+              ByteData.sublistView(
+                File(materialIconsFontPath).readAsBytesSync(),
+              ),
+            ),
+          ))
+          .load();
+    }
+  });
+  testWidgets('员工只读已分享字段，跟进上传失败可重试、提交保留幂等键，附件直接下载', (tester) async {
+    final fixture = _Fixture();
+    final container = await _mount(tester, fixture, width: 320, scale: 1.5);
+    expect(find.text('新增客户'), findsNothing);
+    await tap(tester, '山海客户');
+    expect(find.text('联系电话'), findsNothing);
+    expect(find.text('编辑档案'), findsNothing);
+    expect(find.text('会员'), findsNothing);
+    await tap(tester, '跟进');
+    await tap(tester, '写跟进');
+    await tap(tester, '提交跟进');
+    expect(find.text('请填写本次跟进'), findsOneWidget);
+    await tap(tester, '到访接待');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '跟进内容'),
+      '确认下次活动需求',
+    );
+    await tap(tester, '添加附件');
+    expect(find.text('重试上传'), findsOneWidget);
+    await tap(tester, '重试上传');
+    expect(fixture.uploads, 2);
+    await capture(tester, 'employee-followup-320-large');
+    await tap(tester, '提交跟进');
+    expect(find.text('确认下次活动需求'), findsOneWidget);
+    await tap(tester, '提交跟进');
+    expect(fixture.submitKeys, hasLength(2));
+    expect(fixture.submitKeys.toSet(), hasLength(1));
+    expect(fixture.progress.single['attachmentIds'], ['file']);
+    await tap(tester, 'proof.txt');
+    expect(find.text('附件已保存'), findsOneWidget);
+    container.read(sessionProvider.notifier).state = const Session(
+      id: 'another',
+      token: 'other',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('确认下次活动需求'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('创始人维护资料、多人员分享保留旧授权、管理页可撤销', (tester) async {
+    final fixture = _Fixture(founder: true)..failEntry = true;
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '新增资料');
+    await tester.enterText(find.widgetWithText(TextFormField, '资料名称'), '服务喜好');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '资料内容'),
+      '偏好安静的座位',
+    );
+    await tap(tester, '保存');
+    await tap(tester, '保存');
+    expect(fixture.entryKeys.toSet(), hasLength(1));
+    expect(find.text('偏好安静的座位'), findsOneWidget);
+    await capture(tester, 'founder-profile-390');
+    await tap(tester, '分享资料');
+    await tap(tester, '客户名称');
+    final colleague = find.widgetWithText(CheckboxListTile, '陈同事');
+    await tester.ensureVisible(colleague);
+    await tester.tap(colleague);
+    await tester.pumpAndSettle();
+    await tap(tester, '王同事');
+    await capture(tester, 'share-selection-390');
+    await tap(tester, '分享给2位同事');
+    expect(fixture.permissions['p1'], {'field:phone', 'field:name'});
+    expect(fixture.permissions['p2'], {'field:name'});
+    expect(fixture.grantWrites.map((w) => w['version']), [2, 3]);
+    await tap(tester, '分享资料');
+    await tap(tester, '2项资料 · 管理可见范围');
+    await tap(tester, '客户名称');
+    await tap(tester, '联系电话');
+    await tap(tester, '撤销访问');
+    await tap(tester, '撤销访问');
+    expect(fixture.permissions['p1'], isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('跟进退出前确认，取消退出保留输入', (tester) async {
+    await _mount(tester, _Fixture());
+    await tap(tester, '山海客户');
+    await tap(tester, '跟进');
+    await tap(tester, '写跟进');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '本次跟进'),
+      '尚未提交的跟进',
+    );
+    await tap(tester, '‹');
+    expect(find.text('放弃这次跟进？'), findsOneWidget);
+    await tap(tester, '取消');
+    expect(find.text('尚未提交的跟进'), findsOneWidget);
+    await tap(tester, '‹');
+    await tap(tester, '放弃跟进');
+    expect(find.text('尚未提交的跟进'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('分享冲突保留选择，明确回读后才允许再次提交', (tester) async {
+    final fixture = _Fixture(founder: true)..failGrant = true;
+    await _mount(tester, fixture, width: 320, scale: 1.5);
+    await tap(tester, '山海客户');
+    await tap(tester, '分享资料');
+    await tap(tester, '客户名称');
+    await tap(tester, '王同事');
+    await tap(tester, '分享给1位同事');
+    expect(find.text('核对最新权限'), findsOneWidget);
+    expect(fixture.grantWrites, isEmpty);
+    await tap(tester, '核对最新权限');
+    await tap(tester, '分享给1位同事');
+    expect(fixture.grantWrites.single['version'], 2);
+    expect(fixture.permissions['p2'], {'field:name'});
+    expect(tester.takeException(), isNull);
+  });
+}

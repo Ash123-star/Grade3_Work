@@ -100,7 +100,10 @@ public class CommerceService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<OrderView> orders(Actor actor, OrderFilter filter, int cursor, int limit) {
-        requireAccess(actor);
+        if("FOUNDER".equals(actor.role())) {
+            if(!"ACTIVE".equals(actor.status())||actor.mustChange())throw ApiError.forbidden();
+            if(filter.customerId()==null||filter.customerId().isBlank()||filter.externalMemberId()!=null)throw ApiError.forbidden();
+        } else requireAccess(actor);
         Business.page(cursor, limit);
         return scope(actor, filter).map(scope -> repository.orders(actor.company(), scope, cursor, limit))
                 .orElseGet(() -> new PageResponse<>(List.of(), 0, null));

@@ -23,6 +23,14 @@ class CustomerMigrationUpgradeTest {
     @AfterEach void dropTestSchema() {
         sql.execute("DROP SCHEMA IF EXISTS "+schema+" CASCADE");
     }
+    @Test void upgradesV47WithoutChangingProfiles(){
+        flyway("47").migrate();
+        sql.update("INSERT INTO "+schema+".customers(id,company_id,kind,name) VALUES ('keep','default','INDIVIDUAL','Keep')");
+        var before=sql.queryForList("SELECT * FROM "+schema+".customers WHERE id='keep'");
+        assertEquals(1,flyway("48").migrate().migrationsExecuted);flyway("48").validate();
+        assertEquals(before,sql.queryForList("SELECT * FROM "+schema+".customers WHERE id='keep'"));
+        assertEquals(0,sql.queryForObject("SELECT count(*) FROM "+schema+".customer_import_batches",Integer.class));
+    }
 
     @Test void upgradesV36WithoutChangingExistingRowsAndEnforcesReceiptOwnership() {
         flyway("36").migrate();
@@ -44,6 +52,28 @@ class CustomerMigrationUpgradeTest {
         assertOwnershipViolation(()->sql.update(insert,"wrong-customer","default","different","different"));
         assertOwnershipViolation(()->sql.update(insert,"wrong-company","other","other-customer","different"));
         assertEquals(1,sql.queryForObject("SELECT count(*) FROM "+schema+".customer_benefit_redemptions",Integer.class));
+    }
+
+    @Test void upgradesV45WithoutSharingExistingCustomerData() {
+        flyway("45").migrate();
+        sql.update("INSERT INTO "+schema+".customers(id,company_id,kind,name,note) VALUES ('legacy-customer','default','INDIVIDUAL','Legacy','Private')");
+        var before=sql.queryForList("SELECT * FROM "+schema+".customers WHERE id='legacy-customer'");
+        assertEquals(1,flyway("46").migrate().migrationsExecuted);
+        assertEquals(before,sql.queryForList("SELECT * FROM "+schema+".customers WHERE id='legacy-customer'"));
+        assertEquals(0,sql.queryForObject("SELECT count(*) FROM "+schema+".customer_entry_grants",Integer.class));
+        assertEquals(0,sql.queryForObject("SELECT count(*) FROM "+schema+".customer_entries",Integer.class));
+        flyway("46").validate();
+    }
+
+    @Test void upgradesV46WithoutInventingProgressAttachments() {
+        flyway("46").migrate();
+        sql.update("INSERT INTO "+schema+".customers(id,company_id,kind,name) VALUES ('legacy','default','INDIVIDUAL','Legacy')");
+        sql.update("INSERT INTO "+schema+".customer_progress(id,company_id,customer_id,stage,actor_id) VALUES ('progress','default','legacy','Contact','legacy-author')");
+        var before=sql.queryForList("SELECT * FROM "+schema+".customer_progress");
+        assertEquals(1,flyway("47").migrate().migrationsExecuted);
+        assertEquals(before,sql.queryForList("SELECT * FROM "+schema+".customer_progress"));
+        assertEquals(0,sql.queryForObject("SELECT count(*) FROM "+schema+".customer_progress_attachments",Integer.class));
+        flyway("47").validate();
     }
 
     @Test void preservesLegacyRedemptionsWhenExactCountersCannotBeRecovered() {

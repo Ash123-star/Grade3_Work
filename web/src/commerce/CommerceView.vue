@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElConfigProvider, ElDatePicker } from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import 'element-plus/es/components/date-picker/style/css';
-import { CommerceError, commerceApi, memberStatuses, orderStatuses } from './api';
+import { CommerceError, commerceApi, exportCommerceOrders, memberStatuses, orderStatuses } from './api';
 import type { Member, Order, OrderGroup, Overview, Page, Receipt } from './api';
 import CommerceReference from './CommerceReference.vue';
 import './commerce.css';
@@ -42,6 +42,16 @@ const orderPanel = ref<HTMLElement | null>(null);
 const orderHeading = ref<HTMLElement | null>(null);
 let readTask: AbortController | undefined;
 let retryRead: (() => void) | undefined;
+const exporting=ref(false),exportError=ref(''),exportFormat=ref('xlsx');
+let exportTask:AbortController|undefined;
+async function exportOrders(){
+  if(exporting.value||loading.value)return;
+  const request=new AbortController();exportTask=request;exporting.value=true;exportError.value='';
+  const selected=group.value;
+  try{await exportCommerceOrders({...applied,...(selected?{status:selected.status,currency:selected.currency}:{}),format:exportFormat.value},request.signal);}
+  catch(error){if(!request.signal.aborted)handleError(error,exportError);}
+  finally{if(exportTask===request)exporting.value=false;}
+}
 
 const file = ref<File | null>(null);
 const importing = ref(false);
@@ -232,6 +242,7 @@ async function importFile() {
 function previous(cursor: string, pageSize: number) { return String(Math.max(0, Number(cursor) - pageSize)); }
 onMounted(loadOverview);
 onBeforeUnmount(() => {
+  exportTask?.abort();
   readTask?.abort();
   importTask?.abort();
 });
@@ -305,7 +316,10 @@ onBeforeUnmount(() => {
             </p>
           </div>
           <button v-if="group" type="button" :disabled="loading" @click="loadOrders(allOrdersCursor, null)">返回全部订单</button>
+          <label>导出格式 <select v-model="exportFormat" :disabled="exporting"><option value="xlsx">Excel</option><option value="csv">CSV</option></select></label>
+          <button type="button" :disabled="loading || exporting || !orders?.total" @click="exportOrders">{{ exporting ? '正在导出…' : '导出当前筛选' }}</button>
         </div>
+        <p v-if="exportError" role="alert">{{ exportError }}</p>
         <template v-if="orders">
           <nav v-if="orders.total" class="pagination commerce-order-pagination" aria-label="订单分页">
             <span>共 {{ orders.total }} 笔<template v-if="orderPageCount > 1"> · 第 {{ orderPage }}/{{ orderPageCount }} 页</template></span>
