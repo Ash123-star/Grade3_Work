@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 import 'package:pandora_mobile/features/calendar/calendar_content.dart';
 import 'package:pandora_mobile/features/calendar/holiday_data.dart';
 import 'support/local_test_state.dart';

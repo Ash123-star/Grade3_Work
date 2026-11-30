@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
 // Semantic colors and geometry match crm-customer-workspace.css.
@@ -488,11 +489,11 @@ Widget crmEmpty(
   padding: const EdgeInsets.fromLTRB(6, 32, 6, 22),
   child: Column(
     children: [
-      Image.asset(
+      OssAssetImage(
         'assets/generated_ui/sunshine/${useStatusIcon ? 'icons' : 'mascots'}/$icon.png',
         width: 100,
         height: 100,
-        excludeFromSemantics: true,
+        fallback: const SizedBox.square(dimension: 100),
       ),
       crmGap,
       crmText(title, 20, rounded: true, align: TextAlign.center),

@@ -1,3 +1,4 @@
+import 'support/test_fonts.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -7,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/features/dashboard/dashboard_home.dart';
+import 'package:pandora_mobile/features/home/dashboard_home.dart';
 import 'package:pandora_mobile/features/personal_todos/application/todo_providers.dart';
 import 'package:pandora_mobile/features/personal_todos/data/personal_todo.dart';
 import 'package:pandora_mobile/features/personal_todos/data/todo_repository.dart';
@@ -20,8 +21,8 @@ void main() {
     for (final scale in [1.0, 1.5]) {
       testWidgets('home real widgets fit $width / $scale', (t) async {
         for (final entry in {
-          'Roboto': 'assets/fonts/GenSenRoundedTW-B.ttf',
-          'TuantuanDisplay': 'assets/fonts/GenSenRoundedTW-B.ttf',
+          'Roboto': optionalDisplayFontPath() ?? '',
+          'TuantuanDisplay': optionalDisplayFontPath() ?? '',
           'MaterialIcons': materialIconsFontPath,
         }.entries) {
           await (FontLoader(entry.key)..addFont(

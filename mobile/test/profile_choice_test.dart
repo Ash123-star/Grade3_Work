@@ -1,11 +1,11 @@
-import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
-import 'package:pandora_mobile/features/dashboard/own_profile_page.dart';
+import 'package:pandora_mobile/features/profile/own_profile_page.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
 class ProfileRepository implements Repository {

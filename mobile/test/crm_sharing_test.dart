@@ -1,3 +1,4 @@
+import 'support/test_fonts.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
@@ -11,7 +12,7 @@ import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/attachments.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
 import 'package:pandora_mobile/features/crm/crm_live_workspace.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'support/flutter_sdk_assets.dart';
 
@@ -264,9 +265,7 @@ void main() {
             ),
           ))
           .load();
-      await (FontLoader(
-        'TuantuanDisplay',
-      )..addFont(rootBundle.load('assets/fonts/GenSenRoundedTW-B.ttf'))).load();
+      await loadOptionalTestFonts(const ['TuantuanDisplay']);
       await (FontLoader('MaterialIcons')..addFont(
             Future.value(
               ByteData.sublistView(

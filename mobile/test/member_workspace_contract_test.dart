@@ -11,7 +11,7 @@ import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
 
 import 'support/local_test_state.dart';
-import 'package:pandora_mobile/features/dashboard/member_workspace.dart';
+import 'package:pandora_mobile/features/profile/member_workspace.dart';
 
 class _MemberAdapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];

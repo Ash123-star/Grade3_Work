@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/core/state/local_state.dart';
 import 'package:pandora_mobile/data/local/draft_store.dart';
@@ -14,16 +13,16 @@ import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/log_edit_window.dart';
 import 'package:pandora_mobile/data/models/task_display.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'package:pandora_mobile/data/models/attachments.dart';
 import 'package:pandora_mobile/data/models/diary_task_links.dart';
-import 'package:pandora_mobile/shared/diary_task_links.dart';
-import 'package:pandora_mobile/shared/premium_pickers.dart';
-import 'package:pandora_mobile/shared/task_label_selector.dart';
-import 'package:pandora_mobile/shared/organization_directory.dart';
+import 'package:pandora_mobile/shared/widgets/diary_task_links.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/task_label_selector.dart';
+import 'package:pandora_mobile/shared/pickers/organization_directory.dart';
 import 'package:pandora_mobile/theme/home_paper_theme.dart';
 import 'catalog.dart';
 
@@ -1550,10 +1549,20 @@ class _FormPageState extends ConsumerState<FormPage> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(14),
-                        child: Image.asset(
+                        child: OssAssetImage(
                           'assets/icon_desktop.png',
                           width: 46,
                           height: 46,
+                          fallback: Container(
+                            width: 46,
+                            height: 46,
+                            color: SunnyPalette.primary,
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.wb_sunny_rounded,
+                              color: SunnyPalette.ink,
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1856,7 +1865,7 @@ class _FormPageState extends ConsumerState<FormPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const DogPose(index: DogAssets.resting, size: 52),
+                const SunshineMascot(pose: 'empty', size: 52),
               ],
             ),
             const SizedBox(height: 16),
@@ -2337,7 +2346,7 @@ class _PersonPickerState extends ConsumerState<PersonPicker> {
                               style: paper.heading(22),
                             ),
                           ),
-                          const DogAvatar(index: DogAssets.friendly, size: 36),
+                          const SunshineMascot(pose: 'welcome', size: 36),
                         ],
                       ),
                     ),

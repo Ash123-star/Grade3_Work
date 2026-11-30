@@ -4,7 +4,7 @@ import 'package:pandora_mobile/data/repositories/calendar_tasks.dart';
 import 'calendar_month_retention.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
 import 'package:pandora_mobile/data/repositories/complete_list.dart';
 import 'package:pandora_mobile/core/config.dart';
@@ -20,21 +20,6 @@ final sseClientProvider = Provider<SseClient?>((ref) {
   ref.onDispose(() => client.dio.close(force: true));
   return client;
 });
-final sseNotificationStreamProvider = StreamProvider.autoDispose<ServerEvent>((
-  ref,
-) {
-  final client = ref.watch(sseClientProvider);
-  return client == null
-      ? const Stream<ServerEvent>.empty()
-      : client.notifications();
-});
-final aiJobStreamProvider = StreamProvider.autoDispose
-    .family<ServerEvent, String>((ref, jobId) {
-      final client = ref.watch(sseClientProvider);
-      return client == null
-          ? const Stream<ServerEvent>.empty()
-          : client.aiJob(jobId);
-    });
 
 final sessionProvider = StateProvider<Session>(
   (ref) => AppConfig.mock

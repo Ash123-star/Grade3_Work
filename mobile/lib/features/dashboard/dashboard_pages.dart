@@ -1,21 +1,20 @@
-import 'package:pandora_mobile/shared/sibling_swipe.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/navigation/sibling_swipe.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/tenure.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
-import 'package:pandora_mobile/shared/curated_assets.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/assets/curated_assets.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/features/calendar/calendar_content.dart';
-export 'dashboard_home.dart';
-export 'logs_page.dart';
+export 'package:pandora_mobile/features/home/dashboard_home.dart';
+export 'package:pandora_mobile/features/logs/logs_page.dart';
 export 'package:pandora_mobile/features/ai_map/ai_map_page.dart';
 
 String dayLabel(DateTime d) =>

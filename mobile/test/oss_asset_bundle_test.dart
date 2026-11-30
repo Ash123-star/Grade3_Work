@@ -185,9 +185,86 @@ void main() {
       await bundle.initialize(enabled: false);
       expect(text(await bundle.load('assets/art.svg')), 'local');
       expect(adapter.paths, isEmpty);
-      await bundle.initialize();
+    await bundle.initialize();
       expect(text(await bundle.load('attachments/private-id')), 'local');
       expect(adapter.paths, ['/assets/manifest']);
     },
   );
+
+  test(
+    'loadDisplayFont loads OSS GenSenRounded even when FontManifest omits TuantuanDisplay',
+    () async {
+      final manifestBytes = utf8.encode(jsonEncode([]));
+      final fontBytes = utf8.encode('fake-ttf-bytes');
+      final manifestHash = (await Sha256().hash(
+        manifestBytes,
+      )).bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      final fontHash = (await Sha256().hash(
+        fontBytes,
+      )).bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      final payload = {
+        'release': 'test-v2',
+        'items': [
+          {
+            'path': 'fonts/FontManifest.json',
+            'hash': manifestHash,
+            'size': manifestBytes.length,
+            'mime': 'application/json',
+          },
+          {
+            'path': 'assets/fonts/GenSenRoundedTW-B.ttf',
+            'hash': fontHash,
+            'size': fontBytes.length,
+            'mime': 'font/ttf',
+          },
+        ],
+      };
+      final paths = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _MultiProductAdapter(payload, {
+          '/assets/test-v2/fonts/FontManifest.json': manifestBytes,
+          '/assets/test-v2/assets/fonts/GenSenRoundedTW-B.ttf': fontBytes,
+        }, paths);
+      final bundle = OssAssetBundle(
+        client: dio,
+        fallback: LocalAssets(),
+        cache: MemoryProductCache(),
+      );
+      await bundle.initialize();
+      await bundle.loadDisplayFont();
+      expect(
+        paths,
+        contains('/assets/test-v2/assets/fonts/GenSenRoundedTW-B.ttf'),
+      );
+    },
+  );
+}
+
+class _MultiProductAdapter implements HttpClientAdapter {
+  _MultiProductAdapter(this.manifest, this.files, this.paths);
+  final Map<String, dynamic> manifest;
+  final Map<String, List<int>> files;
+  final List<String> paths;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    paths.add(options.path);
+    if (options.path == '/assets/manifest') {
+      return ResponseBody.fromString(
+        jsonEncode(manifest),
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    }
+    return ResponseBody.fromBytes(files[options.path]!, 200);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

@@ -1,5 +1,5 @@
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 
 /// Stable records for workflow tests; independent of the rotating demo catalog.
 DemoStore workflowFixture() => DemoStore()

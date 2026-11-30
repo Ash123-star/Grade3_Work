@@ -1,4 +1,5 @@
-import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'support/test_fonts.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'support/flutter_sdk_assets.dart';
 import 'support/local_test_state.dart';
 import 'dart:async';
@@ -1085,7 +1086,7 @@ void main() {
       ..addFont(
         Future.value(
           ByteData.sublistView(
-            File('assets/fonts/GenSenRoundedTW-B.ttf').readAsBytesSync(),
+            File(optionalDisplayFontPath() ?? '').readAsBytesSync(),
           ),
         ),
       );

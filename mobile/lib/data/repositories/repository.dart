@@ -348,8 +348,8 @@ class HttpRepository implements Repository {
     'dashboard/personal' => '/dashboard/personal',
     'organization' ||
     'organization/admin' ||
-    'organization/task-proposal-people' => '/organization/task-proposal-people',
     'organization/dispatch-people' => '/organization/people',
+    'organization/task-proposal-people' => '/organization/task-proposal-people',
     'audit' => '/organization/audit',
     'analytics' => '/analytics',
     'ai-maps' => '/ai-maps',

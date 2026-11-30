@@ -1,19 +1,17 @@
-import 'package:pandora_mobile/features/dashboard/server_analytics_page.dart';
 export 'package:pandora_mobile/features/calendar/calendar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/core/config.dart';
 import 'package:pandora_mobile/data/repositories/complete_list.dart';
-import 'package:pandora_mobile/shared/diary_task_links.dart';
+import 'package:pandora_mobile/shared/widgets/diary_task_links.dart';
 
 class AiGraph extends ConsumerStatefulWidget {
   const AiGraph({super.key});
@@ -184,12 +182,6 @@ class _GraphLines extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class AnalyticsPage extends StatelessWidget {
-  const AnalyticsPage({super.key});
-  @override
-  Widget build(BuildContext context) => const ServerAnalyticsPage();
-}
-
 class HelpPage extends StatefulWidget {
   const HelpPage({super.key});
   @override
@@ -334,7 +326,10 @@ class _GuidePageState extends State<GuidePage> {
     child: PageBody(
       children: [
         const SizedBox(height: 32),
-        DogPose(index: [0, 5, 10, 14][step], size: 120),
+        SunshineMascot(
+          pose: ['welcome', 'welcome', 'journal', 'empty'][step],
+          size: 120,
+        ),
         const SizedBox(height: 24),
         Text(
           pages[step].$2,
@@ -576,44 +571,6 @@ class DiaryVersionPage extends ConsumerWidget {
           },
         ),
   );
-}
-
-class ReportSummary extends ConsumerWidget {
-  const ReportSummary({super.key});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(datedRecordsProvider('logs'))
-      .when(
-        loading: () => const SunnyLoadingIndicator(),
-        error: (e, s) => Text('$e'),
-        data: (page) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SectionHeader('工作回顾'),
-            PaperSurface(
-              color: CuteTokens.blue,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '本期提交 ${page.items.length} 份日报',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  for (final r in page.items)
-                    Text('• ${r.fields['今日工作'] ?? r.title}'),
-                  if (page.items.isEmpty) const Text('切换日期范围查看历史工作。'),
-                ],
-              ),
-            ),
-            const SectionHeader('关注的问题'),
-            for (final r in page.items)
-              if ('${r.fields['遇到的阻碍'] ?? ''}'.isNotEmpty)
-                Text('• ${r.fields['遇到的阻碍']}'),
-            const SectionHeader('日报来源'),
-          ],
-        ),
-      );
 }
 
 final reportPeriodProvider = StateProvider<String>((ref) => '周');

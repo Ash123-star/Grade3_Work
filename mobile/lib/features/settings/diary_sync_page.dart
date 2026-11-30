@@ -9,10 +9,10 @@ import '../../data/local/draft_store.dart';
 import '../../data/models/models.dart';
 import '../../data/models/diary_task_links.dart';
 import '../../data/repositories/complete_list.dart';
-import '../../shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import '../../shared/widgets.dart';
-import '../../shared/premium_pickers.dart';
-import '../dashboard/diary_composer_sheet.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
+import 'package:pandora_mobile/features/logs/diary_composer_sheet.dart';
 
 String diaryDayKey(DateTime day) => DraftLocation.diary('', day).object;
 

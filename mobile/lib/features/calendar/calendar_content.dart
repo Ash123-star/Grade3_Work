@@ -13,9 +13,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 
 class CalendarEvent {
   const CalendarEvent(
@@ -882,7 +882,6 @@ class _MonthGrid extends StatelessWidget {
     return PaperSurface(
       key: const ValueKey('calendar-month-grid'),
       decorated: true,
-      skin: TuantuanAssets.surfaces['warm'],
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: LayoutBuilder(
         builder: (context, constraints) {

@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/core/config.dart';
 
 import 'crm_components.dart';
-import 'crm_demo_store.dart';
-import 'crm_editor.dart';
+import 'package:pandora_mobile/mock/crm_demo_store.dart';
+import 'package:pandora_mobile/mock/crm_editor.dart';
 import 'crm_live_workspace.dart';
 
 class CrmWorkspacePage extends ConsumerWidget {

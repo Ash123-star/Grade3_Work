@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/state/providers.dart';
 import '../../data/models/models.dart';
-import '../../shared/generated_assets.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import '../../theme/home_paper_theme.dart';
 
 class HomeSummaryCard extends ConsumerWidget {

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'calendar_schedule.dart';
 
 /// Owns form state until the dialog route (including its exit animation) is

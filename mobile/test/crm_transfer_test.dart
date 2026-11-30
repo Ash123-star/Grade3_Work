@@ -1,3 +1,4 @@
+import 'support/test_fonts.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -13,7 +14,7 @@ import 'package:pandora_mobile/data/models/attachments.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
 import 'package:pandora_mobile/features/crm/crm_live_api.dart';
 import 'package:pandora_mobile/features/crm/crm_live_workspace.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'support/flutter_sdk_assets.dart';
 
@@ -215,9 +216,7 @@ void main() {
             ),
           ))
           .load();
-      await (FontLoader(
-        'TuantuanDisplay',
-      )..addFont(rootBundle.load('assets/fonts/GenSenRoundedTW-B.ttf'))).load();
+      await loadOptionalTestFonts(const ['TuantuanDisplay']);
     }
   });
   testWidgets('导出失败显示服务端原因，不保存错误文件，重试可恢复', (tester) async {
