@@ -1,7 +1,9 @@
 .git
-.codex
+.agents
 .claude
-.codebuddy
+docs
+openspec
+infra
 mobile
 server/target
 **/.env
