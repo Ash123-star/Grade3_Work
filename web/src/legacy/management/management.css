@@ -1,3 +1,5 @@
+* { box-sizing: border-box; }
+body { margin: 0; }
 .admin-app, .management-drawer { --el-color-primary: #18745f; --el-color-primary-light-3: #509e8a; --el-color-primary-light-5: #8bbfb0; --el-color-primary-light-7: #bbdcd1; --el-color-primary-light-8: #d6eae2; --el-color-primary-light-9: #edf6f1; --el-color-primary-dark-2: #105e4d; --el-font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; --el-border-radius-base: 7px; --el-text-color-primary: #263b36; --el-color-success: #267b61; --el-color-warning: #996020; color: #263b36; font-family: var(--el-font-family); letter-spacing: 0; line-height: 1.6; }
 .admin-app { min-height: 100vh; background: #f6f8f5; }
 .admin-app .sidebar-section-label, .admin-app .sidebar-brand small, .admin-app .sidebar-bottom small,

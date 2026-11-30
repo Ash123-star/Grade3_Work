@@ -1,6 +1,6 @@
-import {workFixture, workPage, workCapabilities} from './workFixtures';
+import {workFixture, workPage} from './workFixtures';
 import {test, expect, type Page} from '@playwright/test';
-import {readWorkEvents, WorkEventCursor} from '../src/workEvents';
+import {readWorkEvents, WorkEventCursor} from '../../src/legacy/ai-workspace/workEvents';
 
 test('stream parses split UTF8 and CRLF and rejects duplicate or older cursors', async () => {
   const text=': connected\r\n\r\nid: 9007199254740993\r\nevent: change\r\ndata:{"version":4,\r\ndata: "title":"报价单 hello world"}\r\n\r\n';

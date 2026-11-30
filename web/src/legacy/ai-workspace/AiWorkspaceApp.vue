@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { VueFlow } from '@vue-flow/core';
+import '@vue-flow/core/dist/style.css';
+import '@vue-flow/core/dist/theme-default.css';
+import './ai-workspace.css';
+import { initializeProductAssets } from '../../shared/assets';
 import WorkBench from './WorkBench.vue';
+void initializeProductAssets();
 type Data = Record<string, any>;
 const token = ref(sessionStorage.getItem('workpanel-token') ?? '');
 const account = ref(''), password = ref(''), error = ref(''), message = ref(''), busy = ref(false);

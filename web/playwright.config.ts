@@ -1,15 +1,13 @@
 import { defineConfig } from '@playwright/test';
+import { chromeLaunchOptions } from './playwright.shared';
 
 export default defineConfig({
-  testDir: './tests',
-  testIgnore: '**/admin/**',
+  testDir: './tests/legacy',
+  outputDir: '../output/web-e2e/legacy',
   timeout: 30000,
   use: {
     baseURL: 'http://127.0.0.1:5178',
-    launchOptions: {
-      executablePath: process.env.CHROME_PATH ||
-        (process.platform === 'win32' ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : undefined),
-    },
+    launchOptions: chromeLaunchOptions,
   },
   webServer: {
     command: 'npm run dev -- --port 5178 --strictPort',

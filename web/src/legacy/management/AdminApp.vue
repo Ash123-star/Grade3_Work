@@ -5,6 +5,8 @@ import { ElButton, ElForm, ElFormItem, ElInput, ElAlert, ElIcon, ElDropdown, ElD
 import { User, OfficeBuilding, ArrowRight, SwitchButton, Lock, UserFilled, ArrowDown, CircleCheck } from '@element-plus/icons-vue';
 import { useSession } from './session';
 import { api, errorMessage } from './api';
+import 'element-plus/dist/index.css';
+import './management.css';
 const session = useSession(), route = useRoute();
 const account = ref(''), password = ref(''), newPassword = ref(''), oldPassword = ref(''), busy = ref(false), localError = ref('');
 const isAccounts = computed(() => route.path !== '/admin/company-items');

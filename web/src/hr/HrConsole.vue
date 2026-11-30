@@ -204,3 +204,6 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
 .hr-shell textarea{min-height:70px;resize:vertical}.hr-shell :focus-visible{outline:2px solid #376b57;outline-offset:2px}
 @media(max-width:480px){.hr-shell{padding:16px}.hr-header h1{font-size:22px}.hr-shell article{padding:12px}}
 </style>
+<style>
+html,body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#f7f8f5;color:#1d2b24}
+</style>

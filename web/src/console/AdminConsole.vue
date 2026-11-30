@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, ref } from 'vue';
 import { nameError, phoneError } from './employee-input';
 type Row = Record<string, any>;
-const CommerceView = defineAsyncComponent(() => import('./commerce/CommerceView.vue'));
+const CommerceView = defineAsyncComponent(() => import('../commerce/CommerceView.vue'));
 const commercePage = ['/commerce', '/commerce/'].includes(window.location.pathname);
 const titles: Record<string, string> = { employees: '员工与账号', priorities: '公司重要事项', history: '修改记录', reviews: '申请与审核' };
 const restoredSection = new URLSearchParams(window.location.search).get('section') ?? '';

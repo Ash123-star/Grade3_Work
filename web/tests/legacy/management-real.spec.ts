@@ -13,7 +13,7 @@ test('real management confirms membership and publishes company items through in
   const failures: string[] = [];
   for (const page of [author, reviewer]) page.on('pageerror', e => failures.push(e.message));
   async function login(page: Page, account: string) {
-    await page.goto('http://127.0.0.1:5173/admin/accounts');
+    await page.goto('/admin/accounts');
     await page.getByLabel('账号', { exact: true }).fill(account);
     await page.getByLabel('密码', { exact: true }).fill(password!);
     await page.getByRole('button', { name: '登录工作台' }).click();
@@ -46,10 +46,10 @@ test('real management confirms membership and publishes company items through in
     await author.getByRole('button', { name: '刷新账号列表' }).click();
     await expect(targetRow()).toContainText('已启用');
     await expect(targetRow()).toContainText('验收部门');
-    const employeeLogin = await first.request.post('http://127.0.0.1:5173/api/auth/login', { data: { account: fixture.employee, password } });
+    const employeeLogin = await first.request.post('/api/auth/login', { data: { account: fixture.employee, password } });
     expect(employeeLogin.ok()).toBeTruthy();
     const employeeToken = (await employeeLogin.json()).token;
-    const scope = await first.request.get('http://127.0.0.1:5173/api/organization/people', { headers: { Authorization: `Bearer ${employeeToken}` } });
+    const scope = await first.request.get('/api/organization/people', { headers: { Authorization: `Bearer ${employeeToken}` } });
     expect(scope.ok()).toBeTruthy();
 
     await author.getByRole('link', { name: '公司十大重要事项' }).click();
@@ -65,7 +65,7 @@ test('real management confirms membership and publishes company items through in
     await approve('系统验收：新增年度重点');
     await author.getByRole('button', { name: '刷新事项列表' }).click();
     await expect(author.locator('.priority-preview')).toContainText('系统验收：年度重点');
-    const publicItems = await first.request.get('http://127.0.0.1:5173/api/dashboard/company', { headers: { Authorization: `Bearer ${employeeToken}` } });
+    const publicItems = await first.request.get('/api/dashboard/company', { headers: { Authorization: `Bearer ${employeeToken}` } });
     expect(publicItems.ok()).toBeTruthy();
     expect((await publicItems.json()).items[0].title).toBe('系统验收：年度重点');
     expect(await author.evaluate(() => (window as unknown as { xss?: boolean }).xss)).toBeUndefined();
@@ -89,7 +89,7 @@ test('real management confirms membership and publishes company items through in
     await author.getByRole('button', { name: '提交事项审核' }).click();
     await expect(author.getByText('事项已提交审核，审核通过后更新公司展示')).toBeVisible();
     await approve('系统验收：归档年度重点');
-    const archivedItems = await first.request.get('http://127.0.0.1:5173/api/dashboard/company', { headers: { Authorization: `Bearer ${employeeToken}` } });
+    const archivedItems = await first.request.get('/api/dashboard/company', { headers: { Authorization: `Bearer ${employeeToken}` } });
     expect((await archivedItems.json()).total).toBe(0);
     await author.getByRole('link', { name: '账号管理' }).click();
     await author.setViewportSize({ width: 1440, height: 900 });
@@ -108,7 +108,7 @@ test('real management confirms membership and publishes company items through in
     await submitAccount('系统验收：停用测试账号');
     await reviewer.getByRole('link', { name: '账号管理' }).click();
     await approve('系统验收：停用测试账号');
-    const revoked = await first.request.get('http://127.0.0.1:5173/api/organization/people', { headers: { Authorization: `Bearer ${employeeToken}` } });
+    const revoked = await first.request.get('/api/organization/people', { headers: { Authorization: `Bearer ${employeeToken}` } });
     expect([401, 403]).toContain(revoked.status());
     expect(failures).toEqual([]);
   } finally {

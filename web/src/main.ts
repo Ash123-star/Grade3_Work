@@ -1,18 +1,11 @@
-import { createApp } from 'vue';
-import { initializeProductAssets } from './assets';
-void initializeProductAssets();
-
 const { pathname } = window.location;
+
 if (pathname === '/crm' || pathname.startsWith('/crm/')) {
   void import('./crm/main');
 } else if (pathname === '/hr' || pathname.startsWith('/hr/')) {
-  void Promise.all([import('./HrConsole.vue'), import('./admin.css')]).then(([{ default: HrConsole }]) => {
-    createApp(HrConsole).mount('#app');
-  });
+  void import('./hr/main');
 } else if (pathname.startsWith('/admin/') || pathname === '/legacy') {
-  void import('./management');
+  void import('./legacy/main');
 } else {
-  void Promise.all([import('./AdminConsole.vue'), import('./admin.css')]).then(([{ default: AdminConsole }]) => {
-    createApp(AdminConsole).mount('#app');
-  });
+  void import('./console/main');
 }

@@ -6,7 +6,7 @@ test('single development map shows authorized analysis and evidence', async ({ p
   await page.getByLabel('账号').fill(process.env.PREVIEW_ACCOUNT!);
   await page.getByLabel('密码', { exact: true }).fill(process.env.PREVIEW_PASSWORD!);
   await page.getByRole('button', { name: '登录', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '成长与发展地图' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI地图' })).toBeVisible();
   await expect(page.getByRole('button', { name: '更新分析' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '经历与成果' })).toBeVisible();
   if (testInfo.project.name === 'mobile') await expect(page.getByRole('heading', { name: '发展路径' })).toBeVisible();

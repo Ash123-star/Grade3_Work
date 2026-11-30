@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {parseWorkItem,parseWorkPage,parseWorkCapabilities,parseWorkDeletion,WorkContractError} from '../src/workContract';
+import {parseWorkItem,parseWorkPage,parseWorkCapabilities,parseWorkDeletion,WorkContractError} from '../../src/legacy/ai-workspace/workContract';
 import {workFixture,workPage,workCapabilities} from './workFixtures';
 
 const initial=()=>workFixture({id:'shared-work',title:'整理成本表',state:'WAITING_CONFIRMATION',version:3,planVersion:1,planHash:'hash-1',confirmationId:'confirm-1',planValid:true,messages:[{id:'m1',body:{text:'私人材料'}}],plan:{answer:'请核对后创建',questions:[],actions:[{type:'CREATE_TASK',label:'给李明创建成本表任务',payload:{deadline:'2026-11-01T09:00:00+08:00'}}]},steps:[{step_key:'action-1',state:'WAITING'}]});
