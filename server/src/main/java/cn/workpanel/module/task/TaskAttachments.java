@@ -21,6 +21,7 @@ public final class TaskAttachments {
     static boolean check(Db db,Actor a,String sameTask,String id,boolean lock) {
         var rows=db.rows("SELECT owner_id,task_id FROM attachments f WHERE id=? AND company_id=? AND storage_state='READY' AND (expires_at IS NULL OR expires_at>now()) AND NOT EXISTS(SELECT 1 FROM employee_contracts ec WHERE ec.attachment_id=f.id) AND NOT EXISTS(SELECT 1 FROM generated_files g WHERE g.attachment_id=f.id)"+(lock?" FOR UPDATE":""),id,a.company());
         if(rows.isEmpty()) throw ApiError.notFound();
+        if(db.count("SELECT count(*) FROM customer_progress_attachments WHERE attachment_id=?",id)>0) throw new ApiError(409,"ATTACHMENT_BOUND","附件已关联客户跟进");
         if(db.count("SELECT count(*) FROM employee_contracts WHERE attachment_id=?",id)>0) throw ApiError.notFound();
         var f=rows.getFirst(); String bound=Db.str(f,"task_id");
         if(sameTask!=null&&sameTask.equals(bound)) return false;

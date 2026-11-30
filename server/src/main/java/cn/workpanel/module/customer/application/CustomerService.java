@@ -10,17 +10,22 @@ import java.time.*;
 import java.util.*;
 import java.util.function.Supplier;
 
-/** C 侧客户/会员/权益用例；首版只允许 ACTIVE ADMIN，B 确认角色后可在此集中放开。 */
+/** 客户主数据由创始人维护；会员权益保留管理员业务权限，客户读取由条目权限服务过滤。 */
 @Service
 public class CustomerService {
     private final CustomerRepository repo;
     private final CommandKeys keys;
-    public CustomerService(CustomerRepository repo,CommandKeys keys) { this.repo=repo;this.keys=keys; }
+    private final CustomerSharingService sharing;
+    public CustomerService(CustomerRepository repo,CommandKeys keys,CustomerSharingService sharing) { this.repo=repo;this.keys=keys;this.sharing=sharing; }
     private Actor admin(Actor request) {
-        Actor a=repo.current(request);a.requireAdmin();
+        Actor a=repo.current(request);
+        if(!a.admin()&&!CustomerSharing.founder(a)) throw ApiError.forbidden();
         if(!a.status().equals("ACTIVE")) throw ApiError.forbidden();
         if(a.mustChange()) throw new ApiError(403,"PASSWORD_CHANGE_REQUIRED","首次登录请修改密码");
         return a;
+    }
+    private Actor founder(Actor request) {
+        Actor a=admin(request);CustomerSharing.requireFounder(a);return a;
     }
     private static String search(String value) {
         String s=value==null?"":value.trim();
@@ -28,13 +33,13 @@ public class CustomerService {
         return s;
     }
     public Map<String,Object> list(Actor request,String search,String kind,int cursor,int limit) {
-        Actor a=admin(request);Business.page(cursor,limit);
+        Business.page(cursor,limit);
         String k=kind==null?"":kind.trim().toUpperCase(Locale.ROOT);
         if(!k.isEmpty()&&!k.equals("INDIVIDUAL")&&!k.equals("ENTERPRISE")) throw ApiError.bad("INVALID_KIND","客户类型无效");
-        return repo.list(a,search(search),k,cursor,limit);
+        return sharing.list(request,search(search),k,cursor,limit);
     }
     @Transactional public Map<String,Object> create(Actor request,Map<String,Object> body,String key) {
-        Actor a=admin(request);var draft=CustomerDraft.parse(body,false);
+        Actor a=founder(request);var draft=CustomerDraft.parse(body,false);
         if(body.containsKey("confirmDuplicate")&&(!(body.get("confirmDuplicate") instanceof Boolean)||key==null))
             throw ApiError.bad("INVALID_DUPLICATE_CONFIRMATION","确认重复建档须提交有效请求标识");
         if(key==null) return persistCustomer(a,draft,false,false);
@@ -55,19 +60,12 @@ public class CustomerService {
         } catch(DuplicateKeyException e) { throw new ApiError(409,"CUSTOMER_EXTERNAL_CONFLICT","商城外部ID已被其他客户使用"); }
     }
     public Map<String,Object> detail(Actor request,String id) {
-        Actor a=admin(request);
-        var result=new LinkedHashMap<String,Object>();
-        result.put("customer",repo.get(a,id));
-        result.put("membership",repo.membership(a,id));
-        result.put("benefits",repo.benefits(a,id));
-        result.put("progress",repo.progress(a,id));
-        return result;
+        return sharing.detail(request,id);
     }
     public Map<String,Object> byExternal(Actor request,String externalId) {
-        Actor a=admin(request);
         String key=externalId==null?"":externalId.trim();
         if(key.isEmpty()||key.length()>200) throw ApiError.bad("INVALID_EXTERNAL_ID","商城外部ID无效");
-        return repo.byExternal(a,key);
+        return sharing.external(request,key);
     }
     /** 同公司管理员查询当前客户明确绑定的商城会员 ID。只读，客户不可见时返回 404。 */
     public Optional<String> mallMemberId(Actor request, String customerId) {
@@ -77,7 +75,7 @@ public class CustomerService {
                 .map(membership -> Db.str(membership, "mallMemberId"));
     }
     @Transactional public Map<String,Object> update(Actor request,String id,Map<String,Object> body) {
-        Actor a=admin(request);var draft=CustomerDraft.parse(body,true);
+        Actor a=founder(request);var draft=CustomerDraft.parse(body,true);
         repo.lockProfileWrites(a);
         var before=repo.get(a,id);
         if(!Objects.equals(before.get("version"),draft.version())) throw ApiError.conflict();
@@ -160,23 +158,10 @@ public class CustomerService {
         return result;
     }
     public List<Map<String,Object>> progress(Actor request,String id) {
-        Actor a=admin(request);repo.get(a,id);return repo.progress(a,id);
+        return sharing.progress(request,id);
     }
     @Transactional public Map<String,Object> addProgress(Actor request,String id,Map<String,Object> body,String key) {
-        Actor a=admin(request);var customer=repo.lock(a,id);
-        Db.fields(body,"stage","note");
-        String stage=Db.required(body,"stage");
-        if(stage.length()>100) throw ApiError.bad("INVALID_STAGE","服务阶段最多100字");
-        String note=body.get("note")==null?"":Db.str(body,"note").trim();
-        if(note.length()>1000) throw ApiError.bad("INVALID_NOTE","服务进度说明最多1000字");
-        Supplier<Map<String,Object>> action=()->{
-            requireOpen(customer);
-            var saved=repo.addProgress(a,id,stage,note);
-            repo.audit(a,"CUSTOMER_PROGRESS_ADDED",Db.str(saved,"id"),null,saved,"");
-            return saved;
-        };
-        if(key==null) return action.get();
-        return repo.progressEntry(a,id,appendOnce(a,id,body,key,"CUSTOMER_PROGRESS_ADD",action));
+        return sharing.addProgress(request,id,body,key);
     }
     private String appendOnce(Actor a,String id,Map<String,Object> body,String key,String operation,Supplier<Map<String,Object>> action) {
         validateKey(key);

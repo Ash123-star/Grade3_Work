@@ -21,7 +21,7 @@ public class AttachmentController {
     @PostMapping(consumes="multipart/form-data") public Map<String,Object> upload(HttpServletRequest r,@RequestParam MultipartFile file,@RequestParam(defaultValue="") String purpose) throws java.io.IOException {
         return service.upload(cn.workpanel.module.review.api.ReviewActors.context(Actor.current(r)),file,purpose);
     }
-    /** 下载附件。所有者、头像授权范围或任务参与者可读；越权返回 403，响应禁止嗅探。 */
+    /** 下载附件。客户跟进附件必须有当前跟进权限（撤权404，包括上传者）；其他附件沿用原权限。读取前后重新鉴权，不缓存、不提供公开URL。 */
     @GetMapping("/{id}") public ResponseEntity<byte[]> download(HttpServletRequest r,@PathVariable String id) {
         var f=service.read(Actor.current(r),id);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM).header("X-Content-Type-Options","nosniff").header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(Db.str(f,"filename"),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body((byte[])f.get("data"));

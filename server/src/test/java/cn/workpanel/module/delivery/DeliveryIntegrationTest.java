@@ -28,13 +28,13 @@ class DeliveryIntegrationTest {
     final Map<String, String> tokens = new HashMap<>();
     static final String DELIVERIES = "/offline-deliveries";
 
-    String uid(String who) { return (who.equals("outsider") ? other : company) + "-" + who; }
+    String uid(String who) { return (Set.of("outsider","otherFounder").contains(who) ? other : company) + "-" + who; }
 
     @BeforeEach void fixtures() {
         for (String id : List.of(company, other)) db.update("INSERT INTO companies(id,name) VALUES (?,?)", id, id);
-        for (String who : List.of("applicant", "reviewer", "outsider", "owner", "participant", "pending", "initial")) {
-            var tenant = who.equals("outsider") ? other : company;
-            var role = Set.of("applicant", "reviewer", "outsider", "initial").contains(who) ? "ADMIN" : "EMPLOYEE";
+        for (String who : List.of("applicant", "reviewer", "outsider", "owner", "participant", "pending", "initial", "founder", "otherFounder")) {
+            var tenant = Set.of("outsider","otherFounder").contains(who) ? other : company;
+            var role = Set.of("founder","otherFounder").contains(who) ? "FOUNDER" : Set.of("applicant", "reviewer", "outsider", "initial").contains(who) ? "ADMIN" : "EMPLOYEE";
             db.update("""
                     INSERT INTO users(id,company_id,account,password_hash,name,phone,role,status,must_change_password)
                     VALUES (?,?,?,'x',?,?,?,?,?)
@@ -60,7 +60,7 @@ class DeliveryIntegrationTest {
     }
 
     String customer(String who) throws Exception {
-        return call(201, "POST", "/customers", who, Map.of("kind", "ENTERPRISE", "name", "Example"), null).path("id").asText();
+        return call(201, "POST", "/customers", who.equals("outsider")?"otherFounder":"founder", Map.of("kind", "ENTERPRISE", "name", "Example"), null).path("id").asText();
     }
 
     Map<String, Object> record(String customerId) {
@@ -97,7 +97,7 @@ class DeliveryIntegrationTest {
     }
 
     @Test void companyVisitEndsBeforeSeparateDeliveryAndBothViewsOpenSameRecord() throws Exception {
-        var profile = call(201, "POST", "/customers", "applicant", Map.of(
+        var profile = call(201, "POST", "/customers", "founder", Map.of(
                 "kind", "ENTERPRISE", "name", "Foundry", "ownerId", uid("owner"),
                 "contacts", List.of(Map.of("name", "Operations"))), "profile");
         var customerId = profile.path("id").asText();
@@ -130,7 +130,7 @@ class DeliveryIntegrationTest {
         assertEquals("order-a", rowsForCustomer.path("items").get(0).path("externalOrderId").asText());
         assertEquals(0, call(200, "GET", orderQuery + customer("applicant"), "applicant", null, null).path("total").asInt());
         call(404, "GET", orderQuery + customerId, "outsider", null, null);
-        call(403, "GET", customerPath, "owner", null, null);
+        call(404, "GET", customerPath, "owner", null, null);
         var body = record(customerId);
         var created = call(201, "POST", DELIVERIES, "applicant", body, "new");
         assertEquals(created, call(201, "POST", DELIVERIES, "applicant", body, "new"));

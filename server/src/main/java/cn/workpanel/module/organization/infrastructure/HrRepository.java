@@ -132,6 +132,7 @@ public class HrRepository {
 
     public boolean attachmentInUse(String id) {
         return isContractAttachment(id)
+            || db.count("SELECT count(*) FROM customer_progress_attachments WHERE attachment_id=?", id) > 0
             || db.count("SELECT count(*) FROM attachment_bindings WHERE attachment_id=?", id) > 0
             || db.count("SELECT count(*) FROM users WHERE profile->>'avatarAttachmentId'=?", id) > 0
             || db.count("SELECT count(*) FROM generated_files WHERE attachment_id=?", id) > 0;

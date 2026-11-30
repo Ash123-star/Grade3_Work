@@ -47,6 +47,9 @@ async function mockCommerce(page: Page, forbidden = false) {
     } else if (url.pathname === '/api/commerce/orders') {
       requests.push(url);
       await route.fulfill({ json: { items: imported ? [sample] : [], total: imported ? 1 : 0, nextCursor: null } });
+    } else if (url.pathname === '/api/commerce/orders/export') {
+      requests.push(url);
+      await route.fulfill({ contentType:'text/csv',body:'订单编号,金额\n'+sample.externalOrderId+',12345.6789' });
     } else if (url.pathname === '/api/commerce/members') {
       await route.fulfill({ json: { items: [{ externalMemberId: sample.externalMemberId, level: '金卡',
         status: 'ACTIVE', joinedAt: '2026-11-01', expiresAt: '2027-10-31' }], total: 1, nextCursor: null } });
@@ -101,6 +104,18 @@ test('商城导入回执、条件保留和金额来源', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '订单明细' })).toBeFocused();
   expect(requests.at(-1)?.searchParams.get('from')).toBe('2026-11-24');
   expect(requests.at(-1)?.searchParams.get('to')).toBe('2026-11-24');
+  expect(requests.at(-1)?.searchParams.get('externalOrderId')).toBe(sample.externalOrderId);
+  expect(requests.at(-1)?.searchParams.get('status')).toBe('PAID');
+  expect(requests.at(-1)?.searchParams.get('currency')).toBe('CNY');
+  await page.setViewportSize({width:320,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.getByLabel('导出格式').selectOption('csv');
+  // 未点击查询的表单变更不能改变已展示的导出范围。
+  await page.getByLabel('订单原编号').fill('unsaved-filter');
+  const download=page.waitForEvent('download');
+  await page.getByRole('button',{name:'导出当前筛选'}).click();
+  expect((await download).suggestedFilename()).toBe('商城订单.csv');
+  expect(requests.at(-1)?.pathname).toBe('/api/commerce/orders/export');
   expect(requests.at(-1)?.searchParams.get('externalOrderId')).toBe(sample.externalOrderId);
   expect(requests.at(-1)?.searchParams.get('status')).toBe('PAID');
   expect(requests.at(-1)?.searchParams.get('currency')).toBe('CNY');

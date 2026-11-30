@@ -19,9 +19,22 @@ import 'support/flutter_sdk_assets.dart';
 
 void main() {
   testWidgets('正式构建注册客户目录，遵守登录和待确认限制，不解析本地客户数据', (tester) async {
+    final repository = HttpRepository('https://fixture.invalid/api', 'token');
+    repository.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (r, h) => h.resolve(
+          Response(
+            requestOptions: r,
+            data: {'items': [], 'total': 0},
+            statusCode: 200,
+          ),
+        ),
+      ),
+    );
     final container = ProviderContainer(
       overrides: [
         crmDemoProvider.overrideWith((ref) => throw StateError('正式入口不可加载本地数据')),
+        httpRepositoryProvider.overrideWithValue(repository),
       ],
     );
     addTearDown(container.dispose);
@@ -49,7 +62,7 @@ void main() {
     routeToDirectory(const Session(token: 'fixture-token'));
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, '/crm/customers');
-    expect(find.text('无权访问客户目录'), findsOneWidget);
+    expect(find.text('暂无已分享的客户资料，可联系创始人分享'), findsOneWidget);
     expect(find.text('＋ 新增客户'), findsNothing);
     expect(find.text('林小满'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -67,7 +80,7 @@ void main() {
     addTearDown(container.dispose);
     container.read(sessionProvider.notifier).state = const Session(
       id: 'admin',
-      role: UserRole.admin,
+      role: UserRole.founder,
       token: 'token',
     );
     final router = container.read(routerProvider)..go('/crm/customers');
@@ -138,15 +151,17 @@ void main() {
     await tester.pumpAndSettle();
 
     await tap('业务');
+    expect(find.text('线下业务'), findsNothing);
     await tap('商城订单');
-    await tap('订单 O-12');
-    expect(find.text('CNY 50.00'), findsOneWidget);
-    expect(fixture.orderScopes.last, containsPair('customerId', 'company'));
-    expect(fixture.orderScopes.last, containsPair('externalOrderId', 'O-12'));
+    expect(find.textContaining('CNY 50.00'), findsOneWidget);
+    expect(fixture.orderScopes.last['customerId'], isNotEmpty);
     router.pop();
     await tester.pumpAndSettle();
+    await tap('档案');
+    await tap('编辑档案');
+    await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '拒绝保存');
     fixture.denied = true;
-    await tap('订单 O-12');
+    await tap('保存档案');
     expect(find.text('无权访问客户目录'), findsOneWidget);
     expect(find.text('CNY 50.00'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -420,6 +435,10 @@ class _CustomerFixture {
           'progress': [],
         });
       case ('PUT', '/customers/company'):
+        if (denied) {
+          fail(403, 'FORBIDDEN');
+          return;
+        }
         final body = req.data as Map<String, dynamic>;
         versions.add(body['version'] as int);
         if (versions.length == 1) {

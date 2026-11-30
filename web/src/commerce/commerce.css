@@ -72,7 +72,7 @@
 
 .commerce-workspace .commerce-groups .text-button { justify-self: start; }
 .commerce-workspace .commerce-groups [aria-pressed="true"] { background: #e5f0e8; }
-.commerce-workspace .commerce-order-toolbar { min-height: 92px; flex-wrap: nowrap; }
+.commerce-workspace .commerce-order-toolbar { min-height: 92px; flex-wrap: wrap; gap: 12px; }
 .commerce-workspace .commerce-order-toolbar button { flex-shrink: 0; }
 .commerce-workspace .commerce-order-status { margin: 4px 0 0; }
 .commerce-workspace .commerce-order-pagination {

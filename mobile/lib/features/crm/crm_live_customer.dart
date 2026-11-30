@@ -116,33 +116,68 @@ class _CustomerState extends State<_Customer> {
   Future<void> progress() async {
     final saved = await widget.scope.open<bool>(
       context,
+      _FollowupForm(widget.scope, id),
+    );
+    if (mounted && saved == true) refresh();
+  }
+
+  Future<void> entryForm([CrmRow? entry]) async {
+    final saved = await widget.scope.open<bool>(
+      context,
       _ValueForm(
-        title: '记录服务进度',
+        title: entry == null ? '新增资料' : '编辑资料',
         fields: const [
-          _ValueField('stage', '服务阶段', 100, required: true),
-          _ValueField('note', '服务说明', 1000, multiline: true),
+          _ValueField('title', '资料名称', 100, required: true),
+          _ValueField('content', '资料内容', 4000, required: true, multiline: true),
         ],
-        submit: (body, key) => widget.scope.api.addProgress(id, body, key),
+        initial: entry ?? const {},
+        onConflict: refresh,
+        submit: (body, key) async {
+          await widget.scope.api.saveEntry(
+            id,
+            {...body, 'version': entry?['version'] ?? 0},
+            entryId: entry?['id'] as String?,
+            key: key,
+          );
+        },
       ),
     );
     if (mounted && saved == true) refresh();
   }
 
-  Widget archive(CrmRow row) => Column(
+  Future<void> share(CrmRow data) async {
+    await widget.scope.open<bool>(context, _SharePage(widget.scope, id, data));
+    if (mounted) refresh();
+  }
+
+  Widget archive(CrmRow row, CrmRow data) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       crmSection(
         '客户资料',
-        action: CrmButton('编辑档案', () => edit(row), plain: true),
+        action: widget.scope.founder
+            ? CrmButton('编辑档案', () => edit(row), plain: true)
+            : null,
       ),
-      crmFields([
-        ('业务负责人', _shown(row, 'ownerName', '未分配')),
-        ('联系电话', _shown(row, 'phone')),
-        ('联系邮箱', _shown(row, 'email')),
-        ('商城外部 ID', _shown(row, 'externalId', '未设置')),
-        ('备注', _shown(row, 'note', '无')),
-      ]),
-      if (row['kind'] == 'ENTERPRISE') ...[
+      if ([
+        'ownerName',
+        'phone',
+        'email',
+        'externalId',
+        'note',
+      ].any(row.containsKey))
+        crmFields([
+          if (row.containsKey('ownerName'))
+            ('业务负责人', _shown(row, 'ownerName', '未分配')),
+          if (row.containsKey('phone')) ('联系电话', _shown(row, 'phone')),
+          if (row.containsKey('email')) ('联系邮箱', _shown(row, 'email')),
+          if (row.containsKey('externalId'))
+            ('商城外部 ID', _shown(row, 'externalId', '未设置')),
+          if (row.containsKey('note')) ('备注', _shown(row, 'note', '无')),
+        ])
+      else
+        crmHint('暂无其他已分享的基础资料'),
+      if (row.containsKey('contacts')) ...[
         crmSection('企业联系人'),
         if (crmRows(row['contacts']).isEmpty) crmHint('暂无联系人'),
         for (final contact in crmRows(row['contacts']))
@@ -156,13 +191,44 @@ class _CustomerState extends State<_Customer> {
             ]),
           ),
       ],
+      crmSection(
+        '补充资料',
+        action: widget.scope.founder
+            ? CrmButton('新增资料', entryForm, plain: true)
+            : null,
+      ),
+      if (crmRows(data['entries']).isEmpty)
+        crmHint(widget.scope.founder ? '暂无补充资料，可记录喜好、关系或服务偏好' : '暂无向你分享的补充资料'),
+      for (final entry in crmRows(data['entries'])) ...[
+        CrmSurface(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: crmText(crmValue(entry, 'title'), 15, bold: true),
+                  ),
+                  if (widget.scope.founder)
+                    CrmButton('编辑', () => entryForm(entry), plain: true),
+                ],
+              ),
+              SelectableText(crmValue(entry, 'content'), style: crmStyle(14)),
+            ],
+          ),
+        ),
+        crmGap,
+      ],
+      if (widget.scope.founder) ...[
+        crmGap,
+        CrmButton('分享资料', () => share(data), primary: true),
+      ],
     ],
   );
 
   Widget membership(CrmRow data, bool active) {
     final member = data['membership'] as CrmRow?;
     final benefits = crmRows(data['benefits']);
-    final stages = crmRows(data['progress']);
     final expiry = member?['expiresAt'] as String?;
     final status =
         member?['status'] == 'ACTIVE' &&
@@ -208,20 +274,6 @@ class _CustomerState extends State<_Customer> {
               _Benefit(widget.scope, id, benefit, active),
             ),
           ),
-        crmSection(
-          '服务进度',
-          action: active ? CrmButton('记录进度', progress, plain: true) : null,
-        ),
-        if (stages.isEmpty) crmHint('暂无服务进度'),
-        if (stages.isNotEmpty)
-          crmTimeline([
-            for (final stage in stages)
-              [
-                '${_businessDay(stage['createdAt'])} ${crmValue(stage, 'note')}'
-                    .trim(),
-                crmValue(stage, 'stage'),
-              ],
-          ]),
       ],
     );
   }
@@ -230,14 +282,15 @@ class _CustomerState extends State<_Customer> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       crmSection('业务记录'),
-      _tile(
-        '线下业务',
-        '赛演、私宴、企业参访、沙龙与服务交付',
-        () => widget.scope.open<void>(
-          context,
-          _Records(widget.scope, profile, employee: false),
+      if (widget.scope.administrator)
+        _tile(
+          '线下业务',
+          '赛演、私宴、企业参访、沙龙与服务交付',
+          () => widget.scope.open<void>(
+            context,
+            _Records(widget.scope, profile, employee: false),
+          ),
         ),
-      ),
       _tile(
         '商城订单',
         hasMember ? '按已绑定商城会员查询' : '尚未绑定商城会员',
@@ -249,6 +302,35 @@ class _CustomerState extends State<_Customer> {
     ],
   );
 
+  Widget followups(CrmRow data, bool active) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      crmSection(
+        '跟进记录',
+        action: active ? CrmButton('写跟进', progress, plain: true) : null,
+      ),
+      if (crmRows(data['progress']).isEmpty) crmHint('暂无跟进记录'),
+      for (final stage in crmRows(data['progress'])) ...[
+        CrmSurface(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              crmText(crmValue(stage, 'stage'), 16, bold: true),
+              crmSmall(_businessDay(stage['createdAt'])),
+              if (crmValue(stage, 'note').isNotEmpty) ...[
+                crmGap,
+                SelectableText(crmValue(stage, 'note'), style: crmStyle(14)),
+              ],
+              for (final file in crmRows(stage['attachments']))
+                _FollowupFileView(file, onUnavailable: refresh),
+            ],
+          ),
+        ),
+        crmGap,
+      ],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     key: ObjectKey(detail),
@@ -256,17 +338,26 @@ class _CustomerState extends State<_Customer> {
     builder: (context, snapshot) {
       final data = snapshot.data;
       final profile = data?['customer'] as CrmRow?;
-      final active = profile?['status'] == 'ACTIVE';
+      final active = profile != null && profile['status'] != 'ARCHIVED';
+      final sections = [
+        '档案',
+        if (data?.containsKey('membership') == true) '会员',
+        if (widget.scope.administrator || widget.scope.founder) '业务',
+        '跟进',
+      ];
+      final section = sections[tab.clamp(0, sections.length - 1)];
       return CrmFrame(
-        title: profile == null ? '客户详情' : crmValue(profile, 'name'),
+        title: profile == null ? '客户详情' : _shown(profile, 'name', '已分享客户资料'),
         subtitle: profile == null
             ? '客户手帐'
-            : '${profile['kind'] == 'ENTERPRISE' ? '企业客户' : '个人客户'} · ${active ? '正常' : '已归档'}',
+            : widget.scope.founder
+            ? '${profile['kind'] == 'ENTERPRISE' ? '企业客户' : '个人客户'} · ${active ? '正常' : '已归档'}'
+            : '仅显示已向你分享的内容',
         back: () => Navigator.of(context).pop(),
         scroll: scroll,
         dock: profile == null
             ? null
-            : CrmSegments(const ['档案', '会员', '业务'], tab, (next) {
+            : CrmSegments(sections, tab.clamp(0, sections.length - 1), (next) {
                 if (next == tab) return;
                 if (scroll.hasClients) scroll.jumpTo(0);
                 setState(() => tab = next);
@@ -275,10 +366,11 @@ class _CustomerState extends State<_Customer> {
             ? _failure(snapshot.error, refresh)
             : profile == null || data == null
             ? const LinearProgressIndicator()
-            : switch (tab) {
-                1 => membership(data, active),
-                2 => business(profile, data['membership'] != null),
-                _ => archive(profile),
+            : switch (section) {
+                '会员' => membership(data, active),
+                '业务' => business(profile, data['membership'] != null),
+                '跟进' => followups(data, active),
+                _ => archive(profile, data),
               },
       );
     },

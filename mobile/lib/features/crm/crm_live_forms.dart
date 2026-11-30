@@ -185,7 +185,7 @@ class _ProfileFormState extends State<_ProfileForm> {
   Future<void> pickOwner() async {
     final row = await widget.scope.open<CrmRow>(
       context,
-      _EmployeePicker(widget.scope, const {}),
+      _EmployeePicker(widget.scope, const {}, organization: true),
     );
     if (!mounted || row == null) return;
     setState(() {

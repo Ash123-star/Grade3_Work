@@ -1,0 +1,37 @@
+package cn.workpanel.module.customer.domain;
+
+import cn.workpanel.*;
+import java.util.*;
+
+/** 纯字段授权规则；未知字段永不默认公开。 */
+public final class CustomerSharing {
+    public static final Set<String> FIELDS=Set.of("kind","name","phone","email","externalId","note","status","ownerId","ownerName","contacts");
+    private CustomerSharing() {}
+    public static boolean founder(Actor a) { return "FOUNDER".equals(a.role()); }
+    public static void requireFounder(Actor a) { if(!founder(a)) throw ApiError.forbidden(); }
+    public static Map<String,Object> project(Map<String,Object> customer,Set<String> grants) {
+        var result=new LinkedHashMap<String,Object>();
+        result.put("id",customer.get("id"));
+        for(String field:FIELDS) if(grants.contains("field:"+field)&&customer.containsKey(field)) result.put(field,customer.get(field));
+        return result;
+    }
+    public static Set<String> resources(Object raw) {
+        if(!(raw instanceof List<?> list)||list.size()>200) throw ApiError.bad("INVALID_RESOURCES","授权条目必须为最多200项的列表");
+        var result=new TreeSet<String>();
+        for(Object item:list) {
+            if(!(item instanceof String text)||!text.matches("(field|entry|progress):[^:]{1,200}")||!result.add(text))
+                throw ApiError.bad("INVALID_RESOURCES","授权条目无效或重复");
+        }
+        return result;
+    }
+    public static List<String> attachments(Object raw) {
+        if(raw==null) return List.of();
+        if(!(raw instanceof List<?> list)||list.size()>5) throw ApiError.bad("INVALID_ATTACHMENTS","一次最多5份附件");
+        var ids=new TreeSet<String>();
+        for(Object value:list) {
+            if(!(value instanceof String id)||id.isBlank()||id.length()>200||!ids.add(id))
+                throw ApiError.bad("INVALID_ATTACHMENTS","附件ID无效或重复");
+        }
+        return List.copyOf(ids);
+    }
+}

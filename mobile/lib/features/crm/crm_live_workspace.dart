@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:dio/dio.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,12 +10,18 @@ import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/local/calendar_command_store.dart';
 import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'package:pandora_mobile/data/models/models.dart';
+import 'package:pandora_mobile/data/models/attachments.dart';
+import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/floating_feedback.dart';
 
 import 'crm_components.dart';
 import 'crm_live_api.dart';
 
 part 'crm_live_customer.dart';
 part 'crm_live_forms.dart';
+part 'crm_live_sharing.dart';
+part 'crm_live_transfer.dart';
 
 const _kinds = {
   'PERFORMANCE': '赛演',
@@ -33,22 +42,31 @@ class LiveCrmWorkspace extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final epoch = ref.watch(sessionEpochProvider);
-    if (!session.administrator ||
-        !session.canReadBusiness ||
-        ref.watch(liveCrmDeniedProvider(epoch))) {
+    if (!session.canReadBusiness || ref.watch(liveCrmDeniedProvider(epoch))) {
       return const _AccessDenied(directory: true);
     }
     return _Directory(
       key: ValueKey(epoch),
-      scope: _Scope(ref.watch(liveCrmApiProvider), epoch),
+      scope: _Scope(
+        ref.watch(liveCrmApiProvider),
+        epoch,
+        founder: session.role == UserRole.founder,
+        administrator: session.administrator,
+      ),
     );
   }
 }
 
 class _Scope {
-  const _Scope(this.api, this.epoch);
+  const _Scope(
+    this.api,
+    this.epoch, {
+    this.founder = false,
+    this.administrator = false,
+  });
   final LiveCrmApi api;
   final int epoch;
+  final bool founder, administrator;
 
   Future<T?> open<T>(BuildContext context, Widget page) =>
       Navigator.of(context).push<T>(
@@ -57,7 +75,6 @@ class _Scope {
             builder: (_, ref, _) {
               final session = ref.watch(sessionProvider);
               return ref.watch(sessionEpochProvider) == epoch &&
-                      session.administrator &&
                       session.canReadBusiness &&
                       !ref.watch(liveCrmDeniedProvider(epoch))
                   ? page
@@ -78,7 +95,7 @@ class _AccessDenied extends StatelessWidget {
     subtitle: '',
     backLabel: directory ? '返回公司' : '返回',
     back: () => context.canPop() ? context.pop() : context.go('/view'),
-    body: crmEmpty('无权访问客户目录', '仅在职且已修改初始密码的管理员可查看。权限变更后请重新登录。'),
+    body: crmEmpty('无权访问客户目录', '请确认账号有效，或联系创始人分享需要查看的客户资料。'),
   );
 }
 
@@ -293,14 +310,15 @@ class _DirectoryState extends State<_Directory> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CrmSegments(['客户目录', '员工视角'], view, (value) {
-            if (view != value) {
-              setState(() {
-                view = value;
-                search = '';
-              });
-            }
-          }),
+          if (scope.administrator)
+            CrmSegments(['客户目录', '员工视角'], view, (value) {
+              if (view != value) {
+                setState(() {
+                  view = value;
+                  search = '';
+                });
+              }
+            }),
           crmGap,
           KeyedSubtree(
             key: ValueKey(view),
@@ -309,7 +327,7 @@ class _DirectoryState extends State<_Directory> {
               (s) => setState(() => search = s),
             ),
           ),
-          if (!employee) ...[
+          if (!employee && scope.founder) ...[
             crmGap,
             CrmSegments(
               ['全部', '个人', '企业'],
@@ -322,6 +340,20 @@ class _DirectoryState extends State<_Directory> {
               child: CrmButton('新增客户', addCustomer, primary: true),
             ),
           ],
+          if (!employee) ...[
+            crmGap,
+            CrmButton(scope.founder ? '导入 / 导出客户' : '导出可见客户', () async {
+              await scope.open<bool>(
+                context,
+                _TransferPage(
+                  scope,
+                  search,
+                  ['', 'INDIVIDUAL', 'ENTERPRISE'][type],
+                ),
+              );
+              if (mounted) setState(() => revision++);
+            }, plain: true),
+          ],
           crmGap,
           _Paged(
             key: ValueKey((view, type, search)),
@@ -333,13 +365,19 @@ class _DirectoryState extends State<_Directory> {
                     search,
                     ['', 'INDIVIDUAL', 'ENTERPRISE'][type],
                   ),
-            empty: employee ? '暂无匹配员工' : '暂无匹配客户',
+            empty: employee
+                ? '暂无匹配员工'
+                : scope.founder
+                ? '暂无匹配客户'
+                : '暂无已分享的客户资料，可联系创始人分享',
             row: (row) => _tile(
-              crmValue(row, 'name'),
+              crmValue(row, 'name').isEmpty ? '已分享客户资料' : crmValue(row, 'name'),
               employee
                   ? row['status'] == 'DISABLED'
                         ? '已停用'
                         : '在职'
+                  : !row.containsKey('kind')
+                  ? '仅显示已分享的内容'
                   : row['kind'] == 'ENTERPRISE'
                   ? '企业客户'
                   : '个人客户',
@@ -910,9 +948,10 @@ class _ChangeState extends State<_Change> {
 }
 
 class _EmployeePicker extends StatefulWidget {
-  const _EmployeePicker(this.scope, this.excluded);
+  const _EmployeePicker(this.scope, this.excluded, {this.organization = false});
   final _Scope scope;
   final Set<String> excluded;
+  final bool organization;
 
   @override
   State<_EmployeePicker> createState() => _EmployeePickerState();
@@ -933,8 +972,18 @@ class _EmployeePickerState extends State<_EmployeePicker> {
         crmGap,
         _Paged(
           key: ValueKey(search),
-          load: (cursor) =>
-              widget.scope.api.employees(cursor, search, activeOnly: true),
+          load: (cursor) => widget.organization
+              ? widget.scope.api
+                    .people(cursor, search)
+                    .then(
+                      (page) => (
+                        rows: page.rows
+                            .where((person) => person['status'] == 'ACTIVE')
+                            .toList(),
+                        next: page.next,
+                      ),
+                    )
+              : widget.scope.api.employees(cursor, search, activeOnly: true),
           empty: '没有匹配的在职员工',
           row: (row) => widget.excluded.contains(row['id'])
               ? ListTile(

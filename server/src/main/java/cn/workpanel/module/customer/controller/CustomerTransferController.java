@@ -1,0 +1,45 @@
+package cn.workpanel.module.customer.controller;
+
+import cn.workpanel.*;
+import cn.workpanel.module.customer.application.CustomerTransferService;
+import cn.workpanel.shared.application.SpreadsheetFiles;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
+/** 客户基础资料交换；服务端重新校验当前身份和公司范围，文件不生成公开链接。 */
+@RestController
+@RequestMapping("/api/customers")
+public class CustomerTransferController {
+    private final CustomerTransferService service;
+    public CustomerTransferController(CustomerTransferService service){this.service=service;}
+
+    /** 在职创始人下载六列Excel模板；只读，无版本/幂等参数；无权限403。 */
+    @GetMapping("/imports/template") public ResponseEntity<byte[]> template(HttpServletRequest r){return download(service.template(Actor.current(r)));}
+
+    /** 创始人上传file，CSV/XLSX至多1MiB/500行；预览不创建客户，返回逐行状态及1小时批次。
+     * 文件格式/内容错误400，超限413，无权限403；无版本/幂等参数。
+     */
+    @PostMapping(value="/imports/preview",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String,Object>> preview(HttpServletRequest r,@RequestPart("file") MultipartFile file) throws IOException {
+        if(file.getSize()>1048576)throw new ApiError(413,"IMPORT_TOO_LARGE","文件不能超过1MB");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.preview(Actor.current(r),file.getOriginalFilename()==null?"客户.csv":file.getOriginalFilename(),file.getBytes()));
+    }
+
+    public record Confirmation(boolean skipInvalid){}
+    /** 创建预览的创始人确认；skipInvalid显式允许跳过错误行。必填Idempotency-Key，重复批次返回原回执。
+     * 重复资料不覆盖；跨公司/他人批次404，过期409，无权限403，未确认错误行400。原子提交，无版本参数。
+     */
+    @PostMapping("/imports/{id}/confirm") public Map<String,Object> confirm(HttpServletRequest r,@PathVariable String id,@RequestHeader("Idempotency-Key") String key,@RequestBody Confirmation body){return service.confirm(Actor.current(r),id,body.skipInvalid(),key);}
+
+    /** 当前在职用户导出其可见的六项基础字段，未授权字段留空；search/kind同客户目录，format=xlsx/csv。
+     * 全部筛选结果最多2000行，超限/参数错误400；无权限403。只读，无版本/幂等参数。
+     */
+    @GetMapping("/export") public ResponseEntity<byte[]> export(HttpServletRequest r,@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="") String kind,@RequestParam(defaultValue="xlsx") String format){return download(service.export(Actor.current(r),search,kind,format));}
+
+    public static ResponseEntity<byte[]> download(SpreadsheetFiles.File file){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(file.contentType())).header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(file.filename(),StandardCharsets.UTF_8).build().toString()).body(file.bytes());}
+}

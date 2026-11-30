@@ -6,7 +6,7 @@
 
 Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一写入私有OSS，历史bytea在迁移前兼容读取，附件ID不变。`POST /api/attachments`原multipart契约及10MB/AI用途限制不变，只有对象写入、读回哈希校验和READY元数据提交后返回成功；`GET /api/attachments/{id}`每次检查当前身份/公司/业务范围，禁止公开URL和共享缓存。503 `STORAGE_UNAVAILABLE`、502 `FILE_INTEGRITY_ERROR`、404 `FILE_NOT_FOUND`均保留统一错误及traceId，不返回供应商异常或凭据。
 
-CSV导出和模板预填文件先持久化OSS再通过原接口返回，CSV额外响应头 `X-Generated-File-Id`。新增 `GET /api/generated-files/{id}`仅允许同公司本人且来源仍授权/版本有效时下载；默认24小时过期，404过期/不存在、403越权、409 `SOURCE_CHANGED`。附件兼容入口也重验生成文件来源。生成不修改业务版本，重复生成可产生新文件，无幂等键要求。
+既有统计CSV导出和模板预填文件先持久化OSS再通过原接口返回，CSV额外响应头 `X-Generated-File-Id`。新增 `GET /api/generated-files/{id}`仅允许同公司本人且来源仍授权/版本有效时下载；默认24小时过期，404过期/不存在、403越权、409 `SOURCE_CHANGED`。附件兼容入口也重验生成文件来源。生成不修改业务版本，重复生成可产生新文件，无幂等键要求。
 
 新增公开只读 `GET /api/assets/manifest`（当前完整版本清单，ETag/304、无版本404）和 `GET /api/assets/{release}/{*path}`（已发布白名单静态文件，内容类型、哈希ETag及不可变缓存）。仅用于产品图片/SVG/纹理/字体/许可证，不接受任意OSS Key、Bucket或URL；非法/未发布/目录穿越路径拒绝，不授予业务文件访问权。原生启动必需资源保留安装副本，运行时客户端经统一资源加载器访问并校验/缓存。部署、历史迁移和回滚见 `docs/oss-storage.md`。
 
@@ -24,7 +24,7 @@ CSV导出和模板预填文件先持久化OSS再通过原接口返回，CSV额�
 
 写请求只接受文档列出的字段。更新请求携带 `version`；创建请求可携带 `Idempotency-Key`。版本冲突返回 `409`，越权对象通常返回 `404`，明确的人员筛选越权返回 `403`。
 
-每日事项与首页任务看板新增契约见 [personal-todos-interface.md](personal-todos-interface.md)（Issue #63）。事项仅本人可见，所有写请求必须有幂等键；该约束比下文通用创建规则更严格。二期客户/会员/权益接口见 [customer-membership.md](customer-membership.md)；线下业务与服务交付见其 [D 契约](customer-membership.md#二期-d线下业务与服务交付)，首版均仅 ADMIN。
+每日事项与首页任务看板新增契约见 [personal-todos-interface.md](personal-todos-interface.md)（Issue #63）。事项仅本人可见，所有写请求必须有幂等键；该约束比下文通用创建规则更严格。二期客户/会员/权益及跟进附件接口见 [customer-membership.md](customer-membership.md)：客户档案仅创始人维护，其他人员按条目授权读取；会员权益操作保持 ADMIN/FOUNDER；附件下载随当前跟进权限，上传者不能绕过撤权。线下业务与服务交付见其 [D 契约](customer-membership.md#二期-d线下业务与服务交付)，仍沿用 ADMIN。
 
 ## Web 管理控制台 `/api/admin/console`
 
@@ -32,7 +32,7 @@ CSV导出和模板预填文件先持久化OSS再通过原接口返回，CSV额�
 
 ## 二期商城 `/api/commerce`
 
-Web 管理后台的「商城经营」栏目对应 `/commerce`，也可用该地址直接进入，复用原有后台登录。商城接口统一要求已改初始密码的 ACTIVE ADMIN，公司取自会话。会话失效返回 401，其他角色或待确认账号返回 403，不可见的客户或批次返回 404。接口成功响应禁止缓存。关联 Issue #107 及 [OpenSpec](../openspec/changes/phase2-commerce-overview/specs/commerce-overview/spec.md)。
+Web 管理后台的「商城经营」栏目对应 `/commerce`，也可用该地址直接进入，复用原有后台登录。商城管理接口要求已改初始密码的 ACTIVE ADMIN，公司取自会话。例外仅为`GET /api/commerce/orders`：ACTIVE且已改密的FOUNDER可指定本公司customerId回查关联订单，不得省略客户或使用externalMemberId；未绑定会员为空页。导入、概览、会员目录、批次和导出仍仅ADMIN。会话失效401，角色/待确认账号403，不可见客户或批次404。接口成功响应禁止缓存。关联 Issue #107 及 [OpenSpec](../openspec/changes/phase2-commerce-overview/specs/commerce-overview/spec.md)。
 
 本地启动 Web 时将 `VITE_API_TARGET` 指向已运行并完成迁移的本地后端，并把实际 Vite 源加入后端 `CORS_ORIGINS`（如 `http://127.0.0.1:5173`）。登录后可在 `/commerce` 操作。
 
@@ -42,6 +42,7 @@ Web 管理后台的「商城经营」栏目对应 `/commerce`，也可用该地�
 | `GET /api/commerce/imports/{id}` | 导入批次 ID | 同公司导入凭据，可比对原文件 SHA-256 |
 | `GET /api/commerce/overview` | 订单共用筛选 | `orderCount,groups[]`，分组为 `status,currency,orderCount,amount` |
 | `GET /api/commerce/orders` | 订单共用筛选及分页 | `items,total,nextCursor`；每条含 `externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt,importId,sourceRow` |
+| `GET /api/commerce/orders/export` | 订单共用筛选及format=xlsx/csv，不分页 | 当前公司ACTIVE ADMIN且已改密；最多2000条，超限400 EXPORT_TOO_LARGE；文件no-store，无版本/幂等参数。原始订单金额按币种保留，不是退款/实收金额 |
 | `GET /api/commerce/members` | `customerId` 或 `externalMemberId` 以及分页 | `items,total,nextCursor`；每条含外部会员 ID、等级、状态、加入和到期日期、源更新时间、导入批次与行号 |
 
 **导入格式。** 参见 [可下载示例](../web/public/commerce-import-example.json)。`members` 和 `orders` 可分别提供，合计 1–500 条，文件不超过 1 MiB。会员需要 `externalMemberId,status,sourceUpdatedAt`，可补充 `level,joinedAt,expiresAt`；状态为 `ACTIVE/EXPIRED/DISABLED`。订单需要 `externalOrderId,status,currency,amount,orderedAt,sourceUpdatedAt`；`externalMemberId` 为空表示访客，填写时会员须在同一公司已导入或随文件提交。订单状态为 `PENDING_PAYMENT/PAID/COMPLETED/CANCELLED/REFUNDED/PARTIALLY_REFUNDED`。时间用带时区偏移的 ISO 8601，最多微秒精度。金额用 0 或正十进制文本（最多 15 位整数和 4 位小数），币种用大写三位币种代码。
