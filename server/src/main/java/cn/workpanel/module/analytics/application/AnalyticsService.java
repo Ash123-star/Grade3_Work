@@ -1,8 +1,11 @@
 package cn.workpanel.module.analytics.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.analytics.infrastructure.AnalyticsRepository;
-import cn.workpanel.module.task.TaskQueryService;
+import cn.workpanel.module.task.application.TaskQueryService;
 import cn.workpanel.module.log.application.LogQueryService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
@@ -97,9 +100,6 @@ public class AnalyticsService {
         } else if(metric==null||!METRICS.contains(metric)) throw ApiError.bad("INVALID_METRIC","不支持的统计指标");
         var result=new LinkedHashMap<>(repository.details(repository.facts(actor,query),canonical,phase,groupId,day,cursor,limit));
         result.put("metric",metric); result.put("groupBy",query.groupBy()); result.put("filters",query.view()); result.put("range",query.range()); return result;
-    }
-    public String export(Actor actor,AnalyticsQuery query,String resource) {
-        return new String(exportFile(actor,query,resource).bytes(),java.nio.charset.StandardCharsets.UTF_8);
     }
     public cn.workpanel.module.attachment.application.GeneratedFiles.Result exportFile(Actor actor,AnalyticsQuery query,String resource){return exports.export(actor,query,resource);}
     /** 所有字段加引号；前导空白后的公式字符也防护，多行文本不绕过检测。 */

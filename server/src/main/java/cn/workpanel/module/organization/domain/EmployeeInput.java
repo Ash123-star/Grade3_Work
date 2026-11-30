@@ -1,6 +1,6 @@
 package cn.workpanel.module.organization.domain;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;

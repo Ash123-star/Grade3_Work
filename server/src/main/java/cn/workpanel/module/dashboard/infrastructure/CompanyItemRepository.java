@@ -1,6 +1,6 @@
 package cn.workpanel.module.dashboard.infrastructure;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import org.springframework.stereotype.Repository;
 import java.util.Map;
 

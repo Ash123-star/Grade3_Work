@@ -1,6 +1,6 @@
 package cn.workpanel.module.commerce.domain;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 
 /** 对用户可见的导入失败位置，行号从 1 开始。 */
 public final class CommerceImportRejected extends ApiError {

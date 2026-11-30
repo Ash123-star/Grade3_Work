@@ -1,4 +1,9 @@
 package cn.workpanel.module.log.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.module.log.domain.*;
+import cn.workpanel.module.log.infrastructure.*;
 
 import cn.workpanel.*;
 import org.junit.jupiter.api.Test;

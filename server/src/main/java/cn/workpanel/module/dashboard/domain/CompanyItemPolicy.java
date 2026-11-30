@@ -1,7 +1,7 @@
 package cn.workpanel.module.dashboard.domain;
 
-import cn.workpanel.ApiError;
-import cn.workpanel.Db;
+import cn.workpanel.core.ApiError;
+import cn.workpanel.core.Db;
 import java.util.Map;
 
 /** 公司展示候选与最终应用共享输入规则。 */

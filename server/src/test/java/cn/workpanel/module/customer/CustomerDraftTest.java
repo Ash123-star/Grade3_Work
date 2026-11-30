@@ -1,6 +1,6 @@
 package cn.workpanel.module.customer;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import cn.workpanel.module.customer.domain.*;
 import org.junit.jupiter.api.Test;
 import java.util.*;

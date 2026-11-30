@@ -1,4 +1,7 @@
 package cn.workpanel.module.message.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.review.infrastructure.ReviewRepository;
@@ -19,7 +22,7 @@ public class NotificationQueryService {
         "待阅提醒",List.of("LOG_SUBMITTED","LOG_UPDATED"),
         "截止提醒",List.of("DEADLINE"),
         "审核结果",List.of("REVIEW_APPROVED","REVIEW_REJECTED"));
-    private static String placeholders(int count) { return String.join(",",Collections.nCopies(count,"?")); }
+    private static String placeholders(int count) { return Db.placeholders(count); }
 
     /** GET v1; recipient scope, optional category/search/unreadOnly plus legacy type.
      * cursor>=0, limit1..100, search<=200; invalid400, auth401/403, rate429.

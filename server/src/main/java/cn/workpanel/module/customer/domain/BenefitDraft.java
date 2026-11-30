@@ -1,7 +1,7 @@
 package cn.workpanel.module.customer.domain;
 
-import cn.workpanel.ApiError;
-import cn.workpanel.Db;
+import cn.workpanel.core.ApiError;
+import cn.workpanel.core.Db;
 import java.time.LocalDate;
 import java.util.Map;
 

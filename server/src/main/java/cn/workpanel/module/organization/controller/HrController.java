@@ -1,4 +1,7 @@
 package cn.workpanel.module.organization.controller;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 import cn.workpanel.*;import cn.workpanel.module.organization.application.*;import cn.workpanel.module.organization.domain.ContractDates;import jakarta.servlet.http.HttpServletRequest;import org.springframework.web.bind.annotation.*;import java.util.*;
 /** 独立人事入口，认证后仍实时校验公司级READ/MANAGE；401未登录/403无权/404不存在/409版本冲突。 */
 @RestController @RequestMapping("/api/hr") public class HrController {

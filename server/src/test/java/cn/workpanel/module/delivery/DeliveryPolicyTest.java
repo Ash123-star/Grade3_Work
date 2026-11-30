@@ -1,6 +1,6 @@
 package cn.workpanel.module.delivery;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import cn.workpanel.module.delivery.domain.DeliveryPolicy;
 import org.junit.jupiter.api.Test;
 import java.util.*;

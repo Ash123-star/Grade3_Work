@@ -1,6 +1,6 @@
 package cn.workpanel.module.commerce.infrastructure;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import cn.workpanel.module.commerce.domain.CommerceImport.Member;
 import cn.workpanel.module.commerce.domain.CommerceImport.MemberStatus;
 import cn.workpanel.module.commerce.domain.CommerceImport.Order;

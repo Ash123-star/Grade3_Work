@@ -1,6 +1,6 @@
 package cn.workpanel.shared.application;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import java.io.*;

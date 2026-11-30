@@ -1,6 +1,6 @@
 package cn.workpanel.module.organization;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import cn.workpanel.module.organization.domain.EmployeeProvisioning;
 import cn.workpanel.module.organization.domain.EmployeeInput;
 import cn.workpanel.module.organization.domain.EmployeeIdentity;

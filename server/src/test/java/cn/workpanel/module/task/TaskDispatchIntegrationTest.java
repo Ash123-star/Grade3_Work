@@ -1,6 +1,11 @@
 package cn.workpanel.module.task;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
@@ -30,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
     "app.admin-phone=13900000001", "app.deepseek-key=local-mock-only", "app.jobs-enabled=false", "workpanel.calendar.move-enabled=true", "workpanel.task.proposals-enabled=true"
 })
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@org.springframework.context.annotation.Import(cn.workpanel.storage.StorageTestConfiguration.class)
+@org.springframework.context.annotation.Import(cn.workpanel.module.attachment.StorageTestConfiguration.class)
 class TaskDispatchIntegrationTest {
     static final class CalendarTestClock extends Clock {
         volatile Clock delegate = Clock.systemUTC();

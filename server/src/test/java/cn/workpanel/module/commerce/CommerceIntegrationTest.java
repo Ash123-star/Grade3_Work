@@ -1,6 +1,6 @@
 package cn.workpanel.module.commerce;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;

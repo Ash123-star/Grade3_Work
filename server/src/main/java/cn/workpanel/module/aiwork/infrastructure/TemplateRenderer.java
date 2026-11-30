@@ -1,4 +1,7 @@
 package cn.workpanel.module.aiwork.infrastructure;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import com.fasterxml.jackson.core.type.TypeReference;

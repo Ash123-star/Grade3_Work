@@ -1,8 +1,11 @@
 package cn.workpanel.module.aiwork.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.attachment.application.AttachmentApplicationService;
-import cn.workpanel.module.task.TaskAccess;
+import cn.workpanel.module.task.domain.TaskAccess;
 import cn.workpanel.shared.application.*;
 import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;

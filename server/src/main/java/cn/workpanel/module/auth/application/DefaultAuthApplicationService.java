@@ -1,9 +1,9 @@
 package cn.workpanel.module.auth.application;
 
-import cn.workpanel.Actor;
-import cn.workpanel.ApiError;
-import cn.workpanel.Db;
-import cn.workpanel.contract.ActorContext;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.ApiError;
+import cn.workpanel.core.Db;
+import cn.workpanel.shared.api.ActorContext;
 import cn.workpanel.module.auth.domain.AuthPolicy;
 import cn.workpanel.module.auth.domain.AuthPolicy.LoginState;
 import cn.workpanel.module.auth.infrastructure.AuthRepository;

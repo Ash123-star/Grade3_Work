@@ -1,4 +1,9 @@
 package cn.workpanel.module.log.controller;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.module.log.domain.*;
+import cn.workpanel.module.log.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.log.application.LogQueryService;
@@ -38,10 +43,6 @@ public class LogController {
      */
     @GetMapping("/subordinates/calendar") public Map<String,Object> subordinateCalendar(HttpServletRequest r,@RequestParam String ownerId,@RequestParam String month) {
         return queries.calendar(Actor.current(r),ownerId,month);
-    }
-    /** 兼容统计与导出模块的内部调用；范围和草稿私密性仍由查询服务统一执行。 */
-    public Map<String,Object> list(Actor actor,int cursor,int limit,String ownerId,String date,String period,boolean subordinate) {
-        return queries.list(actor,new LogQueryService.Query(cursor,limit,ownerId,date,period),subordinate);
     }
     /** 获取日报详情；草稿仅本人可读，上级读取不到未提交内容。 */
     @GetMapping("/{id}") public Map<String,Object> detail(HttpServletRequest r,@PathVariable String id) { return workflow.detail(Actor.current(r),id); }

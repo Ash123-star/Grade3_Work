@@ -1,6 +1,6 @@
 package cn.workpanel.module.personaltodo.domain;
 
-import cn.workpanel.Actor;
+import cn.workpanel.core.Actor;
 import cn.workpanel.module.personaltodo.api.TodoContracts.*;
 import java.time.LocalDate;
 import java.util.*;

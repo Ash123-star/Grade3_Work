@@ -1,7 +1,11 @@
 package cn.workpanel.module.task.controller;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
-import cn.workpanel.Actor;
-import cn.workpanel.module.task.TaskLabelService;
+import cn.workpanel.core.Actor;
+import cn.workpanel.module.task.application.TaskLabelService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;

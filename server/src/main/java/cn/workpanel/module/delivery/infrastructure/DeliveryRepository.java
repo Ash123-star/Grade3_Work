@@ -1,4 +1,7 @@
 package cn.workpanel.module.delivery.infrastructure;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.delivery.domain.DeliveryPolicy.Draft;
@@ -43,7 +46,7 @@ public class DeliveryRepository {
         var args = new ArrayList<Object>();
         args.add(a.company());
         args.addAll(ids);
-        String marks = String.join(",", Collections.nCopies(ids.size(), "?"));
+        String marks = Db.placeholders(ids.size());
         if (db.rows("SELECT id FROM users WHERE company_id=? AND status='ACTIVE' AND id IN (" + marks
                 + ") ORDER BY id FOR SHARE", args.toArray()).size() != ids.size()) {
             throw ApiError.bad("INVALID_EMPLOYEE", "负责人及参与员工必须是本公司在职员工");

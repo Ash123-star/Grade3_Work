@@ -1,4 +1,7 @@
 package cn.workpanel.module.review.domain;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import java.util.Map;
@@ -7,7 +10,7 @@ import java.util.Map;
 public final class ReviewPolicy {
     public static final String OFFLINE_DELIVERY = "OFFLINE_DELIVERY";
 
-    public static boolean eligibleOfflineAdmin(cn.workpanel.Actor actor) {
+    public static boolean eligibleOfflineAdmin(cn.workpanel.core.Actor actor) {
         return actor.admin() && "ACTIVE".equals(actor.status()) && !actor.mustChange();
     }
 

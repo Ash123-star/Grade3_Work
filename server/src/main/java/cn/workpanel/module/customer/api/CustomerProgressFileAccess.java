@@ -1,6 +1,6 @@
 package cn.workpanel.module.customer.api;
 
-import cn.workpanel.Actor;
+import cn.workpanel.core.Actor;
 
 /** 附件模块访问客户跟进文件的服务端权限契约；不返回私有文件地址。 */
 public interface CustomerProgressFileAccess {

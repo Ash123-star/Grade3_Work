@@ -1,4 +1,9 @@
 package cn.workpanel.module.task;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
 import org.junit.jupiter.api.Test;
 import java.util.EnumSet;

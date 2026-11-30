@@ -1,8 +1,11 @@
 package cn.workpanel.module.aiwork;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.aiwork.domain.*;
-import cn.workpanel.module.task.AcceptanceChecklist;
+import cn.workpanel.module.task.domain.AcceptanceChecklist;
 import cn.workpanel.module.procedure.domain.ProcedureDocument;
 import org.junit.jupiter.api.Test;
 import java.util.*;

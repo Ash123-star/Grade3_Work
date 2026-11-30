@@ -1,7 +1,7 @@
 package cn.workpanel.module.auth.domain;
 
-import cn.workpanel.ApiError;
-import cn.workpanel.Db;
+import cn.workpanel.core.ApiError;
+import cn.workpanel.core.Db;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
