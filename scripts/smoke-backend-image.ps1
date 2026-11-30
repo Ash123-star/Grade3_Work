@@ -12,7 +12,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Smoke network creation failed' }
     docker run --detach --network $networkName --name $pgName --env POSTGRES_DB=workpanel --env POSTGRES_USER=workpanel --env "POSTGRES_PASSWORD=$smokePassword" postgres:16 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Smoke PostgreSQL creation failed' }
-    $redisScripts = Join-Path $repoRoot 'deploy/backend/redis'
+    $redisScripts = Join-Path $repoRoot 'deploy/redis'
     docker run --detach --network $networkName --name $redisName --env "REDIS_PASSWORD=$smokePassword" --volume "${redisScripts}:/opt/redis:ro" --entrypoint /bin/sh redis:7-alpine /opt/redis/start.sh | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Smoke Redis creation failed' }
     $ready = $false

@@ -17,29 +17,41 @@
 
 API 层负责 HTTP 映射；应用服务承载事务、调度和跨模块用例；领域/规则层承载权限与状态约束；基础设施层承载 JDBC、Redis、SSE 和 DeepSeek 适配。公共契约位于 `cn.workpanel.contract`，通用能力位于 `cn.workpanel.shared`，业务模块位于 `cn.workpanel.module`。旧版根包 Controller 已迁移并删除，HTTP 路径保持稳定但不保留旧类名兼容层。
 
-## 当前 Java 包骨架
+## 当前 Java 包结构
 
 ```text
 cn.workpanel
+├── Application.java          # Spring Boot 启动入口（根包唯一类）
+├── core                      # 核心基础设施（Db、Business、Security、WebConfig、GlobalExceptionHandler 等）
+│   └── openapi               # OpenApi 文档装配与定制
 ├── shared
-│   ├── api              # PageResponse、ErrorResponse、VersionCommand
-│   ├── application      # UseCase 标记
-│   ├── domain           # DomainEventPublisher
-│   └── infrastructure   # RepositoryPort
-├── contract             # ActorContext、DomainEvent、分页和版本契约
+│   ├── api                   # ActorContext、ApiContracts、FileResponses
+│   └── application           # TimeZones
+├── contract                  # DomainEvent、PageQuery、PageResult、VersionedCommand
+├── bootstrap                 # 演示/年度场景数据初始化
+├── tools                     # OSS 资源发布/迁移命令行工具（OssResourceTool）
 └── module
-    ├── auth             # api / application / controller / dto
-    ├── organization     # api / controller / dto
-    ├── task             # api / application / domain / infrastructure / controller / dto
-    ├── log              # api / application / controller / dto
-    ├── review           # api / application / controller / dto
-    ├── message          # api / application / controller / dto
-    ├── analytics        # api / controller / dto
-    ├── ai               # api / controller / dto
-    └── attachment       # api / controller / dto
+    ├── admin                 # 管理员后台账号与公司重要事项管理
+    ├── ai                    # DeepSeek 作业、工作台与 AI 地图
+    ├── analytics             # 统计分析与导出
+    ├── attachment            # OSS 存储端口、静态素材发布与附件授权下载
+    ├── auth                  # 认证、会话、初始化引导（AuthBootstrap）
+    ├── calendar              # 日历任务排期与查询
+    ├── commerce              # 二期商城与经营快照导入查询
+    ├── crm                   # 二期客户档案、跟进与会员权益
+    ├── dashboard             # 公司/个人重点、资料与私人备注
+    ├── development           # 开发/演示辅助端点
+    ├── log                   # 日报草稿、提交、修订、已读与评语
+    ├── memory                # 长期记忆图谱与同步
+    ├── message               # 通知、提醒、推送与 SSE
+    ├── organization          # 组织树、人员与范围查询
+    ├── personal              # 个人每日待办
+    ├── profile               # 个人资料与人事档案
+    ├── review                # 审核请求与单级审批链
+    └── task                  # 任务派发、状态流转、评论与验收
 ```
 
-每个模块的 `api` 是对外应用边界，`controller` 负责 HTTP 映射，`application` 负责事务和用例编排，`domain` 负责业务规则，`infrastructure` 负责数据库和外部适配，`dto` 负责请求/响应模型。当前已建立包和接口骨架；旧平面 Controller 的真实迁移仍需逐模块完成。
+各模块优先按 `controller / application / domain / infrastructure / dto / api` 划分职责，公共契约集中在 `shared` 与 `contract`，基础设施下沉至 `core`，不再保留根包旧平面类或无调用的骨架占位接口。
 
 ## 功能模块
 

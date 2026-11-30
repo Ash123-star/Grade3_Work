@@ -34,7 +34,7 @@ Issue #58；范围、设计及未完成任务见 [OpenSpec](../openspec/changes/
 | 2026-11-04，5220e4b，C-09 | 日历76项、通知12项；密集目标跨月移动和独立审核 | 仅三条目标，0.1.4不能证明第四正式行可见 |
 | 2026-11-04，60ba430/5175fdd→81233ef | 布局15项、密集7项（重叠）、五条+第六行/十条+第十一行几何验证；Android独立审核后六条正式任务完整展示；分析/APK/strict退出0 | 未重跑完整后端或profile；0.1.5为完整行修复 |
 
-可复现的自动化入口：`scripts/test-backend.ps1`、`scripts/test-flutter.ps1`；真实写入链路必须使用隔离环境，不能刷生产接口制造429。历史机器证据保留在 [原分支JSON](../openspec/changes/calendar-task-drag-quick-create/verification-evidence.json)、[主干整合JSON](../openspec/changes/calendar-task-drag-quick-create/verification-integration-evidence.json)，版本化截图见 [整合预览](images/calendar-task-drag/integration-preview.png)、[待审](images/calendar-task-drag/integration-pending.png)、[带日创建](images/calendar-task-drag/integration-create-prefill.png) 和该change的`evidence/`。截图为合成测试数据，不能替代后续版本验收。
+可复现的自动化入口：`scripts/test-backend.ps1`、`scripts/test-flutter.ps1`；真实写入链路必须使用隔离环境，不能刷生产接口制造429。历史机器证据保留在 [原分支JSON](../openspec/changes/calendar-task-drag-quick-create/verification-evidence.json)、[主干整合JSON](../openspec/changes/calendar-task-drag-quick-create/verification-integration-evidence.json)，历史截图已归档至私有 OSS（`oss://panduola-work/workpanel/repo-archive/docs/images/calendar-task-drag/{integration-preview,integration-pending,integration-create-prefill}.png` 及 `oss://panduola-work/workpanel/repo-archive/openspec/changes/calendar-task-drag-quick-create/evidence/`）。截图为合成测试数据，不能替代后续版本验收。
 
 历史profile十次手势成功，但2026-11-03最终233/233帧超过16.7ms，最长57.938ms；慢帧目标未达标。真实手机、TalkBack、完整设备人工矩阵、B/D/E人工确认及非作者审阅缺口保持未完成。2026-11-05自动化全仓通过不关闭这些设备/审阅任务，也不表示本功能可归档。
 

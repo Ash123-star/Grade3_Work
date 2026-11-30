@@ -9,7 +9,7 @@ powershell -ExecutionPolicy Bypass -File start.ps1
 powershell -ExecutionPolicy Bypass -File verify.ps1
 ```
 
-默认统一部署使用仓库 `scripts/start-data.ps1`，仅启动一个 data 容器同时运行 PostgreSQL 与 Redis。上面的独立 Redis 7 Alpine Compose 仅供单组件调试。统一容器手动验证使用 `verify.ps1 -ComposeFile ../compose.yaml -EnvFile ../.env -Service data`。使用哪个 Compose 文件启动，就继续使用同一文件维护服务；独立包和总 Compose 不混用。
+当前后端容器部署使用仓库 `deploy/backend/compose.yaml`（由 `scripts/start-backend.ps1` 启动，挂载本目录 `start.sh`/`auth-cli.sh`），测试镜像使用 `deploy/runtime/`。上面的独立 Redis 7 Alpine Compose 仅供单组件调试；历史 `scripts/start-data.ps1` 与 `deploy/compose.yaml` 已随独立数据包清理移除。使用哪个 Compose 文件启动，就继续使用同一文件维护服务。
 
 `start.sh` 生成权限受限的临时认证配置；密码不会写入交付包，`auth-cli.sh` 使用容器内环境变量认证。验证脚本检查未认证访问拒绝、认证 PING 与 SET/GET，并删除临时测试键。Redis 保存缓存/限流/临时会话，正式业务数据保存在 PostgreSQL。
 
