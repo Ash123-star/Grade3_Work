@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 真实PG/Redis/HTTP与持久队列；模型和OCR仅为受控供应商，不代表真实供应商验收。 */
 @org.springframework.context.annotation.Import(cn.workpanel.module.attachment.StorageTestConfiguration.class)
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026","app.admin-phone=13900000001","app.jobs-enabled=false","app.memory-extract-enabled=false","app.deepseek-key=test-only","app.ai-work-execution-enabled=true","app.ai-ocr-enabled=true","app.ai-work-poll-ms=100","app.ai-daily-tokens=500000"})
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026","app.admin-phone=13900000001","app.jobs-enabled=false","app.memory-extract-enabled=false","app.deepseek-key=test-only","app.ai-work-worker-enabled=true","app.ai-work-execution-enabled=true","app.ai-ocr-enabled=true","app.ai-work-poll-ms=100","app.ai-daily-tokens=500000"})
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 // 同库的旧 Spring 测试上下文仍运行定时 worker；隔离其供应商配置，避免领取本夹具的作业。
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)

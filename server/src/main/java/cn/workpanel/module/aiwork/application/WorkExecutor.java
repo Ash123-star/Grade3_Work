@@ -9,6 +9,7 @@ import cn.workpanel.module.aiwork.infrastructure.WorkRepository;
 import cn.workpanel.module.task.api.TaskApi;
 import cn.workpanel.module.review.api.*;
 import cn.workpanel.shared.application.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,11 +21,11 @@ import java.util.concurrent.*;
 /** 两个有界工作槽；外部调用不持业务事务，提交检查租约 fence，业务写入与回执原子提交。 */
 @Component
 public class WorkExecutor {
-    private final WorkRepository repo;private final Db db;private final CurrentActors actors;private final WorkPlanner planner;private final WorkService work;private final TaskApi tasks;private final DeliveryService deliveries;private final ReviewApi reviews;private final TransactionTemplate tx;
+    private final WorkRepository repo;private final Db db;private final CurrentActors actors;private final WorkPlanner planner;private final WorkService work;private final TaskApi tasks;private final DeliveryService deliveries;private final ReviewApi reviews;private final TransactionTemplate tx;private final boolean workerEnabled;
     private final ExecutorService pool=Executors.newFixedThreadPool(2);private final Semaphore slots=new Semaphore(2);
-    public WorkExecutor(WorkRepository repo,CurrentActors actors,WorkPlanner planner,WorkService work,TaskApi tasks,DeliveryService deliveries,ReviewApi reviews,PlatformTransactionManager manager){this.repo=repo;this.db=repo.database();this.actors=actors;this.planner=planner;this.work=work;this.tasks=tasks;this.deliveries=deliveries;this.reviews=reviews;this.tx=new TransactionTemplate(manager);}
+    public WorkExecutor(WorkRepository repo,CurrentActors actors,WorkPlanner planner,WorkService work,TaskApi tasks,DeliveryService deliveries,ReviewApi reviews,PlatformTransactionManager manager,@Value("${app.ai-work-worker-enabled:true}") boolean workerEnabled){this.repo=repo;this.db=repo.database();this.actors=actors;this.planner=planner;this.work=work;this.tasks=tasks;this.deliveries=deliveries;this.reviews=reviews;this.tx=new TransactionTemplate(manager);this.workerEnabled=workerEnabled;}
     @Scheduled(fixedDelayString="${app.ai-work-poll-ms:1000}") public void tick(){
-        if(!work.isEnabled())return;
+        if(!workerEnabled||!work.isEnabled())return;
         reconcileOutcomes();
         for(var expired:db.rows("SELECT * FROM ai_work_steps WHERE state='RUNNING' AND attempts>=3 AND lease_until<now() LIMIT 20"))fail(expired,new ApiError(422,"WORK_TIMEOUT","处理超时，内容已保留，请重试"));
         propagateDependencyFailures();
@@ -164,6 +165,7 @@ public class WorkExecutor {
         default->"暂时没能处理，内容已保留";
     };}
     @Scheduled(fixedDelay=10000) public void reconcileReviews(){
+        if(!workerEnabled||!work.isEnabled())return;
         // 尚未决定的申请不占用批次，避免较早的待审记录饿死后续已审批作业。
         for(var row:db.rows("SELECT w.id,w.company_id,w.owner_id,w.plan_version FROM ai_work_items w WHERE w.state='WAITING_REVIEW' AND w.deleted_at IS NULL AND EXISTS (SELECT 1 FROM ai_action_receipts receipt JOIN review_requests review ON review.company_id=receipt.company_id AND review.id=receipt.result->>'reviewId' WHERE receipt.company_id=w.company_id AND receipt.work_id=w.id AND receipt.plan_version=w.plan_version AND review.status<>'PENDING') AND NOT EXISTS (SELECT 1 FROM ai_action_receipts receipt JOIN review_requests review ON review.company_id=receipt.company_id AND review.id=receipt.result->>'reviewId' WHERE receipt.company_id=w.company_id AND receipt.work_id=w.id AND receipt.plan_version=w.plan_version AND review.status='PENDING') ORDER BY w.updated_at,w.id LIMIT 50"))try{
             var a=actors.fresh(new Actor(Db.str(row,"owner_id"),Db.str(row,"company_id"),"","","",false,false,false,"ACTIVE"));
