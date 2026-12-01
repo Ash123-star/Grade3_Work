@@ -135,6 +135,12 @@ public class CommerceService {
     }
 
     private Outcome importOrder(String company, String batch, Row<Order> row) {
+        Outcome outcome=classify(company,row);
+        if(outcome==Outcome.APPLIED)repository.saveOrder(company,batch,row);
+        return outcome;
+    }
+
+    Outcome classify(String company,Row<Order> row) {
         Order next = row.snapshot();
         Optional<Order> existing = repository.order(company, next.externalOrderId());
         if (existing.isPresent()) {
@@ -152,7 +158,6 @@ public class CommerceService {
         } else if (next.externalMemberId() != null && repository.member(company, next.externalMemberId()).isEmpty()) {
             throw CommerceImportRejected.invalid("orders", row.number(), "externalMemberId", "当前公司未导入此会员");
         }
-        repository.saveOrder(company, batch, row);
         return Outcome.APPLIED;
     }
 
@@ -168,7 +173,7 @@ public class CommerceService {
             throw ApiError.bad("INVALID_COMMERCE_CURRENCY", "币种无效");
         }
         return memberScope(actor, filter.customerId(), filter.externalMemberId())
-                .map(member -> new CommerceOrderScope(from, to, member.id(), orderId, filter.status(), currency));
+                .map(member -> new CommerceOrderScope(from, to, member.id(), orderId, filter.status(), currency,normalizeId(filter.importId())));
     }
 
     private Optional<MemberScope> memberScope(Actor actor, String customerId, String externalMemberId) {
@@ -198,7 +203,7 @@ public class CommerceService {
         return (exclusive ? date.plusDays(1) : date).atStartOfDay(SHANGHAI).toInstant();
     }
 
-    private static void requireAccess(Actor actor) {
+    static void requireAccess(Actor actor) {
         actor.requireAdmin();
         if (!"ACTIVE".equals(actor.status())) throw ApiError.forbidden();
         if (actor.mustChange()) {
@@ -237,9 +242,13 @@ public class CommerceService {
     }
 
     public record OrderFilter(LocalDate from, LocalDate to, String customerId, String externalMemberId,
-                              String externalOrderId, OrderStatus status, String currency) {}
+                              String externalOrderId, OrderStatus status, String currency,String importId) {
+        public OrderFilter(LocalDate from, LocalDate to,String customerId,String externalMemberId,String externalOrderId,OrderStatus status,String currency){
+            this(from,to,customerId,externalMemberId,externalOrderId,status,currency,null);
+        }
+    }
 
     private record MemberScope(String id) {}
 
-    private enum Outcome { APPLIED, UNCHANGED, STALE }
+    enum Outcome { APPLIED, UNCHANGED, STALE }
 }

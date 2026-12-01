@@ -15,7 +15,7 @@ public class ReviewController {
     private final ReviewApplicationService service;
     public ReviewController(ReviewApplicationService service) { this.service = service; }
     /** 有效会话分页读取本人申请或分配给本人的审核：cursor/limit；非法400，未认证401，无版本要求。 */
-    @GetMapping public Map<String, Object> list(HttpServletRequest request, @RequestParam(defaultValue = "0") int cursor, @RequestParam(defaultValue = "30") int limit) { return service.list(Actor.current(request), cursor, limit); }
+    @GetMapping public Map<String, Object> list(HttpServletRequest request, @RequestParam(defaultValue = "0") int cursor, @RequestParam(defaultValue = "30") int limit,@RequestParam(defaultValue="") String customerQueue) { return customerQueue.isEmpty()?service.list(Actor.current(request),cursor,limit):service.customerQueue(Actor.current(request),cursor,limit,customerQueue); }
     /** 本公司申请人或分配的审核人读取候选和步骤；追加 display_references（people/labels/departments/teams 的 ID→当前名称），
      * 仅解析本申请快照中同公司的引用，不含账号字段；原始快照和审核版本语义不变。无权限403、不存在404，无版本要求，无写副作用。 */
     @GetMapping("/{id}") public Map<String, Object> get(HttpServletRequest request, @PathVariable String id) { return service.get(Actor.current(request), id); }
@@ -33,6 +33,10 @@ public class ReviewController {
     @PostMapping("/{id}/withdraw-offline")
     public Map<String, Object> withdrawOffline(HttpServletRequest request, @PathVariable String id) {
         return service.withdrawOffline(Actor.current(request), id);
+    }
+    /** 仅原申请人撤回待审客户变更；返回状态，不修改档案。非本人403，终态409，无额外版本/幂等键。 */
+    @PostMapping("/{id}/withdraw-customer") public Map<String,Object> withdrawCustomer(HttpServletRequest request,@PathVariable String id){
+        return service.withdrawCustomer(Actor.current(request),id);
     }
     /** 已停用的候选接口，保留旧客户端兼容：验证登录及申请归属后返回409；越权403，不产生写入。 */
     @GetMapping("/{id}/reviewer-candidates") public Map<String, Object> reviewerCandidates(HttpServletRequest request, @PathVariable String id) { return service.reviewerCandidates(Actor.current(request), id); }

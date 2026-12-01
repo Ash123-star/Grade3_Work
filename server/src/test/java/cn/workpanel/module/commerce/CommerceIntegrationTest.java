@@ -230,6 +230,57 @@ class CommerceIntegrationTest {
     }
 
     @Test
+    void spreadsheetPreviewIsReadOnlyAndConfirmRechecksScopeAndProblems() throws Exception {
+        for(String format:List.of("xlsx","csv")){
+            var template=http.send(request("/commerce/imports/orders/template?format="+format,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200,template.statusCode());
+            assertTrue(template.headers().firstValue("Content-Disposition").orElse("").contains("."+format));
+            assertTrue(template.body().length>0);
+        }
+        get(403,"/commerce/imports/orders/template",employee);
+        for(String id:List.of("same","older","conflict"))
+            upload(200,admin,file(order(id,null,"PAID","CNY","20",ORDERED,UPDATED)));
+        String header="externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt\n";
+        String csv=header+
+            "new,,已支付,CNY,30,2026-11-24 00:00:00,"+UPDATED+"\n"+
+            "same,,PAID,CNY,20,"+ORDERED+","+UPDATED+"\n"+
+            "older,,PAID,CNY,20,"+ORDERED+","+ORDERED+"\n"+
+            "conflict,,PAID,CNY,21,"+ORDERED+","+UPDATED+"\n"+
+            "bad,,PAID,CNY,-1,"+ORDERED+","+UPDATED+"\n";
+        var preview=previewOrders(200,admin,csv);
+        for(String state:List.of("ready","unchanged","stale","conflict","invalid"))assertEquals(1,preview.path(state).asInt(),preview.toString());
+        assertEquals(0,get(200,"/commerce/orders?externalOrderId=new",admin).path("total").asInt());
+        String id=preview.path("id").asText();
+        confirmOrders(404,id,otherAdmin,true,"foreign-company");
+        confirmOrders(404,id,user(company,"ADMIN","ACTIVE",false),true,"foreign-actor");
+        confirmOrders(400,id,admin,false,"reject-problems");
+        var receipt=confirmOrders(200,id,admin,true,"skip-problems");
+        assertEquals(1,receipt.path("applied").asInt());
+        assertEquals(2,receipt.path("skipped").asInt());
+        assertEquals(receipt,confirmOrders(200,id,admin,true,"skip-problems"));
+        var row=get(200,"/commerce/orders?importId="+receipt.path("importId").asText(),admin).path("items").get(0);
+        assertEquals("new",row.path("externalOrderId").asText());
+        assertEquals(2,row.path("sourceRow").asInt());
+        String expired=previewOrders(200,admin,csv).path("id").asText();
+        db.update("UPDATE commerce_import_previews SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour' WHERE id=?",expired);
+        previewOrders(200,admin,csv);
+        assertTrue(confirmOrders(409,expired,admin,true,"expired").toString().contains("IMPORT_EXPIRED"));
+        previewOrders(413,admin,header+"x".repeat(1024*1024));
+    }
+
+    private JsonNode previewOrders(int status,String token,String csv)throws Exception{
+        String boundary="orders-"+Db.id();
+        String body="--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"input.csv\"\r\nContent-Type: text/csv\r\n\r\n"+csv+"\r\n--"+boundary+"--\r\n";
+        return decode(status,http.send(request("/commerce/imports/orders/preview",token).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString()));
+    }
+
+    private JsonNode confirmOrders(int status,String id,String token,boolean skip,String key)throws Exception{
+        var req=request("/commerce/imports/orders/"+id+"/confirm",token).header("Content-Type","application/json").header("Idempotency-Key",key)
+            .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("skipInvalid",skip)))).build();
+        return decode(status,http.send(req,HttpResponse.BodyHandlers.ofString()));
+    }
+
+    @Test
     void publishesCommerceOpenApi() throws Exception {
         var response = http.send(request("/openapi", null).GET().build(), HttpResponse.BodyHandlers.ofString());
         var openapi = decode(200, response);

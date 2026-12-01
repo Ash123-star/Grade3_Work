@@ -6,6 +6,7 @@ import 'element-plus/es/components/date-picker/style/css';
 import { CommerceError, commerceApi, exportCommerceOrders, memberStatuses, orderStatuses } from './api';
 import type { Member, Order, OrderGroup, Overview, Page, Receipt } from './api';
 import CommerceReference from './CommerceReference.vue';
+import OrderSheet from './OrderSheet.vue';
 import './commerce.css';
 
 const emit = defineEmits<{ accessLost: [message: string] }>();
@@ -13,7 +14,9 @@ type Tab = 'overview' | 'members' | 'imports';
 const tabs: Record<Tab, string> = { overview: '经营概览', members: '商城会员', imports: '文件导入' };
 const tab = ref<Tab>('overview');
 const initialCustomer = new URLSearchParams(window.location.search).get('customerId') ?? '';
-const filters = ref({ from: '', to: '', customerId: initialCustomer, externalOrderId: '' });
+const filters = ref({ from: '', to: '', customerId: initialCustomer, externalOrderId: '',status:'',currency:'',importId:'' });
+const mode=ref<'sheet'|'json'>('sheet');
+function showBatch(id:string){filters.value={from:'',to:'',customerId:'',externalOrderId:'',status:'',currency:'',importId:id};tab.value='overview';searchOrders()}
 const invalidDateRange = computed(() => {
   const { from, to } = filters.value;
   return from !== '' && to !== '' && to < from;
@@ -254,7 +257,7 @@ onBeforeUnmount(() => {
       <div>
         <h1>{{ tabs[tab] }}</h1>
         <p v-if="tab === 'overview'" class="muted">按上海下单日、订单状态和币种核对原始订单金额。</p>
-        <p v-else-if="tab === 'imports'" class="muted">上传 UTF-8 JSON。每批最多 500 条会员及订单记录，文件上限 1 MiB。</p>
+        <p v-else-if="tab === 'imports'" class="muted">每批最多 500 条记录，文件上限 1 MiB。</p>
       </div>
       <button v-if="tab === 'overview'" type="button" class="primary" @click="selectTab('imports')">导入文件</button>
     </header>
@@ -286,6 +289,9 @@ onBeforeUnmount(() => {
             </label>
           </ElConfigProvider>
           <label>客户编号<input v-model.trim="filters.customerId" maxlength="200"></label>
+          <label>订单状态<select v-model="filters.status"><option value="">全部状态</option><option v-for="(label,k) in orderStatuses" :value="k" :key="k">{{label}}</option></select></label>
+          <label>币种<input v-model.trim="filters.currency" maxlength="3" pattern="[A-Z]{3}" placeholder="CNY"></label>
+          <label>导入批次<input v-model.trim="filters.importId"></label>
           <label>订单原编号<input v-model.trim="filters.externalOrderId" maxlength="200"></label>
           <button class="primary">查询</button>
         </form>
@@ -320,6 +326,7 @@ onBeforeUnmount(() => {
           <button type="button" :disabled="loading || exporting || !orders?.total" @click="exportOrders">{{ exporting ? '正在导出…' : '导出当前筛选' }}</button>
         </div>
         <p v-if="exportError" role="alert">{{ exportError }}</p>
+        <p class="muted">导出金额为原始订单金额，非实收或退款净额。</p>
         <template v-if="orders">
           <nav v-if="orders.total" class="pagination commerce-order-pagination" aria-label="订单分页">
             <span>共 {{ orders.total }} 笔<template v-if="orderPageCount > 1"> · 第 {{ orderPage }}/{{ orderPageCount }} 页</template></span>
@@ -391,6 +398,9 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-else class="data-panel commerce-panel commerce-import" aria-label="商城文件导入">
+      <nav class="commerce-tabs" aria-label="导入格式"><button type="button" :aria-pressed="mode==='sheet'" @click="mode='sheet'">Excel / CSV 表格导入</button><button type="button" :aria-pressed="mode==='json'" @click="mode='json'">JSON 快照导入</button></nav>
+      <OrderSheet v-if="mode==='sheet'" @batch="showBatch" @denied="emit('accessLost',$event)"/>
+      <template v-else>
       <a class="text-button" href="/commerce-import-example.json" download>下载导入示例</a>
       <form class="commerce-upload" @submit.prevent="importFile">
         <label>商城文件<input type="file" accept=".json,application/json" required :disabled="importing" @change="chooseFile"></label>
@@ -406,6 +416,7 @@ onBeforeUnmount(() => {
         </dl>
         <button type="button" @click="selectTab('overview')">查看经营概览</button>
       </section>
+      </template>
     </section>
   </div>
 </template>

@@ -1,7 +1,8 @@
 part of 'crm_live_workspace.dart';
 
 class _TransferPage extends ConsumerStatefulWidget {
-  const _TransferPage(this.scope, this.search, this.kind);
+  const _TransferPage(this.scope, this.search, this.kind, this.filters);
+  final Map<String, String> filters;
   final _Scope scope;
   final String search, kind;
   @override
@@ -70,6 +71,7 @@ class _TransferState extends ConsumerState<_TransferPage> {
       template: template,
       search: widget.search,
       kind: widget.kind,
+      filters: widget.filters,
       format: ext,
       cancel: cancel,
     );

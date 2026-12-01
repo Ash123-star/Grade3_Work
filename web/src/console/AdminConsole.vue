@@ -90,7 +90,7 @@ async function enter() {
 }
 function login() { void run(async () => {
   const data = await api('/api/auth/login', 'POST', { account: loginAccount.value, password: loginPassword.value });
-  if (data.user?.role !== 'ADMIN' || data.user?.status !== 'ACTIVE') { loginPassword.value = ''; throw new Error('此后台仅供管理员使用，请使用移动端'); }
+  if (data.user?.role !== 'ADMIN' || data.user?.status !== 'ACTIVE') { loginPassword.value = ''; throw new Error('此后台仅供管理员使用，请从下方进入客户或人事工作台'); }
   token.value = data.token; sessionStorage.setItem('workpanel-token', token.value); loginPassword.value = ''; await enter();
 }); }
 function changePassword() { void run(async () => { await api('/api/auth/password', 'POST', { oldPassword: oldPassword.value, newPassword: newPassword.value }); clearSession(); notice.value = '密码已更新，请使用新密码登录'; }); }
@@ -176,7 +176,7 @@ onMounted(() => { if (token.value) void run(enter); });
           <button class="primary wide" :disabled="busy">{{ busy ? '正在登录…' : '登录后台' }} <span aria-hidden="true">→</span></button>
         </form>
         <form v-else @submit.prevent="changePassword"><label>原密码<input v-model="oldPassword" type="password" autocomplete="current-password" required></label><label>新密码<input v-model="newPassword" type="password" minlength="12" autocomplete="new-password" required></label><p class="muted">至少12个字符，UTF-8编码不超过72字节。</p><button class="primary wide" :disabled="busy">修改并重新登录</button><button type="button" class="wide" :disabled="busy" @click="clearSession">返回登录</button></form>
-        <p class="login-footnote">仅授权管理员可访问 · 员工请使用移动端</p>
+        <p class="login-footnote"><a href="/crm">创始人 / 员工客户工作台</a> · <a href="/hr">人事合同入口</a></p>
       </section>
     </main>
     <div v-else class="console-layout">
@@ -185,6 +185,7 @@ onMounted(() => { if (token.value) void run(enter); });
           <button v-for="(title, key) in titles" :key="key" :class="{ active: !commercePage && tab === key }" :aria-current="!commercePage && tab === key ? 'page' : undefined" :disabled="busy" @click="selectTab(key)"><span aria-hidden="true">{{ key === 'employees' ? '◎' : key === 'priorities' ? '◇' : '▤' }}</span>{{ title }}</button>
           <a href="/commerce" class="sidebar-link" :class="{ active: commercePage }" :aria-current="commercePage ? 'page' : undefined"><span aria-hidden="true">▦</span>商城经营</a>
           <a href="/hr" class="sidebar-link"><span aria-hidden="true">▤</span>员工档案与合同</a>
+          <a href="/crm" class="sidebar-link">客户管理（CRM）</a>
         </nav>
         <div class="sidebar-bottom"><span class="avatar">{{ user.name?.slice(0, 1) }}</span><div>{{ user.name }}<small>管理员</small></div><button class="logout" :disabled="busy" @click="logout">退出</button></div>
       </aside>

@@ -50,6 +50,7 @@ class CustomerIntegrationTest {
     }
     @BeforeEach void reset(){
         for(String c:List.of(company,other)) {
+            db.update("DELETE FROM reporting_relations WHERE company_id=?",c);
             db.update("DELETE FROM customer_benefit_redemptions WHERE company_id=?",c);
             db.update("DELETE FROM customer_progress WHERE company_id=?",c);
             db.update("DELETE FROM customer_benefits WHERE company_id=?",c);
@@ -67,6 +68,66 @@ class CustomerIntegrationTest {
     }
     JsonNode call(int status,String method,String path,String who,Object body,String key)throws Exception{
         var r=send(method,path,who,body,key);assertEquals(status,r.statusCode(),r.body());return json.readTree(r.body());
+    }
+    @Test void reviewAppliesOnlyAuthorizedChangesAndNotifiesFounders() throws Exception {
+        String id=call(201,"POST","/customers","admin",Map.of(
+            "kind","INDIVIDUAL","name","Private Display Name","phone","13812345678","wechat","old-wx","tier","GOLD"),"review-customer").path("id").asText();
+        String path="/customers/"+id, changes=path+"/change-requests";
+        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name","field:wechat")),null);
+        assertEquals(0,call(200,"GET","/customers?search=13812345678","employee",null,null).path("total").asInt());
+        assertEquals(0,call(200,"GET","/customers?tier=GOLD","employee",null,null).path("total").asInt());
+        assertEquals(1,call(200,"GET","/customers?search=Private&limit=1","employee",null,null).path("total").asInt());
+        call(403,"PUT",path,"employee",Map.of("version",2,"wechat","new-wx"),null);
+        for(String field:List.of("phone","status"))
+            call(403,"POST",changes,"employee",profileRequest(2,Map.of(field,"unapproved")),"reject-"+field);
+        var body=profileRequest(2,Map.of("wechat","new-wx"));
+        var receipt=call(202,"POST",changes,"employee",body,"review-submit");
+        assertEquals(receipt,call(202,"POST",changes,"employee",body,"review-submit"));
+        String review=receipt.path("reviewId").asText(), reviewPath="/reviews/"+review;
+        call(404,"GET",path,"colleague",null,null);
+        call(403,"GET",reviewPath,"actualAdmin",null,null);
+        var assigned=call(200,"GET","/reviews?customerQueue=assigned&limit=1","colleague",null,null);
+        assertEquals(review,assigned.path("items").get(0).path("id").asText());
+        var diff=call(200,"GET",reviewPath,"colleague",null,null);
+        assertEquals("old-wx",diff.path("before_value").path("changes").path("wechat").asText());
+        assertEquals("new-wx",diff.path("candidate").path("changes").path("wechat").asText());
+        assertEquals("客户 #"+id,diff.path("before_value").path("customerVisibleName").asText());
+        assertFalse(diff.toString().contains("Private Display Name"));
+        assertFalse(diff.toString().contains("13812345678"));
+        assertEquals("old-wx",call(200,"GET",path,"employee",null,null).path("customer").path("wechat").asText());
+        var approve=Map.of("approve",true,"expectedVersion",2);
+        call(403,"POST",reviewPath+"/decision","employee",approve,null);
+        call(400,"POST",reviewPath+"/decision","colleague",Map.of("approve",false,"expectedVersion",2,"reason",""),null);
+        assertEquals("APPROVED",call(200,"POST",reviewPath+"/decision","colleague",approve,null).path("status").asText());
+        var applied=call(200,"GET",path,"employee",null,null);
+        assertEquals("new-wx",applied.path("customer").path("wechat").asText());
+        assertEquals(3,applied.path("expectedVersion").asInt());
+        assertEquals(1,db.count("SELECT count(*) FROM audit_records WHERE company_id=? AND type='CUSTOMER_CHANGE_APPROVED' AND object_id=? AND actor_id=?",company,id,uid("colleague")));
+        assertEquals(2,db.count("SELECT count(*) FROM outbox_events WHERE company_id=? AND type='CUSTOMER_CHANGE_APPROVED' AND object_id=? AND recipient_id IN (?,?)",company,id,uid("admin"),uid("secondFounder")));
+        assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE company_id=? AND type='REVIEW_APPROVED' AND object_id=? AND recipient_id=?",company,review,uid("employee")));
+    }
+
+    @Test void staleReviewCanBeWithdrawnAndApprovedNewEntryIsShared() throws Exception {
+        String id=create().path("id").asText(),path="/customers/"+id,changes=path+"/change-requests";
+        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        var grant=path+"/grants/"+uid("employee");
+        call(200,"PUT",grant,"admin",Map.of("version",1,"resources",List.of("field:wechat")),null);
+        String stale=call(202,"POST",changes,"employee",profileRequest(2,Map.of("wechat","draft")),"review-stale").path("reviewId").asText();
+        call(200,"PUT",grant,"admin",Map.of("version",2,"resources",List.of("field:wechat","field:name")),null);
+        var error=call(409,"POST","/reviews/"+stale+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
+        assertTrue(error.toString().contains("VERSION_CONFLICT"));
+        assertEquals("SUPERSEDED",call(200,"POST","/reviews/"+stale+"/withdraw-customer","employee",Map.of(),null).path("status").asText());
+        var body=Map.of("changeType","ENTRY_CREATE","expectedVersion",3,"reason","补充偏好","changes",Map.of("title","沟通偏好","content","上午联络"));
+        String review=call(202,"POST",changes,"employee",body,"review-entry").path("reviewId").asText();
+        call(200,"POST","/reviews/"+review+"/decision","colleague",Map.of("approve",true,"expectedVersion",3),null);
+        var detail=call(200,"GET",path,"employee",null,null);
+        assertEquals("沟通偏好",detail.path("entries").get(0).path("title").asText());
+        assertEquals(4,detail.path("expectedVersion").asInt());
+    }
+
+    private static Map<String,Object> profileRequest(int version,Map<String,Object> fields) {
+        return Map.of("changeType","PROFILE","expectedVersion",version,"reason","客户确认更新","changes",fields);
     }
     String upload(String who) throws Exception {
         String boundary="customer-"+Db.id();
@@ -89,7 +150,7 @@ class CustomerIntegrationTest {
     }
     @Test void importPreviewConfirmReplayAndFieldScopedExport()throws Exception{
         var existing=create();
-        String file="客户名称,客户类型,联系电话,联系邮箱\n张三,个人,13800000000,\n新客户,企业,0012345,\n,个人,,\n";
+        String file="客户名称,客户类型,联系电话,联系邮箱\n张三,个人,13800000000,\n新客户,企业,01012345678,\n,个人,,\n";
         previewFile(403,"employee",file);
         var preview=previewFile(200,"admin",file);String id=preview.path("id").asText();
         assertEquals(1,preview.path("ready").asInt());assertEquals(1,preview.path("invalid").asInt());assertEquals(1,preview.path("duplicate").asInt());
@@ -109,7 +170,7 @@ class CustomerIntegrationTest {
             .header("Authorization","Bearer "+tokens.get("admin")).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(200,xlsx.statusCode());
         var rows=cn.workpanel.shared.application.SpreadsheetFiles.read("export.xlsx",xlsx.body());
-        assertEquals(2,rows.size());assertEquals("0012345",rows.get(1).get(2));
+        assertEquals(2,rows.size());assertEquals("01012345678",rows.get(1).get(2));
     }
     @Test void importExpiryRecheckAndConcurrentConfirmation()throws Exception{
         var preview=previewFile(200,"admin","客户名称\n并发客户\n");String id=preview.path("id").asText();

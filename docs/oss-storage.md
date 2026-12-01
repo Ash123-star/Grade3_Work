@@ -44,7 +44,7 @@ powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command purg
 
 ## 故障恢复与清理
 
-客户基础资料及商城订单的即时Excel/CSV清单、空白客户导入模板不建立历史产物，直接通过授权接口返回且no-store，不提供`generated-files` ID。此范围与统计CSV/制度模板预填不同，详见[客户文件交换](customer-membership.md#基础资料导入导出)；如要增加再次下载历史，须同步扩展GeneratedFiles来源授权和过期策略。
+客户基础资料及商城订单的即时Excel/CSV清单、空白客户导入模板不建立历史产物，直接通过授权接口返回且no-store，不提供`generated-files` ID。此范围与统计CSV/制度模板预填不同，详见 [产品需求文档 7.5/7.8 节](../方案.md#75-web-端客户管理工作台crm-console详细需求)；如要增加再次下载历史，须同步扩展GeneratedFiles来源授权和过期策略。
 
 上传先提交PENDING意图，上传/数据库READY提交失败时不报告成功；超时PENDING对象进入持久化删除任务。清理与绑定均锁附件行，DELETING不接受新绑定。删除网络调用在事务外执行，失败保留任务并退避，完成后才标DELETED。私人AI原件继续遵循既有30/90天保留规则，正式任务/交付/制度/头像仍引用时保留。生成文件默认24小时过期；未绑定OSS上传超过一天进入清理。
 

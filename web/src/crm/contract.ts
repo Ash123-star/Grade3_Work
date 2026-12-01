@@ -1,92 +1,18 @@
-// Candidate read contract for member A. Keep upstream mappings here until the
-// backend teams publish their real API. Contract fixtures only live in tests.
-export const kinds = ['memberships', 'benefits', 'orders', 'activities', 'services'] as const;
-export type Kind = typeof kinds[number];
-export type CustomerType = 'PERSONAL' | 'COMPANY';
-export const labels: Record<Kind, string> = {
-  memberships: '会员资格', benefits: '权益记录', orders: '商城订单', activities: '活动记录', services: '服务进度',
+export type CustomerType='INDIVIDUAL'|'ENTERPRISE';
+export const labels:Record<string,string>={kind:'客户类型',name:'客户名称',gender:'性别',birthDate:'生日',phone:'联系电话',email:'联系邮箱',wechat:'微信号',address:'地址',creditCode:'信用代码',industry:'行业',companyScale:'企业规模',website:'网站',companyProfile:'企业简介',source:'来源',tier:'等级',lifecycleStage:'生命周期',tags:'标签',externalId:'商城外部编号',note:'备注',ownerName:'主跟进人',ownerId:'负责人',contacts:'企业联系人',lastFollowUpAt:'最近跟进时间',status:'状态',title:'标题',content:'内容'};
+export const options:Record<string,Record<string,string>>={
+  kind:{INDIVIDUAL:'个人客户',ENTERPRISE:'企业客户'},status:{ACTIVE:'有效',ARCHIVED:'归档'},gender:{男:'男',女:'女'},
+  companyScale:{MICRO:'微型',SMALL:'小型',MEDIUM:'中型',LARGE:'大型'},source:{MALL:'商城',PERFORMANCE:'赛演',PRIVATE_BANQUET:'私宴',COMPANY_VISIT:'参访',SALON:'沙龙',PARTNER_REFERRAL:'伙伴推荐',OTHER:'其他'},
+  tier:{STANDARD:'标准',SILVER:'银卡',GOLD:'金卡',BLACK_VIP:'黑卡',STRATEGIC:'战略'},lifecycleStage:{LEAD:'线索',PROSPECT:'潜客',ACTIVE_CUSTOMER:'活跃',AT_RISK:'流失风险',ARCHIVED:'归档'},
+  followUpType:{PHONE:'电话',WECHAT:'微信',VISIT:'拜访',BANQUET:'宴请',EVENT:'活动',CALLBACK:'回访',OTHER:'其他'},
+  decisionRole:{DECISION_MAKER:'决策人',INFLUENCER:'影响人',PROCUREMENT:'采购',FINANCE:'财务',OTHER:'其他'},
 };
-export const typeLabels: Record<CustomerType, string> = { PERSONAL: '个人客户', COMPANY: '企业客户' };
-export const pageSize = 20;
-export const searchLimit = 100;
-export const isKind = (value: unknown): value is Kind => typeof value === 'string' && kinds.some(k => k === value);
-export const isType = (value: unknown): value is CustomerType => value === 'PERSONAL' || value === 'COMPANY';
-// Business IDs are stable URL segments, never URLs supplied by a payload.
-export const isId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
-export const isCursor = (value: unknown): value is string => typeof value === 'string' && /^[\x21-\x7e]{1,256}$/.test(value);
-
-export interface Customer {
-  id: string; name: string; type: CustomerType; ownerName?: string; updatedAt?: string;
-}
-export interface RecordSummary {
-  id: string; title: string; canOpen: boolean; status?: string; businessDate?: string;
-  amountText?: string; validFrom?: string; validTo?: string; usageText?: string;
-}
-export type Section = { state: 'AVAILABLE'; items: RecordSummary[]; truncated: boolean } | { state: 'RESTRICTED' | 'UNAVAILABLE' };
-export interface CustomerDetail extends Customer {
-  contactName?: string; contactPhone?: string; contactEmail?: string;
-  sections: Record<Kind, Section>;
-}
-export interface CustomerPage { items: Customer[]; total: number; nextCursor: string | null; previousCursor: string | null }
-export interface RelatedRecord extends RecordSummary {
-  description?: string; ownerName?: string; participantNames?: string[];
-}
-
-export class InvalidContract extends Error {}
-function object(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new InvalidContract();
-  return value as Record<string, unknown>;
-}
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-function customer(value: unknown): Customer {
-  const row = object(value), name = text(row.name);
-  if (!isId(row.id) || !isType(row.type) || !name) throw new InvalidContract();
-  return { id: row.id, name, type: row.type, ownerName: text(row.ownerName), updatedAt: text(row.updatedAt) };
-}
-function record(value: unknown, kind: Kind): RecordSummary {
-  const row = object(value), title = text(row.title);
-  if (!isId(row.id) || !title) throw new InvalidContract();
-  return { id: row.id, title, canOpen: row.canOpen === true, status: text(row.status), businessDate: text(row.businessDate),
-    ...(kind === 'orders' ? { amountText: text(row.amountText) } : {}),
-    ...(['memberships', 'benefits'].includes(kind) ? { validFrom: text(row.validFrom), validTo: text(row.validTo), usageText: text(row.usageText) } : {}),
-  };
-}
-function section(value: unknown, kind: Kind): Section {
-  if (!value || typeof value !== 'object') return { state: 'UNAVAILABLE' };
-  const row = object(value);
-  if (row.state === 'RESTRICTED') return { state: 'RESTRICTED' };
-  if (row.state !== 'AVAILABLE' || !Array.isArray(row.items)) return { state: 'UNAVAILABLE' };
-  try { return { state: 'AVAILABLE', items: row.items.map(item => record(item, kind)), truncated: row.truncated === true }; }
-  catch (error) { if (!(error instanceof InvalidContract)) throw error; return { state: 'UNAVAILABLE' }; }
-}
-function cursor(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  if (!isCursor(value)) throw new InvalidContract();
-  return value;
-}
-export function parsePage(value: unknown): CustomerPage {
-  const row = object(value);
-  if (!Array.isArray(row.items) || row.items.length > pageSize || typeof row.total !== 'number' || !Number.isSafeInteger(row.total) || row.total < row.items.length) throw new InvalidContract();
-  return { items: row.items.map(customer), total: row.total, nextCursor: cursor(row.nextCursor), previousCursor: cursor(row.previousCursor) };
-}
-export function parseCustomer(value: unknown, expectedId: string): CustomerDetail {
-  const row = object(value), base = customer(row);
-  if (base.id !== expectedId) throw new InvalidContract();
-  const raw = row.sections == null ? {} : object(row.sections);
-  const sections = Object.fromEntries(kinds.map(kind => [kind, section(raw[kind], kind)])) as Record<Kind, Section>;
-  return { ...base, contactName: text(row.contactName), contactPhone: text(row.contactPhone), contactEmail: text(row.contactEmail), sections };
-}
-export function parseRecord(value: unknown, customerId: string, kind: Kind, expectedId: string): RelatedRecord {
-  const row = object(value), base = record(row, kind);
-  if (row.customerId !== customerId || row.kind !== kind || base.id !== expectedId) throw new InvalidContract();
-  return { ...base, description: text(row.description), ownerName: text(row.ownerName),
-    participantNames: Array.isArray(row.participantNames) ? row.participantNames.map(text).filter((x): x is string => x !== undefined) : undefined };
-}
-export function displayDate(value?: string) {
-  if (!value) return '';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium' }).format(date);
+export const enterprise=['creditCode','industry','companyScale','website','companyProfile','contacts'];
+export const directoryAdvancedKeys=['tier','source','lifecycleStage','tag','status','silentDays','sort','ownerId'];
+export const directoryKeys=['search','kind',...directoryAdvancedKeys,'cursor'];
+export function show(key:string,value:unknown):string{
+  if(value==null||value==='')return '未填写';
+  if(key==='isPrimary')return value?'主联系人':'';
+  if(Array.isArray(value))return value.map(v=>typeof v==='object'?Object.entries(v).filter(([k,x])=>k!=='id'&&x).map(([k,x])=>show(k,x)).join(' · '):v).join('、')||'无';
+  return options[key]?.[String(value)]??String(value);
 }

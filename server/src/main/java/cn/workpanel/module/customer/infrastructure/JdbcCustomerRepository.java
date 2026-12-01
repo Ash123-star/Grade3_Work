@@ -15,7 +15,8 @@ public class JdbcCustomerRepository implements CustomerRepository {
     private final Db db;
     public JdbcCustomerRepository(Db db) { this.db=db; }
     private static final String PROFILE="""
-        id,kind,name,phone,email,external_id,note,status,version,created_at,updated_at,owner_id,
+        id,kind,name,phone,email,external_id,note,status,version,created_at,updated_at,owner_id,last_follow_up_at,
+        gender,birth_date,wechat,address,credit_code,industry,company_scale,website,company_profile,source,tier,lifecycle_stage,tags,
         (SELECT u.name FROM users u WHERE u.company_id=customers.company_id AND u.id=customers.owner_id) owner_name
         """;
     private static final String CUSTOMER=PROFILE+",contacts";
@@ -46,6 +47,61 @@ public class JdbcCustomerRepository implements CustomerRepository {
         return customer(db.one("SELECT "+CUSTOMER+" FROM customers WHERE company_id=? AND id=?",a.company(),id));
     }
 
+    @Override public Map<String,Object> directory(Actor a,String search,String kind,Map<String,String> filters,int cursor,int limit) {
+        boolean founder=CustomerSharing.founder(a);
+        var args=new ArrayList<Object>();
+        String from=" FROM customers ";
+        if(!founder){
+            from+=" JOIN (SELECT customer_id,jsonb_agg(resource) AS grants FROM customer_entry_grants WHERE company_id=? AND recipient_id=? GROUP BY customer_id) g ON g.customer_id=customers.id ";
+            args.add(a.company());args.add(a.id());
+        }
+        var where=new StringBuilder(" WHERE customers.company_id=?");args.add(a.company());
+        java.util.function.Function<String,String> granted=k->founder?"TRUE":"jsonb_exists(g.grants,'field:"+k+"')";
+        var exact=new LinkedHashMap<>(filters);exact.put("kind",kind);
+        for(var e:exact.entrySet()){
+            String key=e.getKey(),value=e.getValue();if(value.isEmpty())continue;
+            if(key.equals("sort"))continue;
+            if(key.equals("ownerId")&&!founder)throw ApiError.forbidden();
+            String column=switch(key){case "kind","tier","source","status"->key;case "lifecycleStage"->"lifecycle_stage";case "ownerId"->"owner_id";case "silentDays"->"last_follow_up_at";case "tag"->"tags";default->throw ApiError.bad("INVALID_FILTER","未知筛选条件");};
+            String field=key.equals("silentDays")?"lastFollowUpAt":key.equals("tag")?"tags":key;
+            where.append(" AND ").append(granted.apply(field)).append(" AND ");
+            if(key.equals("silentDays")){
+                if(!value.matches("[1-9][0-9]{0,3}"))throw ApiError.bad("INVALID_FILTER","沉默天数无效");
+                where.append("coalesce(last_follow_up_at,created_at)<=now()-? * interval '1 day'");args.add(Integer.parseInt(value));
+            }else if(key.equals("tag")){where.append("jsonb_exists(tags,?)");args.add(value);}
+            else{
+                if(CustomerProfileFields.ENUMS.containsKey(key)&&!CustomerProfileFields.ENUMS.get(key).contains(value)||
+                    key.equals("status")&&!Set.of("ACTIVE","ARCHIVED").contains(value))throw ApiError.bad("INVALID_FILTER","筛选值无效");
+                where.append(column).append("=?");args.add(value);
+            }
+        }
+        if(!search.isBlank()){
+            String like="%"+search.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";
+            var predicates=new StringJoiner(" OR "," AND (",")");
+            for(String key:List.of("name","phone","email","externalId","note","wechat","address","industry","creditCode","tags","ownerName")){
+                String col=switch(key){case "externalId"->"external_id";case "creditCode"->"credit_code";case "tags"->"tags::text";case "ownerName"->"(SELECT u.name FROM users u WHERE u.company_id=customers.company_id AND u.id=customers.owner_id)";default->key;};
+                predicates.add("("+granted.apply(key)+" AND "+col+" ILIKE ?)");args.add(like);
+            }
+            predicates.add("EXISTS (SELECT 1 FROM customer_entries e WHERE e.company_id=customers.company_id AND e.customer_id=customers.id AND "+
+                (founder?"TRUE":"jsonb_exists(g.grants,'entry:'||e.id)")+" AND (e.title ILIKE ? OR e.content ILIKE ?))");args.add(like);args.add(like);
+            predicates.add("EXISTS (SELECT 1 FROM jsonb_array_elements(contacts) c WHERE ("+granted.apply("contacts")+
+                (founder?"":" OR jsonb_exists(g.grants,'contact:'||(c->>'id'))")+") AND c::text ILIKE ?)");args.add(like);
+            where.append(predicates);
+        }
+        String order=switch(filters.getOrDefault("sort","updatedAt")){
+            case "","updatedAt"->founder?"updated_at DESC,id":"id";
+            case "lastFollowUpAt"->"CASE WHEN "+granted.apply("lastFollowUpAt")+" THEN last_follow_up_at END DESC NULLS LAST,id";
+            default->throw ApiError.bad("INVALID_FILTER","排序无效");};
+        long total=db.count("SELECT count(*)"+from+where,args.toArray());
+        args.add(limit);args.add(cursor);
+        var items=db.rows("SELECT "+(founder?PROFILE:CUSTOMER+",g.grants")+from+where+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray())
+            .stream().map(row->{var profile=customer(row);if(founder)return profile;
+                var resources=new HashSet<String>();((List<?>)row.get("grants")).forEach(k->resources.add(k.toString()));
+                return CustomerSharing.project(profile,resources);}).toList();
+        var result=new LinkedHashMap<String,Object>();result.put("items",items);result.put("total",total);
+        result.put("nextCursor",(long)cursor+limit<total?String.valueOf((long)cursor+limit):null);return result;
+    }
+
     @Override public Map<String,Object> lock(Actor a,String id) {
         return db.one("SELECT status FROM customers WHERE company_id=? AND id=? FOR UPDATE",a.company(),id);
     }
@@ -61,9 +117,9 @@ public class JdbcCustomerRepository implements CustomerRepository {
     @Override public boolean hasSimilarActiveProfile(Actor a,CustomerDraft d) {
         return !db.rows("""
             SELECT 1 FROM customers WHERE company_id=? AND status='ACTIVE'
-              AND ((kind=? AND lower(name)=lower(?)) OR (?<>'' AND phone=?) OR (?<>'' AND lower(email)=lower(?)))
+              AND ((kind=? AND lower(name)=lower(?)) OR (?<>'' AND phone=?) OR (?<>'' AND lower(email)=lower(?)) OR credit_code=?)
             LIMIT 1
-            """,a.company(),d.kind(),d.name(),d.phone(),d.phone(),d.email(),d.email()).isEmpty();
+            """,a.company(),d.kind(),d.name(),d.phone(),d.phone(),d.email(),d.email(),d.profile().get("creditCode")).isEmpty();
     }
 
     @Override public void requireActiveOwner(Actor a,String ownerId) {
@@ -77,6 +133,7 @@ public class JdbcCustomerRepository implements CustomerRepository {
             INSERT INTO customers(id,company_id,kind,name,phone,email,external_id,note,status,version,owner_id,contacts)
             VALUES (?,?,?,?,?,?,?,?,'ACTIVE',1,?,?::jsonb)
             """,id,a.company(),d.kind(),d.name(),d.phone(),d.email(),d.externalId(),d.note(),d.ownerId(),db.write(contacts));
+        writeExtensions(a,id,d);
         return get(a,id);
     }
 
@@ -87,7 +144,23 @@ public class JdbcCustomerRepository implements CustomerRepository {
             WHERE company_id=? AND id=? AND version=?
             """,d.kind(),d.name(),d.phone(),d.email(),d.externalId(),d.note(),d.status(),d.ownerProvided(),d.ownerId(),
             contacts==null?null:db.write(contacts),a.company(),id,d.version()));
+        writeExtensions(a,id,d);
+        if(contacts!=null) db.update("""
+            DELETE FROM customer_entry_grants g WHERE company_id=? AND customer_id=? AND resource LIKE 'contact:%'
+            AND NOT EXISTS (SELECT 1 FROM customers c,jsonb_array_elements(c.contacts) contact
+                            WHERE c.company_id=g.company_id AND c.id=g.customer_id AND g.resource='contact:'||(contact->>'id'))
+            """,a.company(),id);
         return get(a,id);
+    }
+    private void writeExtensions(Actor a,String id,CustomerDraft d) {
+        if(d.profile().isEmpty())return;
+        var columns=new StringJoiner(",");var args=new ArrayList<Object>();
+        d.profile().forEach((key,value)->{
+            columns.add(CustomerProfileFields.COLUMNS.get(key)+"="+switch(key){case "tags"->"?::jsonb";case "birthDate"->"?::date";default->"?";});
+            args.add(key.equals("tags")?db.write(value):value);
+        });
+        args.add(a.company());args.add(id);
+        db.update("UPDATE customers SET "+columns+" WHERE company_id=? AND id=?",args.toArray());
     }
 
     @Override public Map<String,Object> membership(Actor a,String customerId) {
@@ -151,10 +224,11 @@ public class JdbcCustomerRepository implements CustomerRepository {
             .stream().map(JdbcCustomerRepository::progress).toList();
     }
 
-    @Override public Map<String,Object> addProgress(Actor a,String customerId,String stage,String note) {
+    @Override public Map<String,Object> addProgress(Actor a,String customerId,String stage,String note,String type,OffsetDateTime next) {
         String id="prg_"+Db.id();
-        db.update("INSERT INTO customer_progress(id,company_id,customer_id,stage,note,actor_id) VALUES (?,?,?,?,?,?)",
-            id,a.company(),customerId,stage,note,a.id());
+        db.update("INSERT INTO customer_progress(id,company_id,customer_id,stage,note,actor_id,follow_up_type,next_follow_up_at) VALUES (?,?,?,?,?,?,?,?)",
+            id,a.company(),customerId,stage,note,a.id(),type,next);
+        db.update("UPDATE customers SET last_follow_up_at=greatest(last_follow_up_at,(SELECT created_at FROM customer_progress WHERE company_id=? AND id=?)) WHERE company_id=? AND id=?",a.company(),id,a.company(),customerId);
         return progressEntry(a,customerId,id);
     }
 
@@ -174,6 +248,8 @@ public class JdbcCustomerRepository implements CustomerRepository {
         m.put("externalId",r.get("external_id")); m.put("note",Db.str(r,"note"));
         m.put("status",Db.str(r,"status")); m.put("version",((Number)r.get("version")).intValue());
         m.put("ownerId",r.get("owner_id"));m.put("ownerName",r.get("owner_name"));
+        CustomerProfileFields.COLUMNS.forEach((key,column)->m.put(key,key.equals("birthDate")?date(r.get(column)):r.get(column)));
+        m.put("lastFollowUpAt",instant(r.get("last_follow_up_at")));
         if(r.containsKey("contacts")) m.put("contacts",r.get("contacts"));
         m.put("createdAt",instant(r.get("created_at"))); m.put("updatedAt",instant(r.get("updated_at")));
         return m;
@@ -209,6 +285,7 @@ public class JdbcCustomerRepository implements CustomerRepository {
         var m=new LinkedHashMap<String,Object>();
         m.put("id",Db.str(r,"id")); m.put("customerId",Db.str(r,"customer_id")); m.put("stage",Db.str(r,"stage"));
         m.put("note",Db.str(r,"note")); m.put("actorId",Db.str(r,"actor_id")); m.put("createdAt",instant(r.get("created_at")));
+        m.put("followUpType",r.get("follow_up_type"));m.put("nextFollowUpAt",instant(r.get("next_follow_up_at")));
         return m;
     }
     private static String date(Object value) { return value==null?null:value.toString(); }

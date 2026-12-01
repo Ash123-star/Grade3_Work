@@ -9,6 +9,7 @@ public interface CustomerRepository {
 
     Actor current(Actor actor);
     Map<String,Object> list(Actor actor,String search,String kind,int cursor,int limit);
+    Map<String,Object> directory(Actor actor,String search,String kind,Map<String,String> filters,int cursor,int limit);
     Map<String,Object> get(Actor actor,String id);
     Map<String,Object> lock(Actor actor,String id);
     Map<String,Object> byExternal(Actor actor,String externalId);
@@ -28,6 +29,6 @@ public interface CustomerRepository {
     long redemptionCount(Actor actor,String benefitId);
     List<Map<String,Object>> progress(Actor actor,String customerId);
     Map<String,Object> progressEntry(Actor actor,String customerId,String progressId);
-    Map<String,Object> addProgress(Actor actor,String customerId,String stage,String note);
+    Map<String,Object> addProgress(Actor actor,String customerId,String stage,String note,String type,java.time.OffsetDateTime next);
     void audit(Actor actor,String type,String id,Object before,Object after,String reason);
 }

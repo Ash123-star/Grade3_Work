@@ -11,6 +11,20 @@ const _shareFields = {
   'ownerName': '业务负责人',
   'ownerId': '负责人关联信息',
   'contacts': '企业联系人',
+  'gender': '性别',
+  'birthDate': '生日',
+  'wechat': '微信号',
+  'address': '地址',
+  'creditCode': '信用代码',
+  'industry': '行业',
+  'companyScale': '企业规模',
+  'website': '网站',
+  'companyProfile': '企业简介',
+  'source': '来源',
+  'tier': '等级',
+  'lifecycleStage': '生命周期',
+  'tags': '标签',
+  'lastFollowUpAt': '最近跟进时间',
 };
 
 class _SharePage extends StatefulWidget {
@@ -144,6 +158,8 @@ class _SharePageState extends State<_SharePage> {
     for (final f in _shareFields.entries)
       if ((detail['customer'] as CrmRow).containsKey(f.key))
         'field:${f.key}': f.value,
+    for (final c in crmRows(detail['customer']['contacts']))
+      if (c['id'] != null) 'contact:${c['id']}': '联系人 · ${c['name']}',
     for (final e in crmRows(detail['entries']))
       'entry:${e['id']}': '资料 · ${e['title']}',
     for (final p in crmRows(detail['progress']))
@@ -489,6 +505,43 @@ class _FollowupForm extends ConsumerStatefulWidget {
 }
 
 class _FollowupFormState extends ConsumerState<_FollowupForm> {
+  static const methods = {
+    'PHONE': '电话',
+    'WECHAT': '微信',
+    'VISIT': '拜访',
+    'BANQUET': '宴请',
+    'EVENT': '活动',
+    'CALLBACK': '回访',
+    'OTHER': '其他',
+  };
+  String method = 'OTHER';
+  DateTime? next;
+  Future<void> chooseNext() async {
+    final now = DateTime.now(),
+        date = await showDatePicker(
+          context: context,
+          initialDate: next ?? DateTime.now(),
+          firstDate: DateTime(2000),
+          lastDate: DateTime(2100),
+        );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(next ?? now),
+    );
+    if (time != null && mounted) {
+      setState(
+        () => next = DateTime(
+          date.year,
+          date.month,
+          date.day,
+          time.hour,
+          time.minute,
+        ),
+      );
+    }
+  }
+
   final form = GlobalKey<FormState>();
   final stage = TextEditingController(), note = TextEditingController();
   final files = <_FollowupUpload>[];
@@ -587,6 +640,8 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     final body = <String, dynamic>{
       'stage': stage.text.trim(),
       'note': note.text.trim(),
+      'followUpType': method,
+      if (next != null) 'nextFollowUpAt': next!.toUtc().toIso8601String(),
       'attachmentIds': files.map((f) => f.saved!.id).toList()..sort(),
     };
     setState(() {
@@ -636,7 +691,7 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     },
     child: CrmFrame(
       title: '写跟进',
-      subtitle: '记录本次接待或服务情况',
+      subtitle: '即时保存，不修改客户正式档案',
       back: close,
       dock: SizedBox(
         width: double.infinity,
@@ -657,6 +712,27 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (error != null) ...[crmHint(error!, error: true), crmGap],
+            DropdownButtonFormField<String>(
+              initialValue: method,
+              decoration: const InputDecoration(labelText: '跟进方式'),
+              items: [
+                for (final m in methods.entries)
+                  DropdownMenuItem(value: m.key, child: Text(m.value)),
+              ],
+              onChanged: saving || denied
+                  ? null
+                  : (v) => setState(() => method = v ?? 'OTHER'),
+            ),
+            CrmButton(
+              next == null ? '选择下次跟进时间' : '下次跟进：$next',
+              saving || denied ? null : chooseNext,
+            ),
+            if (next != null)
+              CrmButton(
+                '清除跟进时间',
+                saving || denied ? null : () => setState(() => next = null),
+                plain: true,
+              ),
             _field(
               const _ValueField('stage', '本次跟进', 100, required: true),
               stage,

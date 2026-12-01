@@ -52,29 +52,32 @@ export class CommerceError extends Error {
 }
 
 export async function exportCommerceOrders(query: Record<string,string>,signal:AbortSignal):Promise<void> {
-  const url=new URL('/api/commerce/orders/export',window.location.origin);
+  return downloadCommerce('/orders/export',`商城订单.${query.format==='csv'?'csv':'xlsx'}`,query,signal);
+}
+export async function downloadCommerce(path:string,filename:string,query:Record<string,string>,signal:AbortSignal){
+  const url=new URL(`/api/commerce${path}`,window.location.origin);
   for(const [field,value] of Object.entries(query))if(value)url.searchParams.set(field,value);
   const response=await fetch(url,{headers:{Authorization:`Bearer ${sessionStorage.getItem('workpanel-token')??''}`},signal});
   if(!response.ok)throw new CommerceError(response.status,await response.json().catch(()=>({message:'导出失败，请重试'})));
   const blob=await response.blob();
   if(signal.aborted)return;
   const link=document.createElement('a'),objectUrl=URL.createObjectURL(blob);
-  link.href=objectUrl;link.download=`商城订单.${query.format==='csv'?'csv':'xlsx'}`;
+  link.href=objectUrl;link.download=filename;
   document.body.append(link);link.click();link.remove();
   window.setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
 }
 
 export async function commerceApi<T>(path: string, signal: AbortSignal,
-  query: Record<string, string> = {}, body?: FormData): Promise<T> {
+  query: Record<string, string> = {}, body?: FormData | Record<string,unknown>,key?:string): Promise<T> {
   const url = new URL('/api/commerce' + path, window.location.origin);
   for (const [field, value] of Object.entries(query)) {
     if (value) url.searchParams.set(field, value);
   }
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET',
-    headers: { Authorization: `Bearer ${sessionStorage.getItem('workpanel-token') ?? ''}` },
+    headers: { Authorization: `Bearer ${sessionStorage.getItem('workpanel-token') ?? ''}`, ...(key?{'Idempotency-Key':key}:{}),...(body && !(body instanceof FormData)?{'Content-Type':'application/json'}:{}) },
     signal,
-    body,
+    body:body instanceof FormData?body:JSON.stringify(body),
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {

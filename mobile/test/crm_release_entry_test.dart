@@ -105,6 +105,7 @@ void main() {
     await tap('新增客户');
     await tap('企业客户');
     await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '山海工作室');
+    await tester.enterText(find.widgetWithText(TextFormField, '微信号'), 'company-wx');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await tap('新增联系人');
@@ -122,6 +123,7 @@ void main() {
     expect(fixture.creates.take(2).toSet(), hasLength(1));
     expect(fixture.creates.skip(2).toSet(), hasLength(1));
     expect(fixture.creates.first, isNot(fixture.creates.last));
+    expect(fixture.customer?['wechat'], 'company-wx');
     expect(find.text('王联系人'), findsOneWidget);
 
     await tap('编辑档案');

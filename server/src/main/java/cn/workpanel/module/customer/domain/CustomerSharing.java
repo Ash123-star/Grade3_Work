@@ -8,7 +8,12 @@ import java.util.*;
 
 /** 纯字段授权规则；未知字段永不默认公开。 */
 public final class CustomerSharing {
-    public static final Set<String> FIELDS=Set.of("kind","name","phone","email","externalId","note","status","ownerId","ownerName","contacts");
+    public static final Set<String> FIELDS;
+    static {
+        var fields=new HashSet<>(CustomerProfileFields.COLUMNS.keySet());
+        fields.addAll(List.of("kind","name","phone","email","externalId","note","status","ownerId","ownerName","contacts","lastFollowUpAt"));
+        FIELDS=Set.copyOf(fields);
+    }
     private CustomerSharing() {}
     public static boolean founder(Actor a) { return "FOUNDER".equals(a.role()); }
     public static void requireFounder(Actor a) { if(!founder(a)) throw ApiError.forbidden(); }
@@ -16,13 +21,17 @@ public final class CustomerSharing {
         var result=new LinkedHashMap<String,Object>();
         result.put("id",customer.get("id"));
         for(String field:FIELDS) if(grants.contains("field:"+field)&&customer.containsKey(field)) result.put(field,customer.get(field));
+        if(!result.containsKey("contacts")&&customer.get("contacts") instanceof List<?> contacts) {
+            var visible=contacts.stream().filter(c->c instanceof Map<?,?> m&&grants.contains("contact:"+m.get("id"))).toList();
+            if(!visible.isEmpty()) result.put("contacts",visible);
+        }
         return result;
     }
     public static Set<String> resources(Object raw) {
         if(!(raw instanceof List<?> list)||list.size()>200) throw ApiError.bad("INVALID_RESOURCES","授权条目必须为最多200项的列表");
         var result=new TreeSet<String>();
         for(Object item:list) {
-            if(!(item instanceof String text)||!text.matches("(field|entry|progress):[^:]{1,200}")||!result.add(text))
+            if(!(item instanceof String text)||!text.matches("(field|entry|progress|contact):[^:]{1,200}")||!result.add(text))
                 throw ApiError.bad("INVALID_RESOURCES","授权条目无效或重复");
         }
         return result;

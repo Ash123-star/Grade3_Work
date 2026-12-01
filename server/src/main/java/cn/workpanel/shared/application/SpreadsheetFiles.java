@@ -63,7 +63,7 @@ public final class SpreadsheetFiles {
             }
             try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
                 var sheet=workbook.getSheetAt(0);
-                if(sheet.getLastRowNum()>500) throw ApiError.bad("IMPORT_LIMIT","每批最多500条客户资料");
+                if(sheet.getLastRowNum()>500) throw ApiError.bad("IMPORT_LIMIT","每批最多500条记录");
                 var result=new ArrayList<List<String>>();var formatter=new DataFormatter(Locale.ROOT);
                 for(int r=0;r<=sheet.getLastRowNum();r++) {
                     var source=sheet.getRow(r);var row=new ArrayList<String>();
@@ -97,7 +97,7 @@ public final class SpreadsheetFiles {
                 row.add(cell.toString());cell.setLength(0);closed=false;
                 if(row.size()>20) throw ApiError.bad("IMPORT_LIMIT","表格最多20列");
                 if(ch!=','){rows.add(row);row=new ArrayList<>();if(ch=='\r'&&i+1<text.length()&&text.charAt(i+1)=='\n')i++;}
-                if(rows.size()>501) throw ApiError.bad("IMPORT_LIMIT","每批最多500条客户资料");
+                if(rows.size()>501) throw ApiError.bad("IMPORT_LIMIT","每批最多500条记录");
             } else {
                 if(closed) throw ApiError.bad("INVALID_IMPORT_FILE","CSV引号后存在无效字符");
                 cell.append(ch);if(cell.length()>4000) throw ApiError.bad("INVALID_IMPORT_FILE","单元格过长");
@@ -105,7 +105,7 @@ public final class SpreadsheetFiles {
         }
         if(quoted)throw ApiError.bad("INVALID_IMPORT_FILE","CSV引号不匹配");
         if(!cell.isEmpty()||!row.isEmpty()||closed){row.add(cell.toString());rows.add(row);}
-        if(rows.size()>501)throw ApiError.bad("IMPORT_LIMIT","每批最多500条客户资料");
+        if(rows.size()>501)throw ApiError.bad("IMPORT_LIMIT","每批最多500条记录");
         return rows;
     }
 }
