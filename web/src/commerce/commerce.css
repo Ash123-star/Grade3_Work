@@ -57,11 +57,18 @@
 .commerce-workspace .commerce-groups li {
   display: grid;
   align-content: start;
-  gap: 2px;
+  gap: 4px;
   border: 1px solid #e1e8e0;
   background: #f8faf7;
-  padding: 12px;
-  border-radius: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  transition: transform .18s cubic-bezier(.22,1,.36,1), border-color .18s, box-shadow .18s, background .18s;
+}
+.commerce-workspace .commerce-groups li:hover {
+  border-color: #b7cfc1;
+  background: #ffffff;
+  box-shadow: 0 6px 16px #263b370c;
+  transform: translateY(-1px);
 }
 
 .commerce-workspace .commerce-groups strong {

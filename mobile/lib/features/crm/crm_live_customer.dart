@@ -282,10 +282,12 @@ class _CustomerState extends State<_Customer> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       crmSection('业务记录'),
-      if (widget.scope.administrator)
+      if (widget.scope.administrator || widget.scope.founder)
         _tile(
           '线下业务',
-          '赛演、私宴、企业参访、沙龙与服务交付',
+          widget.scope.administrator
+              ? '赛演、私宴、企业参访、沙龙与服务交付'
+              : '只读查看赛演、私宴、企业参访、沙龙与交付进度',
           () => widget.scope.open<void>(
             context,
             _Records(widget.scope, profile, employee: false),
@@ -366,12 +368,21 @@ class _CustomerState extends State<_Customer> {
             ? _failure(snapshot.error, refresh)
             : profile == null || data == null
             ? const LinearProgressIndicator()
-            : switch (section) {
-                '会员' => membership(data, active),
-                '业务' => business(profile, data['membership'] != null),
-                '跟进' => followups(data, active),
-                _ => archive(profile, data),
-              },
+            : AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                switchInCurve: Curves.easeOutCubic,
+                child: KeyedSubtree(
+                  key: ValueKey(section),
+                  child: switch (section) {
+                    '会员' => membership(data, active),
+                    '业务' => business(profile, data['membership'] != null),
+                    '跟进' => followups(data, active),
+                    _ => archive(profile, data),
+                  },
+                ),
+              ),
       );
     },
   );

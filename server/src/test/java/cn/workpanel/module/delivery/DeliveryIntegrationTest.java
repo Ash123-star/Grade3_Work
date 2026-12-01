@@ -249,4 +249,28 @@ class DeliveryIntegrationTest {
         assertEquals("Updated", detail(id).path("title").asText());
         assertEquals(2, detail(id).path("version").asInt());
     }
+
+    @Test void founderHasReadOnlyAccessAndEmployeesReadOnlyOwnParticipatedDeliveries() throws Exception {
+        String customer = customer("applicant");
+        String id = call(201, "POST", DELIVERIES, "applicant", record(customer), "role-read").path("id").asText();
+
+        // Founder can read company deliveries, employees, and detail, but cannot create or mutate
+        assertEquals(1, call(200, "GET", DELIVERIES + "?customerId=" + customer, "founder", null, null).path("total").asInt());
+        assertEquals(1, call(200, "GET", DELIVERIES + "?employeeId=" + uid("owner"), "founder", null, null).path("total").asInt());
+        assertEquals(id, call(200, "GET", DELIVERIES + "/" + id, "founder", null, null).path("id").asText());
+        assertTrue(call(200, "GET", DELIVERIES + "/employees", "founder", null, null).path("total").asInt() >= 1);
+        call(403, "POST", DELIVERIES, "founder", record(customer), "founder-create");
+        call(403, "POST", DELIVERIES + "/" + id + "/changes", "founder", command("END_ACTIVITY", 1), "founder-change");
+        call(404, "GET", DELIVERIES + "/" + id, "otherFounder", null, null);
+
+        // Participating employees can read their own list and participated detail, but cannot browse customers or others
+        assertEquals(1, call(200, "GET", DELIVERIES + "?employeeId=" + uid("owner"), "owner", null, null).path("total").asInt());
+        assertEquals(1, call(200, "GET", DELIVERIES + "?employeeId=" + uid("participant"), "participant", null, null).path("total").asInt());
+        assertEquals(id, call(200, "GET", DELIVERIES + "/" + id, "owner", null, null).path("id").asText());
+        assertEquals(id, call(200, "GET", DELIVERIES + "/" + id, "participant", null, null).path("id").asText());
+        call(403, "GET", DELIVERIES + "?customerId=" + customer, "owner", null, null);
+        call(403, "GET", DELIVERIES + "?employeeId=" + uid("participant"), "owner", null, null);
+        call(403, "GET", DELIVERIES + "/employees", "owner", null, null);
+        call(403, "GET", DELIVERIES + "/" + id, "pending", null, null);
+    }
 }

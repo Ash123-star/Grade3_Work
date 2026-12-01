@@ -135,6 +135,7 @@ class ProfilePage extends ConsumerWidget {
                     '消息中心' => 'notification',
                     '工作统计' || '审计记录' => 'report',
                     '审批中心' || '我的申请' => 'approval',
+                    '线下活动' => 'calendar',
                     '组织与权限' || '人员展示' => 'members',
                     '设置' => 'settings',
                     '帮助与反馈' => 'help',
@@ -157,6 +158,7 @@ class ProfilePage extends ConsumerWidget {
                         '消息中心' => '任务、审批与工作提醒',
                         '工作统计' => '查看授权范围内的工作数据',
                         '审批中心' || '我的申请' => '核对审核进度',
+                        '线下活动' => '查看负责与参与的赛演、私宴、参访与沙龙',
                         '人员展示' => '按部门查看授权范围内的成员',
                         '组织与权限' => '组织配置与权限申请',
                         '设置' => '偏好与隐私',
@@ -332,6 +334,7 @@ class ProfilePage extends ConsumerWidget {
                   ? '${reviews.valueOrNull?.items.where((r) => r.ownerId != user.id && r.fields['reviewState'] == '待审').length ?? '—'}'
                   : null,
             ),
+            link('线下活动', () => context.push('/me/activities')),
           ]),
           if (user.administrator) ...[
             sectionTitle('管理'),

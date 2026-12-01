@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pandora_mobile/core/config.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/local/calendar_command_store.dart';
@@ -57,6 +58,43 @@ class LiveCrmWorkspace extends ConsumerWidget {
   }
 }
 
+class MyOfflineActivitiesPage extends ConsumerWidget {
+  const MyOfflineActivitiesPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionProvider);
+    final epoch = ref.watch(sessionEpochProvider);
+    if (AppConfig.mock) {
+      return CrmFrame(
+        title: '线下活动',
+        subtitle: '我负责与参与的赛演、私宴、参访与沙龙',
+        backLabel: '返回我的',
+        back: () => context.canPop() ? context.pop() : context.go('/me'),
+        body: crmEmpty(
+          '暂无已关联的线下活动',
+          '正式连接企业后端后，这里将展示你作为负责人或参与员工的线下业务与交付进度。',
+        ),
+      );
+    }
+    if (!session.canReadBusiness || ref.watch(liveCrmDeniedProvider(epoch))) {
+      return const _AccessDenied();
+    }
+    return _Records(
+      _Scope(
+        ref.watch(liveCrmApiProvider),
+        epoch,
+        founder: session.role == UserRole.founder,
+        administrator: session.administrator,
+      ),
+      {'id': session.id, 'name': session.name, 'status': 'ACTIVE'},
+      employee: true,
+      backLabel: '返回我的',
+      onBack: () => context.canPop() ? context.pop() : context.go('/me'),
+    );
+  }
+}
+
 class _Scope {
   const _Scope(
     this.api,
@@ -68,21 +106,45 @@ class _Scope {
   final int epoch;
   final bool founder, administrator;
 
-  Future<T?> open<T>(BuildContext context, Widget page) =>
-      Navigator.of(context).push<T>(
-        MaterialPageRoute(
-          builder: (context) => Consumer(
-            builder: (_, ref, _) {
-              final session = ref.watch(sessionProvider);
-              return ref.watch(sessionEpochProvider) == epoch &&
-                      session.canReadBusiness &&
-                      !ref.watch(liveCrmDeniedProvider(epoch))
-                  ? page
-                  : const _AccessDenied();
-            },
-          ),
+  Future<T?> open<T>(BuildContext context, Widget page) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    return Navigator.of(context).push<T>(
+      PageRouteBuilder<T>(
+        transitionDuration: duration,
+        reverseTransitionDuration: duration,
+        pageBuilder: (context, _, _) => Consumer(
+          builder: (_, ref, _) {
+            final session = ref.watch(sessionProvider);
+            return ref.watch(sessionEpochProvider) == epoch &&
+                    session.canReadBusiness &&
+                    !ref.watch(liveCrmDeniedProvider(epoch))
+                ? page
+                : const _AccessDenied();
+          },
         ),
-      );
+        transitionsBuilder: (context, animation, _, child) {
+          if (reduceMotion) return child;
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.05, 0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 class _AccessDenied extends StatelessWidget {
@@ -310,7 +372,7 @@ class _DirectoryState extends State<_Directory> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (scope.administrator)
+          if (scope.administrator || scope.founder)
             CrmSegments(['客户目录', '员工视角'], view, (value) {
               if (view != value) {
                 setState(() {
@@ -396,10 +458,18 @@ class _DirectoryState extends State<_Directory> {
 }
 
 class _Records extends StatefulWidget {
-  const _Records(this.scope, this.identity, {required this.employee});
+  const _Records(
+    this.scope,
+    this.identity, {
+    required this.employee,
+    this.backLabel = '返回',
+    this.onBack,
+  });
   final _Scope scope;
   final CrmRow identity;
   final bool employee;
+  final String backLabel;
+  final VoidCallback? onBack;
 
   @override
   State<_Records> createState() => _RecordsState();
@@ -428,8 +498,12 @@ class _RecordsState extends State<_Records> {
   Widget build(BuildContext context) => CrmFrame(
     title: crmValue(widget.identity, 'name'),
     subtitle: widget.employee ? '负责与参与的线下业务' : '客户线下业务',
-    back: () => Navigator.of(context).pop(),
-    dock: !widget.employee && widget.identity['status'] == 'ACTIVE'
+    backLabel: widget.backLabel,
+    back: widget.onBack ?? () => Navigator.of(context).pop(),
+    dock:
+        widget.scope.administrator &&
+            !widget.employee &&
+            widget.identity['status'] == 'ACTIVE'
         ? SizedBox(
             width: double.infinity,
             child: CrmButton('登记线下业务', create, primary: true),
@@ -457,22 +531,57 @@ class _RecordsState extends State<_Records> {
               byEmployee: widget.employee,
               pendingOnly: pending,
             ),
-            row: (row) => _tile(
-              crmValue(row, 'title'),
-              '${widget.employee ? '${crmValue(row, 'customerName')} · ' : ''}'
-              '${_kinds[row['kind']] ?? ''} · ${crmValue(row, 'businessDate')}\n${_status(row)}',
-              () => open(crmValue(row, 'id')),
-            ),
+            row: (row) {
+              final delivered = row['deliveryStatus'] == 'DELIVERED';
+              final kindLabel = _kinds[row['kind']] ?? '线下业务';
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: CrmSurface(
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                crmStatusPill(kindLabel, accent: true),
+                                crmStatusPill(
+                                  delivered ? '服务已交付' : '服务待交付',
+                                  positive: delivered,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            crmText(crmValue(row, 'title'), 16, bold: true),
+                            crmSmall(
+                              '${widget.employee ? '${crmValue(row, 'customerName')} · ' : ''}'
+                              '${crmValue(row, 'businessDate')} · '
+                              '${row['activityStatus'] == 'ENDED' ? '活动已结束' : '活动待结束'}',
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: CrmTone.muted),
+                    ],
+                  ),
+                  onTap: () => open(crmValue(row, 'id')),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ],
     ),
   );
 }
-
-String _status(CrmRow row) =>
-    '${row['activityStatus'] == 'ENDED' ? '活动已结束' : '活动待结束'} · '
-    '${row['deliveryStatus'] == 'DELIVERED' ? '服务已交付' : '服务待交付'}';
 
 class _Detail extends StatefulWidget {
   const _Detail(this.scope, this.id);
@@ -597,7 +706,9 @@ class _DetailState extends State<_Detail> {
               ],
               if (row['customerStatus'] == 'ARCHIVED')
                 crmHint('客户已归档，此记录仅供查看。'),
-              if (review == null && row['customerStatus'] != 'ARCHIVED') ...[
+              if (widget.scope.administrator &&
+                  review == null &&
+                  row['customerStatus'] != 'ARCHIVED') ...[
                 if (transition != null) ...[
                   CrmButton(
                     _actions[transition]!,

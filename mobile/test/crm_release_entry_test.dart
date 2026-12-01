@@ -152,7 +152,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tap('业务');
-    expect(find.text('线下业务'), findsNothing);
+    expect(find.text('线下业务'), findsOneWidget);
     await tap('商城订单');
     expect(find.textContaining('CNY 50.00'), findsOneWidget);
     expect(fixture.orderScopes.last['customerId'], isNotEmpty);

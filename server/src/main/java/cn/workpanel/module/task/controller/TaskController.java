@@ -33,6 +33,18 @@ public class TaskController {
     }
 
     /**
+     * 高密度月视图按业务日聚合摘要接口：避免万级任务全量下发，返回每日任务总数、溢出数及前 previewLimit 条预览。
+     * 只读 GET，严格沿用 GET /api/tasks 相同组织范围与参与人授权规则。
+     */
+    @io.swagger.v3.oas.annotations.Operation(summary="日历高密度按天聚合摘要",description="按 Asia/Shanghai 业务日聚合 [from,to) 内授权任务（最多 62 日），支持万级任务场景下返回每日 count、overflow 及最多 10 条预览；无 5000 条密度拦截。")
+    @GetMapping("/calendar-summary") public Map<String,Object> calendarSummary(HttpServletRequest r,@RequestParam String from,@RequestParam String to,@RequestParam(defaultValue="") String search,
+            @RequestParam(required=false) String participantId,@RequestParam(required=false) String ownerId,@RequestParam(defaultValue="4") int previewLimit) {
+        String canonical=text(participantId),alias=text(ownerId);
+        if(canonical!=null&&alias!=null&&!canonical.equals(alias)) throw ApiError.bad("INVALID_PARTICIPANT_FILTER","ownerId 与 participantId 必须相同");
+        return queries.calendarSummary(Actor.current(r),from,to,search,canonical!=null?canonical:alias,previewLimit);
+    }
+
+    /**
      * 个人置顶本人可见任务，只影响本人 GET /api/tasks 排序（置顶优先、最近置顶在前），不改变任务 version、不走审核、不通知他人。
      * 每人最多 10 项（仅计仍可见任务），超出 409 PIN_LIMIT；范围外任务 404；已置顶返回原 pinnedAt（幂等）。
      */

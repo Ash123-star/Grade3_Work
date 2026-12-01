@@ -31,7 +31,8 @@ public class OfflineDeliveryService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String, Object> employees(Actor request, String search, boolean activeOnly, int cursor, int limit) {
-        Actor actor = admin(request, false);
+        Actor actor = repo.actor(request, false);
+        DeliveryPolicy.requireCompanyReader(actor);
         Business.page(cursor, limit);
         String value = search.trim();
         if (value.length() > 100) throw ApiError.bad("INVALID_SEARCH", "关键词最多100字");
@@ -40,21 +41,36 @@ public class OfflineDeliveryService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String, Object> list(Actor request, String customer, String employee, boolean pendingOnly, int cursor, int limit) {
-        Actor actor = admin(request, false);
+        Actor actor = repo.actor(request, false);
+        DeliveryPolicy.requireActiveReader(actor);
         Business.page(cursor, limit);
         if (customer.isEmpty() == employee.isEmpty()) {
             throw ApiError.bad("INVALID_FILTER", "请选择一个客户或员工");
+        }
+        if (!DeliveryPolicy.isCompanyReader(actor)) {
+            if (!customer.isEmpty() || !actor.id().equals(employee)) throw ApiError.forbidden();
         }
         return repo.list(actor, customer, employee, pendingOnly, cursor, limit);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String, Object> get(Actor request, String id) {
-        Actor actor = admin(request, false);
+        Actor actor = repo.actor(request, false);
+        DeliveryPolicy.requireActiveReader(actor);
+        boolean isAdmin = DeliveryPolicy.isAdmin(actor);
+        boolean isCompanyReader = DeliveryPolicy.isCompanyReader(actor);
         var result = new LinkedHashMap<>(repo.get(actor, id, false));
+        if (!isCompanyReader) {
+            boolean participating = actor.id().equals(result.get("ownerId"));
+            if (!participating && result.get("participants") instanceof List<?> ids) {
+                participating = ids.contains(actor.id());
+            }
+            if (!participating) throw ApiError.forbidden();
+            return result;
+        }
         repo.pending(actor, id).ifPresent(pending -> {
-            boolean own = actor.id().equals(pending.get("applicantId"));
-            boolean withdraw = own || !Boolean.TRUE.equals(pending.get("eligible"));
+            boolean own = isAdmin && actor.id().equals(pending.get("applicantId"));
+            boolean withdraw = isAdmin && (own || !Boolean.TRUE.equals(pending.get("eligible")));
             var state = new LinkedHashMap<String, Object>();
             state.put("action", pending.get("action"));
             state.put("canWithdraw", withdraw);

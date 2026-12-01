@@ -110,6 +110,98 @@ public class TaskQueryService {
         return Map.of("items",items,"total",total,"nextCursor",String.valueOf(cursor+items.size()));
     }
 
+    /**
+     * 高密度日历按天聚合摘要接口：支持单月万级任务场景下仅在数据库侧按业务日（Asia/Shanghai）聚合计数并返回每日最多 previewLimit 条预览，
+     * 避免客户端拉取全部任务行造成内存与网络瓶颈；仍严格执行相同公司/角色/参与人权限范围。
+     */
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> calendarSummary(Actor identity,String from,String to,String search,String participantId,int previewLimit) {
+        if(previewLimit<1 || previewLimit>10) throw ApiError.bad("INVALID_PREVIEW_LIMIT","previewLimit 须在 1 至 10 之间");
+        String kw=keyword(search);
+        Actor actor=actors!=null?actors.fresh(identity):identity;
+        var bounds=range(from,to);
+        var scope=Business.taskScope(actor);
+        var args=new ArrayList<Object>(scope.args());
+        String where=scope.sql()+" AND t.title ILIKE ?";
+        args.add("%"+kw+"%");
+        if(participantId!=null) {
+            validateParticipant(actor,participantId);
+            where+=" AND EXISTS (SELECT 1 FROM task_participants p WHERE p.task_id=t.id AND p.user_id=?)";
+            args.add(participantId);
+        }
+        where+=" AND (t.start_at IS NULL OR t.start_at<=t.deadline) AND COALESCE(t.start_at,t.deadline)<?::timestamptz AND t.deadline>=?::timestamptz";
+        String toIso=bounds[1].toInstant().toString(), fromIso=bounds[0].toInstant().toString();
+        args.add(toIso); args.add(fromIso);
+
+        ZoneId shanghai=ZoneId.of("Asia/Shanghai");
+        LocalDate startDay=bounds[0].atZoneSameInstant(shanghai).toLocalDate();
+        LocalDate endDay=bounds[1].minusNanos(1).atZoneSameInstant(shanghai).toLocalDate();
+
+        long total=db.count("SELECT count(*) FROM tasks t WHERE "+where,args.toArray());
+
+        var dayArgs=new ArrayList<Object>();
+        dayArgs.add(startDay.toString());
+        dayArgs.add(endDay.toString());
+        dayArgs.addAll(args);
+        dayArgs.add(previewLimit);
+
+        String cte="""
+            WITH days AS (
+                SELECT d::date AS day FROM generate_series(?::date, ?::date, interval '1 day') AS d
+            ),
+            matched AS (
+                SELECT t.id, t.title, t.start_at, t.deadline, t.phase, t.version,
+                       (COALESCE(t.start_at, t.deadline) AT TIME ZONE 'Asia/Shanghai')::date AS s_day,
+                       (t.deadline AT TIME ZONE 'Asia/Shanghai')::date AS e_day
+                FROM tasks t
+                WHERE %s
+            ),
+            expanded AS (
+                SELECT days.day, m.id, m.title, m.start_at, m.deadline, m.phase, m.version,
+                       COUNT(*) OVER (PARTITION BY days.day) AS day_count,
+                       ROW_NUMBER() OVER (PARTITION BY days.day ORDER BY m.deadline, m.id) AS rn
+                FROM days
+                JOIN matched m ON m.s_day <= days.day AND m.e_day >= days.day
+            )
+            SELECT day::text AS day, day_count, id, title, start_at, deadline, phase, version
+            FROM expanded
+            WHERE rn <= ?
+            ORDER BY day, deadline, id
+            """.formatted(where);
+
+        var rows=db.rows(cte, dayArgs.toArray());
+        var daysMap=new LinkedHashMap<String,Map<String,Object>>();
+        for(var row:rows) {
+            String day=Db.str(row,"day");
+            int dayCount=((Number)row.get("day_count")).intValue();
+            var entry=daysMap.computeIfAbsent(day,k->{
+                var m=new LinkedHashMap<String,Object>();
+                m.put("count",dayCount);
+                m.put("overflow",Math.max(0,dayCount-previewLimit));
+                m.put("items",new ArrayList<Map<String,Object>>());
+                return m;
+            });
+            @SuppressWarnings("unchecked")
+            var items=(List<Map<String,Object>>)entry.get("items");
+            var item=new LinkedHashMap<String,Object>();
+            item.put("id",row.get("id"));
+            item.put("title",row.get("title"));
+            item.put("start_at",row.get("start_at"));
+            item.put("deadline",row.get("deadline"));
+            item.put("phase",row.get("phase"));
+            item.put("version",row.get("version"));
+            item.put("label",TaskLabels.find(db,Db.str(row,"id")));
+            items.add(item);
+        }
+        var result=new LinkedHashMap<String,Object>();
+        result.put("total",total);
+        result.put("from",from);
+        result.put("to",to);
+        result.put("previewLimit",previewLimit);
+        result.put("days",daysMap);
+        return result;
+    }
+
     private static String keyword(String search) {
         if(search==null) return "";
         if(search.length()>200) throw ApiError.bad("INVALID_SEARCH","关键词最多200字");
