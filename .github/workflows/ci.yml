@@ -228,6 +228,29 @@ jobs:
       - name: Install Flutter packages
         run: flutter pub get
 
+      - name: Cache sqlite3 native hook asset
+        uses: actions/cache@v4
+        with:
+          path: mobile/.dart_tool/hooks_runner/shared/sqlite3
+          key: sqlite3-linux-x64-${{ hashFiles('mobile/pubspec.lock') }}
+
+      - name: Pre-fetch verified sqlite3 Linux library (avoids unauthenticated hook flakes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="b17729184e5a2818055ecbddd5ed6642521bfe6e56aafa472330e483c0e2e0d2"
+          dest=".dart_tool/hooks_runner/shared/sqlite3/build/download-${expected:0:8}/libsqlite3.so"
+          if [[ -f "$dest" ]] && echo "${expected}  ${dest}" | sha256sum -c --status; then
+            echo "Verified sqlite3 native library already cached."
+            exit 0
+          fi
+          mkdir -p "$(dirname "$dest")"
+          curl --fail --silent --show-error --location --retry 5 --retry-delay 3 \
+            -o "${dest}.tmp" \
+            "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.5.1/libsqlite3.x64.linux.so"
+          echo "${expected}  ${dest}.tmp" | sha256sum -c -
+          mv "${dest}.tmp" "$dest"
+
       - name: Static analysis
         run: flutter analyze
 
