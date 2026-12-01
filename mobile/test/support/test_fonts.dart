@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
+import 'flutter_sdk_assets.dart';
 
-/// Resolves the staged OSS font path when present locally, or null in clean checkouts.
+/// Resolves the staged OSS font path when present locally, or falls back to
+/// the cross-platform system UI font in clean checkouts and Linux CI runners.
 String? optionalDisplayFontPath() {
   for (final path in const [
     '../output/oss/asset-sources/assets/fonts/GenSenRoundedTW-B.ttf',
@@ -9,7 +11,7 @@ String? optionalDisplayFontPath() {
   ]) {
     if (File(path).existsSync()) return path;
   }
-  return null;
+  return systemUiFontPath;
 }
 
 Future<void> loadOptionalTestFonts(Iterable<String> families) async {
