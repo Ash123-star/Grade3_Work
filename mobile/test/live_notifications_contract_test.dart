@@ -540,7 +540,7 @@ void main() {
     );
     testWidgets('actual recovery inbox renders at360dp text1.5', (t) async {
       for (final (family, path) in [
-        ('Roboto', 'C:/Windows/Fonts/msyh.ttc'),
+        ('Roboto', systemUiFontPath),
         ('MaterialIcons', materialIconsFontPath),
       ]) {
         await (FontLoader(family)..addFont(

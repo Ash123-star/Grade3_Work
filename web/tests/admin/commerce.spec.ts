@@ -99,8 +99,12 @@ test('商城导入回执、条件保留和金额来源', async ({ page }) => {
   await from.press('Enter');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByLabel('订单原编号').fill(sample.externalOrderId);
+  const beforeSearch = requests.length;
   await page.getByRole('button', { name: '查询', exact: true }).click();
-  await page.getByRole('button', { name: '查看 1 笔明细' }).press('Enter');
+  await expect.poll(() => requests.length).toBeGreaterThan(beforeSearch);
+  const detailBtn = page.getByRole('button', { name: '查看 1 笔明细' });
+  await expect(detailBtn).toBeEnabled();
+  await detailBtn.press('Enter');
   await expect(page.getByRole('heading', { name: '订单明细' })).toBeFocused();
   expect(requests.at(-1)?.searchParams.get('from')).toBe('2026-11-24');
   expect(requests.at(-1)?.searchParams.get('to')).toBe('2026-11-24');

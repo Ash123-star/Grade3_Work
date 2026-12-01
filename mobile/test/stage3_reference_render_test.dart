@@ -17,7 +17,7 @@ void main() {
   testWidgets('render sixteen reference screens with Chinese system font', (
     tester,
   ) async {
-    final font = File('C:/Windows/Fonts/msyh.ttc');
+    final font = File(systemUiFontPath);
     if (!font.existsSync()) {
       fail('Screenshot evidence needs a readable CJK font.');
     }

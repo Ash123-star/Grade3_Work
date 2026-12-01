@@ -1013,7 +1013,7 @@ void main() {
         ..addFont(
           Future.value(
             ByteData.sublistView(
-              File('C:/Windows/Fonts/msyh.ttc').readAsBytesSync(),
+              File(systemUiFontPath).readAsBytesSync(),
             ),
           ),
         );

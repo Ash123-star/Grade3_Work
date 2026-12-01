@@ -1,3 +1,4 @@
+import 'support/flutter_sdk_assets.dart';
 import 'support/test_fonts.dart';
 import 'package:pandora_mobile/features/calendar/calendar_content.dart';
 import 'dart:io';
@@ -91,7 +92,7 @@ void main() {
         ..addFont(
           Future.value(
             ByteData.sublistView(
-              await File('C:/Windows/Fonts/msyh.ttc').readAsBytes(),
+              await File(systemUiFontPath).readAsBytes(),
             ),
           ),
         );
@@ -101,7 +102,7 @@ void main() {
           Future.value(
             ByteData.sublistView(
               await File(
-                'D:/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+                materialIconsFontPath,
               ).readAsBytes(),
             ),
           ),

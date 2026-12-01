@@ -1,0 +1,169 @@
+name: Deploy Production
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref (branch, tag, or SHA) to deploy"
+        required: false
+        default: "main"
+        type: string
+      deploy_backend:
+        description: "Build and deploy backend JAR + Flyway migrations"
+        required: false
+        default: true
+        type: boolean
+      deploy_web:
+        description: "Build and deploy Web SPA (/srv/pandora-web/current)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Production (systemd + Caddy)
+    if: >-
+      (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       vars.AUTO_DEPLOY_MAIN != 'false')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: http://39.96.84.51
+    steps:
+      - name: Determine target ref and deploy flags
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
+            echo "target_ref=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+            echo "deploy_backend=true" >> "$GITHUB_OUTPUT"
+            echo "deploy_web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "target_ref=${{ inputs.ref || 'main' }}" >> "$GITHUB_OUTPUT"
+            echo "deploy_backend=${{ inputs.deploy_backend }}" >> "$GITHUB_OUTPUT"
+            echo "deploy_web=${{ inputs.deploy_web }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out target revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.target_ref }}
+
+      - name: Compute release tag
+        id: release
+        shell: bash
+        run: |
+          short_sha="$(git rev-parse --short=7 HEAD)"
+          echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=main-${short_sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 21
+        if: steps.meta.outputs.deploy_backend == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build backend JAR
+        if: steps.meta.outputs.deploy_backend == 'true'
+        shell: bash
+        run: |
+          mvn -B -f server/pom.xml -DskipTests package
+          mkdir -p output/release-bundle/repo-migrations
+          cp server/target/collaboration-server-1.0.0.jar output/release-bundle/collaboration-server-1.0.0.jar
+          (cd output/release-bundle && sha256sum collaboration-server-1.0.0.jar > collaboration-server-1.0.0.jar.sha256)
+          cp server/src/main/resources/db/migration/V*__*.sql output/release-bundle/repo-migrations/
+
+      - name: Set up Node.js
+        if: steps.meta.outputs.deploy_web == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build Web SPA
+        if: steps.meta.outputs.deploy_web == 'true'
+        shell: bash
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+          mkdir -p output/release-bundle
+          tar -czf output/release-bundle/web-dist.tar.gz -C web/dist .
+          (cd output/release-bundle && sha256sum web-dist.tar.gz > web-dist.tar.gz.sha256)
+
+      - name: Configure SSH
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_USER"
+          test -n "$DEPLOY_SSH_KEY"
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          ssh-keyscan -T 15 -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts"
+
+      - name: Upload release bundle and deploy atomically
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+          DEPLOY_BACKEND: ${{ steps.meta.outputs.deploy_backend }}
+          DEPLOY_WEB: ${{ steps.meta.outputs.deploy_web }}
+        run: |
+          STAGE_DIR="/opt/Grade3_Work-releases/${RELEASE_TAG}"
+          SSH_OPTS=(-i "$HOME/.ssh/deploy_key" -o BatchMode=yes -o ServerAliveInterval=30 -o ConnectTimeout=20)
+
+          ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p '${STAGE_DIR}/repo-migrations'"
+
+          if [[ "$DEPLOY_BACKEND" == "true" ]]; then
+            scp "${SSH_OPTS[@]}" \
+              output/release-bundle/collaboration-server-1.0.0.jar \
+              output/release-bundle/collaboration-server-1.0.0.jar.sha256 \
+              "${DEPLOY_USER}@${DEPLOY_HOST}:${STAGE_DIR}/"
+            scp "${SSH_OPTS[@]}" \
+              output/release-bundle/repo-migrations/V*__*.sql \
+              "${DEPLOY_USER}@${DEPLOY_HOST}:${STAGE_DIR}/repo-migrations/"
+          fi
+
+          if [[ "$DEPLOY_WEB" == "true" ]]; then
+            scp "${SSH_OPTS[@]}" \
+              output/release-bundle/web-dist.tar.gz \
+              output/release-bundle/web-dist.tar.gz.sha256 \
+              "${DEPLOY_USER}@${DEPLOY_HOST}:${STAGE_DIR}/"
+          fi
+
+          scp "${SSH_OPTS[@]}" scripts/deploy-production.sh "${DEPLOY_USER}@${DEPLOY_HOST}:${STAGE_DIR}/deploy-production.sh"
+
+          ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "chmod +x '${STAGE_DIR}/deploy-production.sh' && RELEASE_TAG='${RELEASE_TAG}' STAGE_DIR='${STAGE_DIR}' DEPLOY_BACKEND='${DEPLOY_BACKEND}' DEPLOY_WEB='${DEPLOY_WEB}' bash '${STAGE_DIR}/deploy-production.sh'"
+
+      - name: External public smoke check
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          curl -fsS --retry 5 --retry-delay 3 --max-time 10 "http://${DEPLOY_HOST}/api/health" | grep -q '"UP"'
+          curl -fsS --retry 3 --retry-delay 2 --max-time 10 "http://${DEPLOY_HOST}/" | grep -qi '<!doctype html>'
+          echo "Public smoke checks passed against http://${DEPLOY_HOST}/"
