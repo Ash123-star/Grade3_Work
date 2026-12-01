@@ -7,7 +7,7 @@ import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/shared/calendar/civil_date.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/features/crm/crm_demo_store.dart';
+import 'package:pandora_mobile/mock/crm_demo_store.dart';
 import 'package:pandora_mobile/features/crm/crm_workspace.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 

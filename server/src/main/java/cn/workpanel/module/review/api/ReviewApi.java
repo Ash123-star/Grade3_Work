@@ -1,6 +1,6 @@
 package cn.workpanel.module.review.api;
 
-import cn.workpanel.contract.ActorContext;
+import cn.workpanel.shared.api.ActorContext;
 import java.util.Map;
 
 /** 审核模块公共接口；其他模块通过该接口提交候选，不直接操作审核表。 */

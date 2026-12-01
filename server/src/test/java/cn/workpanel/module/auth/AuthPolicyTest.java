@@ -1,6 +1,6 @@
 package cn.workpanel.module.auth;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import cn.workpanel.module.auth.domain.AuthPolicy;
 import cn.workpanel.module.auth.domain.AuthPolicy.LoginState;
 import org.junit.jupiter.api.Test;

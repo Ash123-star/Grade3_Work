@@ -1,6 +1,6 @@
 package cn.workpanel.module.delivery;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import com.fasterxml.jackson.databind.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;

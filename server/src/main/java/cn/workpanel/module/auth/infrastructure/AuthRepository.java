@@ -1,7 +1,7 @@
 package cn.workpanel.module.auth.infrastructure;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Db;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Db;
 import cn.workpanel.module.auth.domain.AuthPolicy.LoginState;
 import org.springframework.stereotype.Repository;
 import java.sql.Timestamp;

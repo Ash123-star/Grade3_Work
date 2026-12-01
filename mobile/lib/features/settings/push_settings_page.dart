@@ -1,4 +1,4 @@
-import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/push/push_controller.dart';

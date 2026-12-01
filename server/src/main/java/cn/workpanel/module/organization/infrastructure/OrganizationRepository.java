@@ -1,8 +1,8 @@
 package cn.workpanel.module.organization.infrastructure;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Business;
-import cn.workpanel.Db;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Business;
+import cn.workpanel.core.Db;
 import org.springframework.stereotype.Repository;
 import java.util.*;
 
@@ -66,7 +66,7 @@ public class OrganizationRepository {
     public Map<String, Object> policy(String company) { return db.one("SELECT version,review_policy FROM companies WHERE id=?", company); }
     public Map<String, Object> policyValues(String company) { return db.read(policy(company).get("review_policy")); }
     public Map<String, Object> unit(String kind, String id, String company) {
-        if (!Set.of("departments", "teams").contains(kind)) throw cn.workpanel.ApiError.notFound();
+        if (!Set.of("departments", "teams").contains(kind)) throw cn.workpanel.core.ApiError.notFound();
         return db.one("SELECT * FROM " + kind + " WHERE id=? AND company_id=?", id, company);
     }
     public Map<String,Object> taskAudit(String company,String taskId,int cursor,int limit) {

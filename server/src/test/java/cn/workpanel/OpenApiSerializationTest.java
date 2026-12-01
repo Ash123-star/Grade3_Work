@@ -1,4 +1,8 @@
 package cn.workpanel;
+import cn.workpanel.core.*;
+import cn.workpanel.core.openapi.OpenApi;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class OpenApiSerializationTest {

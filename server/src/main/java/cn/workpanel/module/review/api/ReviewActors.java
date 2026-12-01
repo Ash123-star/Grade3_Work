@@ -1,6 +1,6 @@
 package cn.workpanel.module.review.api;
-import cn.workpanel.Actor;
-import cn.workpanel.contract.ActorContext;
+import cn.workpanel.core.Actor;
+import cn.workpanel.shared.api.ActorContext;
 import java.util.Set;
 
 /** 内部审核事务中的身份契约适配；调用前必须已重新读取服务端身份。 */

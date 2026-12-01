@@ -1,8 +1,9 @@
 package cn.workpanel.module.organization.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.contract.ActorContext;
-import cn.workpanel.module.organization.api.OrganizationApi;
 import cn.workpanel.module.organization.infrastructure.OrganizationRepository;
 import cn.workpanel.module.review.application.ReviewApplicationService;
 import org.springframework.stereotype.Service;
@@ -11,22 +12,13 @@ import java.util.*;
 
 /** 组织查询和候选变更用例；有效修改仍由审核事务应用。 */
 @Service
-public class OrganizationApplicationService implements OrganizationApi {
+public class OrganizationApplicationService {
     private final OrganizationRepository repository;
     private final OrganizationValidation validation;
     private final ReviewApplicationService reviews;
     public OrganizationApplicationService(OrganizationRepository repository, OrganizationValidation validation, ReviewApplicationService reviews) {
         this.repository = repository; this.validation = validation; this.reviews = reviews;
     }
-    @Override public Map<String, Object> tree(ActorContext context) { return tree(actor(context)); }
-    @Override public Map<String, Object> people(ActorContext context, String search, boolean dispatch, int cursor, int limit) { return people(actor(context), search, dispatch, cursor, limit); }
-    @Override @Transactional public Map<String, Object> submitRevision(ActorContext context, Map<String, Object> command) {
-        String kind = Db.required(command, "kind"), id = Db.str(command, "id");
-        var body = new LinkedHashMap<>(command); body.remove("kind");
-        if (kind.equals("USER")) { body.remove("id"); return revise(actor(context), id, body); }
-        return unit(actor(context), kind, body);
-    }
-    private Actor actor(ActorContext context) { return Actor.from(repository.user(context.userId(), context.companyId())); }
     private static void requireActive(Actor actor) {
         if (!actor.status().equals("ACTIVE")) throw new ApiError(403, "MEMBERSHIP_PENDING", "部门归属尚未确认");
         if (actor.mustChange()) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "首次登录请修改密码");

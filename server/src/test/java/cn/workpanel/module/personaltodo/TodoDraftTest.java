@@ -1,6 +1,6 @@
 package cn.workpanel.module.personaltodo;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import cn.workpanel.module.personaltodo.domain.TodoDraft;
 import org.junit.jupiter.api.Test;
 import java.util.*;

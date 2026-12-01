@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pandora_mobile/shared/sibling_swipe.dart';
+import 'package:pandora_mobile/shared/navigation/sibling_swipe.dart';
 
 void main() {
   testWidgets(

@@ -1,6 +1,6 @@
 package cn.workpanel.module.customer.controller;
 
-import cn.workpanel.Actor;
+import cn.workpanel.core.Actor;
 import cn.workpanel.module.customer.application.CustomerSharingService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;

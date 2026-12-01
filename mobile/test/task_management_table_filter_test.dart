@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/features/dashboard/task_management_table.dart';
+import 'package:pandora_mobile/features/tasks/task_management_table.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
 import 'support/local_test_state.dart';

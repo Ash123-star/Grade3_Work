@@ -1,30 +1,28 @@
-import '../../shared/diary_task_links.dart';
-import 'package:pandora_mobile/shared/curated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/diary_task_links.dart';
+import 'package:pandora_mobile/shared/assets/curated_assets.dart';
 import 'dart:async';
 import 'package:pandora_mobile/data/models/task_display.dart';
 import 'package:pandora_mobile/data/models/record_display.dart';
 import 'package:pandora_mobile/data/models/review_display.dart';
-import 'package:pandora_mobile/shared/public_comments.dart';
+import 'package:pandora_mobile/shared/widgets/public_comments.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/theme/sunshine_palette.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/core/config.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/log_edit_window.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'catalog.dart';
 import 'form_page.dart';
-import '../dashboard/diary_composer_sheet.dart';
-import '../../shared/generated_assets.dart';
-import '../../shared/notification_preview.dart';
+import 'package:pandora_mobile/features/logs/diary_composer_sheet.dart';
+import 'package:pandora_mobile/shared/widgets/notification_preview.dart';
 
 String _reviewMetadata(Record record) => [
   '${record.fields['reviewState'] ?? '审核状态未提供'}',
@@ -726,8 +724,6 @@ class _ListPageState extends ConsumerState<ListPage> {
     return PaperSurface(
       onTap: onTap,
       color: SunshinePalette.surface,
-      texture: TuantuanAssets.textures['warmSparkle'],
-      cornerDecoration: TuantuanAssets.cardCorners['warm'],
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1042,11 +1038,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   Widget section(String title, dynamic value) => Padding(
     padding: const EdgeInsets.only(top: 14),
     child: PaperSurface(
-      skin:
-          TuantuanAssets.detailSections[title.contains('私人') ? 'warm' : 'blue'],
       color: SunshinePalette.surface,
-      texture: TuantuanAssets.textures['paper'],
-      cornerDecoration: TuantuanAssets.cardCorners['mint'],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1849,7 +1841,6 @@ class OwnPrivateNote extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 16),
       child: PaperSurface(
         color: SunnyPalette.orange,
-        cornerDecoration: TuantuanAssets.cardCorners['warm'],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

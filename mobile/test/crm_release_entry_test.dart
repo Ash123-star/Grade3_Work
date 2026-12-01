@@ -1,3 +1,4 @@
+import 'support/test_fonts.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -11,7 +12,7 @@ import 'package:pandora_mobile/core/config.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
-import 'package:pandora_mobile/features/crm/crm_demo_store.dart';
+import 'package:pandora_mobile/mock/crm_demo_store.dart';
 import 'package:pandora_mobile/routing/app_router.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
@@ -178,7 +179,7 @@ void main() {
     if (evidence.isNotEmpty) {
       for (final (family, path) in [
         ('Roboto', 'C:/Windows/Fonts/msyh.ttc'),
-        ('TuantuanDisplay', 'assets/fonts/GenSenRoundedTW-B.ttf'),
+        ('TuantuanDisplay', optionalDisplayFontPath() ?? ''),
         ('MaterialIcons', materialIconsFontPath),
       ]) {
         await (FontLoader(family)..addFont(

@@ -1,6 +1,6 @@
 package cn.workpanel.module.organization.controller;
 
-import cn.workpanel.Actor;
+import cn.workpanel.core.Actor;
 import cn.workpanel.module.organization.domain.EmployeeConflict;
 import org.springframework.http.ResponseEntity;
 import cn.workpanel.module.organization.application.AdminConsoleService;

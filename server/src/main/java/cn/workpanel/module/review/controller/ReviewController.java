@@ -1,7 +1,7 @@
 package cn.workpanel.module.review.controller;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Db;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Db;
 import cn.workpanel.module.review.application.ReviewApplicationService;
 import cn.workpanel.module.review.domain.ReviewPolicy;
 import jakarta.servlet.http.HttpServletRequest;

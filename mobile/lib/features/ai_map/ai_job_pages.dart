@@ -10,9 +10,9 @@ import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/repositories/ai_repository.dart';
 import 'package:pandora_mobile/features/common/form_page.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/premium_pickers.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'server_ai_page.dart';
 

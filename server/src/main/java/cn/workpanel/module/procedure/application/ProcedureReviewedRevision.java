@@ -1,7 +1,10 @@
 package cn.workpanel.module.procedure.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.contract.ActorContext;
+import cn.workpanel.shared.api.ActorContext;
 import cn.workpanel.module.procedure.infrastructure.ProcedureRepository;
 import cn.workpanel.module.procedure.domain.ProcedureDocument;
 import cn.workpanel.module.review.api.ReviewedRevisionApplication;

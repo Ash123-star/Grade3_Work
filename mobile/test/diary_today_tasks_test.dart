@@ -1,3 +1,4 @@
+import 'support/test_fonts.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -14,14 +15,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/diary_task_links.dart';
-import 'package:pandora_mobile/shared/diary_task_links.dart';
+import 'package:pandora_mobile/shared/widgets/diary_task_links.dart';
 
 void main() {
   setUpAll(() async {
     if (!const bool.fromEnvironment('HOME_VISUAL_CAPTURE')) return;
-    final display = FontLoader('TuantuanDisplay')
-      ..addFont(rootBundle.load('assets/fonts/GenSenRoundedTW-B.ttf'));
-    await display.load();
+    await loadOptionalTestFonts(const ['TuantuanDisplay']);
     final font = FontLoader('Roboto')
       ..addFont(
         Future.value(

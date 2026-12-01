@@ -6,7 +6,7 @@
 
 | 内容 | 入口与定位 |
 | --- | --- |
-| 产品与课程依据 | [产品基线](../方案.md)、[实训要求](<2026-2027-1 软件开发与测试综合实训 项目要求.md>)、[原始PRD](Pandora_PRD.docx)；PRD为原始输入，取舍以确认后的产品基线/规格为准 |
+| 产品与课程依据 | [产品基线](../方案.md)、[实训要求](<2026-2027-1 软件开发与测试综合实训 项目要求.md>)；原始 PRD 已归档至 OSS（`oss://panduola-work/workpanel/repo-archive/docs/Pandora_PRD.docx`），取舍以确认后的产品基线/规格为准 |
 | 核心规则及协作 | [AGENTS](../AGENTS.md)、[开发流程与Git比较](development-workflow.md)、[PR模板](../.github/pull_request_template.md) |
 | 分工与候选范围 | [MVP分工](mvp-team-division.md)、[OpenSpec指南](openspec-guide.md)、[活动变更](../openspec/changes/)、[同步规格](../openspec/specs/) |
 | APP需求验收基准 | [两轮需求、冲突决议与验收用例](app-requirements-acceptance.md)；唯一跨模块验收目标入口，包含合并保真和发版门槛；实际结果仍写统一验证入口及Issue |
@@ -20,9 +20,10 @@
 | --- | --- |
 | 后端启动与架构 | [运行配置](backend.md)、[模块边界](backend-architecture.md)、[远端连接](remote-backend-connection.md) |
 | 接口 | [后端契约](backend-interface.md)、[OpenAPI快照](openapi.json)、[客户端接入与待验收](backend-interface-gaps.md)；Controller/运行时SpringDoc为核对来源 |
-| 数据库 | [server Flyway结构](database-schema.md)；[独立数据设施](data-infrastructure.md)不得混入业务迁移 |
+| 数据库 | [server Flyway结构](database-schema.md)；[数据运行环境说明](data-infrastructure.md)（历史独立 `deploy/postgresql/` 已清理） |
 | 初始化与场景 | [年度场景重建](annual-scenario-rebuild.md)、[本地种子](local-scenario-data.md)；不可当真实业务数据 |
-| 云端运维 | [systemd部署/备份/回滚](cloud-systemd-deployment.md)；旧Compose环境须明确隔离 |
+| 云端运维与 IaC | [systemd部署/备份/回滚](cloud-systemd-deployment.md)、[阿里云 Terraform IaC](../infra/terraform/README.md)；旧Compose环境须明确隔离 |
+| Web 管理员后台 | [管理员后台说明](admin-console.md)、[管理员后台验证](admin-console-validation.md) |
 | OSS资源 | [私有文件、静态素材发布、历史迁移与回滚](oss-storage.md) |
 | 认证/组织/审核 | [认证](member-b-auth.md)、[组织](member-b-organization.md)、[审核](member-b-review.md)；后续权限增量以当前契约与对应规格为准 |
 | 个人事项 | [接口与权限](personal-todos-interface.md)、[客户端设计](../mobile/docs/home-daily-todos-direction.md) |

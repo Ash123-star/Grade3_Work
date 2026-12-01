@@ -1,9 +1,9 @@
-import 'package:pandora_mobile/shared/sunny_button.dart';
+import 'package:pandora_mobile/shared/widgets/sunny_button.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
-import 'package:pandora_mobile/shared/page_states.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/page_states.dart';
 import 'providers.dart';
 import 'local_state.dart';
 import '../config.dart';

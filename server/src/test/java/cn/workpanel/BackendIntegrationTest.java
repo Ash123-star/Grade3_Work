@@ -1,4 +1,7 @@
 package cn.workpanel;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
     "app.admin-account=integration-admin", "app.admin-password=Initial-test-password-2026",
     "app.admin-phone=13900000001", "app.deepseek-key=local-mock-only", "app.ai-timeout-seconds=2", "app.memory-extract-enabled=false"
 })
-@org.springframework.context.annotation.Import(cn.workpanel.storage.StorageTestConfiguration.class)
+@org.springframework.context.annotation.Import(cn.workpanel.module.attachment.StorageTestConfiguration.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -38,7 +41,7 @@ class BackendIntegrationTest {
     }
     @LocalServerPort int port;
     @Autowired Db db;
-    @Autowired cn.workpanel.module.auth.controller.AuthBootstrap bootstrap;
+    @Autowired cn.workpanel.module.auth.application.AuthBootstrap bootstrap;
     @Autowired StringRedisTemplate redis;
     @Autowired cn.workpanel.module.message.application.MessageApplicationService messages;
     @Autowired Limiter limiter;
@@ -170,7 +173,9 @@ class BackendIntegrationTest {
         assertEquals("#/components/schemas/KnowledgeIndexRebuild",contract.at("/paths/~1api~1ai-memories~1index-rebuild/post/responses/202/content/application~1json/schema/$ref").asText());
         assertEquals("#/components/schemas/KnowledgeIndexRetry",contract.at("/paths/~1api~1ai-memories~1index-jobs~1{id}~1retry/post/responses/202/content/application~1json/schema/$ref").asText());
         assertEquals("#/components/schemas/AiJobRequest",contract.at("/paths/~1api~1ai~1jobs/post/requestBody/content/application~1json/schema/$ref").asText());
-        java.nio.file.Files.writeString(java.nio.file.Path.of("../docs/openapi.json"),JSON.writerWithDefaultPrettyPrinter().writeValueAsString(contract),StandardCharsets.UTF_8);
+        java.nio.file.Path openApiOut=Boolean.getBoolean("workpanel.update-docs")?java.nio.file.Path.of("../docs/openapi.json"):java.nio.file.Path.of("target/openapi.json");
+        java.nio.file.Files.createDirectories(openApiOut.getParent());
+        java.nio.file.Files.writeString(openApiOut,JSON.writerWithDefaultPrettyPrinter().writeValueAsString(contract),StandardCharsets.UTF_8);
         call(401,"GET","/dashboard",null,null,null);
         login("integration-admin","Initial-test-password-2026"); ids.put("integration-admin",get("/auth/me","integration-admin").get("id").asText());
         call(403,"GET","/dashboard","integration-admin",null,null);
@@ -297,7 +302,7 @@ class BackendIntegrationTest {
         var report=get("/analytics?date="+date+"&period=day","leader"); assertEquals(1,report.at("/dailySubmission/numerator").asInt()); assertTrue(report.at("/dailySubmission/definition").isTextual());
         var export=request("GET","/analytics/export?date="+date+"&resource=logs","alice",null,null); assertEquals(200,export.statusCode()); assertTrue(export.body().contains(log));
         assertFalse(request("GET","/analytics/export?date="+date+"&resource=logs","bob",null,null).body().contains(log));
-        assertEquals("\"'=formula\"",cn.workpanel.module.analytics.controller.AnalyticsController.csv("=formula"));
+        assertEquals("\"'=formula\"",cn.workpanel.module.analytics.application.AnalyticsService.csv("=formula"));
     }
     @Test @Order(7) void transactionalOutboxRemindersAndSseReplay() throws Exception {
         long original=db.count("SELECT count(*) FROM outbox_events"); new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status->{ db.notify(Actor.from(db.one("SELECT * FROM users WHERE id=?",ids.get("alice"))),ids.get("alice"),"TEST_ROLLBACK",task,"rollback-only"); status.setRollbackOnly(); }); assertEquals(original,db.count("SELECT count(*) FROM outbox_events"));
@@ -594,7 +599,9 @@ class BackendIntegrationTest {
         assertTrue(memoryGraph.available());
         Collections.sort(latencies);
         var metrics=Map.of("queries",labels.size(),"goldEvidence",goldCount,"recallAt5",Map.of("keyword",(double)keywordHits/goldCount,"categoryTag",(double)tagHits/goldCount,"fulltext",(double)fulltextHits/goldCount,"textGraph",(double)graphHits/goldCount),"latencyMs",Map.of("median",latencies.get(latencies.size()/2),"p95",latencies.getLast()),"graphDegradedToText",true,"providerTokens",0);
-        java.nio.file.Files.writeString(java.nio.file.Path.of("../docs/ai-map-retrieval-metrics.json"),JSON.writerWithDefaultPrettyPrinter().writeValueAsString(metrics),StandardCharsets.UTF_8);
+        java.nio.file.Path metricsOut=Boolean.getBoolean("workpanel.update-docs")?java.nio.file.Path.of("../docs/ai-map-retrieval-metrics.json"):java.nio.file.Path.of("target/ai-map-retrieval-metrics.json");
+        java.nio.file.Files.createDirectories(metricsOut.getParent());
+        java.nio.file.Files.writeString(metricsOut,JSON.writerWithDefaultPrettyPrinter().writeValueAsString(metrics),StandardCharsets.UTF_8);
         assertTrue(graphHits>=fulltextHits,"图谱补证不应降低标注集召回");
         assertEquals(goldCount,graphHits,"受控标注集应全部召回");
     }

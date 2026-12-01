@@ -1,6 +1,6 @@
 package cn.workpanel.module.organization.domain;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import java.util.*;
 
 /** 只返回冲突字段，不携带已存在员工的身份或原号码。 */

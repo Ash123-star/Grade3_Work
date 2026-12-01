@@ -1,7 +1,10 @@
 package cn.workpanel.module.procedure.domain;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.module.task.AcceptanceChecklist;
+import cn.workpanel.module.task.domain.AcceptanceChecklist;
 import java.time.*;
 import java.util.*;
 

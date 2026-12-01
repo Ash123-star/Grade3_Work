@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pandora_mobile/shared/sibling_swipe.dart';
+import 'package:pandora_mobile/shared/navigation/sibling_swipe.dart';
 
 /// Keeps go_router's branch Navigators mounted while PageView translates them.
 class BranchPager extends StatefulWidget {

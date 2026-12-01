@@ -9,11 +9,11 @@ import 'package:go_router/go_router.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/local/calendar_command_store.dart';
-import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/attachments.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
-import 'package:pandora_mobile/shared/floating_feedback.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/widgets/floating_feedback.dart';
 
 import 'crm_components.dart';
 import 'crm_live_api.dart';

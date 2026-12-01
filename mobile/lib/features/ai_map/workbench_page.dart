@@ -1,4 +1,4 @@
-import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -9,9 +9,9 @@ import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/data/models/ai_work.dart';
 import 'package:pandora_mobile/data/repositories/ai_work_repository.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'work_management_pages.dart' show WorkTargetPicker;
 

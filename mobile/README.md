@@ -32,9 +32,9 @@ powershell -ExecutionPolicy Bypass -File scripts/prepare-flutter-sqlite.ps1
 
 ## 代码与素材
 
-`lib/core` 管理配置和状态，`routing` 管理路由，`data` 管理模型及 HTTP/Mock 数据源，`features` 按业务组织页面，`shared` 和 `theme` 管理公共组件与主题；`packages/cute_ui` 是本地组件依赖。导航顺序为首页、公司、日志、AI地图、我的，默认首页。
+`lib/core` 管理配置、OSS 资源加载（`OssAssetBundle`）和状态，`routing` 管理路由，`data` 管理模型及 HTTP 数据源，`mock/` 隔离离线演示与夹具，`features/` 按业务拆分为 `home`、`tasks`、`logs`、`profile`、`management`、`calendar`、`ai_map`、`crm`、`personal_todos`、`settings`、`common`，`shared/` 按 `assets`、`calendar`、`navigation`、`pickers`、`widgets` 分类，`theme` 管理主题。原本地包 `packages/cute_ui` 以及 `forui`、`flutter_svg` 依赖已移除，保留用到的轻量组件收敛至 `shared/widgets/cute_components.dart`。导航顺序为首页、公司、日志、AI地图、我的，默认首页。
 
-运行素材在 `assets/generated_ui`、`assets/phosphor`、`assets/companions` 等目录；打包入口见 `pubspec.yaml`。`assets/new`、`assets/dog` 是当前加工脚本所需原图，`tool/` 保留其生成工具及桌面图标工具。来源和许可证见 `assets/licenses/` 及 [OpenMoji 署名](packages/cute_ui/ATTRIBUTION.md)，不得删除仍使用素材的署名。
+运行时图片与字体素材（`GenSenRoundedTW-B.ttf`、`sunshine/icons/*`、`sunshine/mascots/*`、`icon_desktop.png`）已迁出 Git 并存放于阿里云私有 OSS（`oss://panduola-work/workpanel/asset-sources/`），客户端通过 `OssAssetBundle` 与 `OssAssetImage` 运行时加载并本地磁盘缓存，离线或测试缺失时平滑回退系统字体与矢量图标。仓库本地仅保留 Android 原生启动图标/启动页 XML 以及 `assets/licenses/` 中的许可证文件（不得删除）；历史 OpenMoji 署名已随归档素材存至 `oss://panduola-work/workpanel/repo-archive/openmoji/`。
 
 ## 验证与产物
 

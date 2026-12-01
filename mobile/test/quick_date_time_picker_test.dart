@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pandora_mobile/shared/premium_pickers.dart';
-import 'package:pandora_mobile/shared/quick_date_time_picker.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/quick_date_time_picker.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
 void main() {

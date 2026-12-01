@@ -1,7 +1,7 @@
 package cn.workpanel.module.organization.domain;
 
-import cn.workpanel.ApiError;
-import cn.workpanel.Db;
+import cn.workpanel.core.ApiError;
+import cn.workpanel.core.Db;
 import java.util.*;
 
 /** 组织纯规则；组织存在性与并发锁由应用验证器提供。 */

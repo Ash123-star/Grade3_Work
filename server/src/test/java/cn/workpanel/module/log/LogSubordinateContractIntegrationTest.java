@@ -1,6 +1,8 @@
 package cn.workpanel.module.log;
+import cn.workpanel.module.log.domain.*;
+import cn.workpanel.module.log.infrastructure.*;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
@@ -122,7 +124,7 @@ class LogSubordinateContractIntegrationTest {
         LocalDate today=today(); YearMonth month=YearMonth.from(today);
         jdbc.update("UPDATE users SET employment_start_date=?::date WHERE id=?",month.atDay(1).toString(),id.get("employee"));
         log("employee",month.atDay(1),true);
-        log("employee",today,true);
+        if(!today.equals(month.atDay(1))) log("employee",today,true);
 
         var calendar=call(200,"GET","/logs/subordinates/calendar?ownerId="+id.get("employee")+"&month="+month,"director");
         assertEquals(month.lengthOfMonth(),calendar.get("days").size());

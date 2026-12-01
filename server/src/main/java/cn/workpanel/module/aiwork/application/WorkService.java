@@ -1,13 +1,18 @@
 package cn.workpanel.module.aiwork.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.aiwork.domain.*;
 import cn.workpanel.module.aiwork.infrastructure.*;
 import cn.workpanel.module.attachment.application.AttachmentApplicationService;
 import cn.workpanel.module.procedure.api.ProcedureAccess;
-import cn.workpanel.module.review.api.ReviewApi;
-import cn.workpanel.module.review.api.ReviewActors;
-import cn.workpanel.module.task.*;
 import cn.workpanel.shared.application.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -18,11 +23,11 @@ import java.util.*;
 /** 私有事项用例；所有写命令先锁实时身份，再锁事项，实现撤权与取消的确定提交顺序。 */
 @Service
 public class WorkService {
-    private final WorkRepository repo;private final Db db;private final CurrentActors actors;private final CommandKeys keys;private final AttachmentApplicationService attachments;private final MemoryModel model;private final FileExtractor extractor;private final ProcedureAccess procedures;private final ReviewApi reviews;private final WorkPeople personnel;private final DeliveryService delivery;private final WorkAuthorizationPolicy authorizationPolicy;
+    private final WorkRepository repo;private final Db db;private final CurrentActors actors;private final CommandKeys keys;private final AttachmentApplicationService attachments;private final MemoryModel model;private final FileExtractor extractor;private final ProcedureAccess procedures;private final WorkPeople personnel;private final DeliveryService delivery;private final WorkAuthorizationPolicy authorizationPolicy;
     public final boolean enabled,executionEnabled;
     public boolean isEnabled(){return enabled;}
     public boolean isExecutionEnabled(){return executionEnabled;}
-    public WorkService(WorkRepository repo,CurrentActors actors,CommandKeys keys,AttachmentApplicationService attachments,MemoryModel model,FileExtractor extractor,ProcedureAccess procedures,ReviewApi reviews,WorkPeople personnel,DeliveryService delivery,WorkAuthorizationPolicy authorizationPolicy,@Value("${app.ai-workbench-enabled:true}")boolean enabled,@Value("${app.ai-work-execution-enabled:false}")boolean executionEnabled){this.repo=repo;this.db=repo.database();this.actors=actors;this.keys=keys;this.attachments=attachments;this.model=model;this.extractor=extractor;this.procedures=procedures;this.reviews=reviews;this.personnel=personnel;this.delivery=delivery;this.authorizationPolicy=authorizationPolicy;this.enabled=enabled;this.executionEnabled=executionEnabled;}
+    public WorkService(WorkRepository repo,CurrentActors actors,CommandKeys keys,AttachmentApplicationService attachments,MemoryModel model,FileExtractor extractor,ProcedureAccess procedures,WorkPeople personnel,DeliveryService delivery,WorkAuthorizationPolicy authorizationPolicy,@Value("${app.ai-workbench-enabled:true}")boolean enabled,@Value("${app.ai-work-execution-enabled:false}")boolean executionEnabled){this.repo=repo;this.db=repo.database();this.actors=actors;this.keys=keys;this.attachments=attachments;this.model=model;this.extractor=extractor;this.procedures=procedures;this.personnel=personnel;this.delivery=delivery;this.authorizationPolicy=authorizationPolicy;this.enabled=enabled;this.executionEnabled=executionEnabled;}
     public Map<String,Object> authorizationPolicy(Actor actor){return authorizationPolicy.view(actors.fresh(actor));}
     public void lockAuthorizationPolicy(Actor actor){authorizationPolicy.row(actor,true);}
     public Map<String,Object> capabilities(Actor actor){Actor a=actors.fresh(actor);return Map.of("contractVersion",1,"enabled",enabled,"configured",model.configured(),"executionEnabled",executionEnabled,"imageEnabled",extractor.imagesAvailable(),"canCreateTask",WorkPolicy.canDispatch(a),"limits",AiFilePolicy.limits(),"actions",WorkPolicy.ACTIONS);}

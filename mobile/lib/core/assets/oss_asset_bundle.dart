@@ -171,6 +171,7 @@ class OssAssetBundle extends CachingAssetBundle {
     await _initializing;
     if (!_enabled) return;
     try {
+      final loadedFamilies = <String>{};
       if (_entries.containsKey('fonts/FontManifest.json')) {
         final data = await load('fonts/FontManifest.json');
         final families = jsonDecode(
@@ -178,34 +179,41 @@ class OssAssetBundle extends CachingAssetBundle {
             data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
           ),
         );
-        if (families is! List) return;
-        await Future.wait(
-          families.map((family) async {
-            if (family is! Map ||
-                family['family'] is! String ||
-                family['fonts'] is! List) {
-              return;
-            }
-            final loader = FontLoader(family['family'] as String);
-            var count = 0;
-            for (final font in family['fonts'] as List) {
-              if (font is Map &&
-                  font['asset'] is String &&
-                  _entries.containsKey(font['asset'])) {
-                loader.addFont(load(font['asset'] as String));
-                count++;
+        if (families is List) {
+          await Future.wait(
+            families.map((family) async {
+              if (family is! Map ||
+                  family['family'] is! String ||
+                  family['fonts'] is! List) {
+                return;
               }
-            }
-            if (count > 0) await loader.load();
-          }),
-        );
-      } else if (_entries.containsKey('assets/fonts/GenSenRoundedTW-B.ttf')) {
+              final familyName = family['family'] as String;
+              final loader = FontLoader(familyName);
+              var count = 0;
+              for (final font in family['fonts'] as List) {
+                if (font is Map &&
+                    font['asset'] is String &&
+                    _entries.containsKey(font['asset'])) {
+                  loader.addFont(load(font['asset'] as String));
+                  count++;
+                }
+              }
+              if (count > 0) {
+                await loader.load();
+                loadedFamilies.add(familyName);
+              }
+            }),
+          );
+        }
+      }
+      if (!loadedFamilies.contains('TuantuanDisplay') &&
+          _entries.containsKey('assets/fonts/GenSenRoundedTW-B.ttf')) {
         final loader = FontLoader('TuantuanDisplay');
         loader.addFont(load('assets/fonts/GenSenRoundedTW-B.ttf'));
         await loader.load();
       }
     } on Exception {
-      // Flutter的原有字体声明继续提供离线副本。
+      // 首次离线或远端不可达时回退系统默认字体，不阻塞启动。
     }
   }
 }

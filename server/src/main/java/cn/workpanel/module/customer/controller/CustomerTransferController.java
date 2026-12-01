@@ -1,4 +1,7 @@
 package cn.workpanel.module.customer.controller;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.customer.application.CustomerTransferService;

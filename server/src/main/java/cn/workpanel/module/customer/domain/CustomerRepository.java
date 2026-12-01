@@ -1,6 +1,6 @@
 package cn.workpanel.module.customer.domain;
 
-import cn.workpanel.Actor;
+import cn.workpanel.core.Actor;
 import java.util.*;
 
 /** All customer reads and writes are company-scoped; no cross-company lookup. */

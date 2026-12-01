@@ -18,15 +18,17 @@ Web默认入口为管理员简易后台，支持员工录入、直接开通账�
 ## 仓库结构
 
 `server/` Spring Boot 后端、Flyway 迁移和集成测试
-`mobile/` Flutter Android 客户端
+`web/` Vue 3 + TypeScript + Element Plus 管理端与工作台
+`mobile/` Flutter Android 客户端（纯 OSS 静态素材 + 本地许可证）
+`infra/terraform/` 阿里云全量云资源 Terraform IaC（OSS / SWAS / ECS / VPC / DNS / RAM）
 `deploy/backend/` 后端 API、PostgreSQL、Redis 的 Compose 部署
-`deploy/postgresql/` 独立数据基础设施包，不能与 server Flyway 混用
-`deploy/redis/` Redis 配置
+`deploy/runtime/` PostgreSQL 16 + Redis 7 + Neo4j 5.26 + Java 21 联合运行镜像
+`deploy/redis/` Redis 配置与健康检查脚本
 `docs/` 后端运行、架构、接口、数据库和验证文档
 `openspec/` 需求变更、规格、设计和任务清单
-`scripts/` 启动、测试、备份和数据初始化脚本
+`scripts/` 启动、测试、OSS 资产准备/发布和运维脚本
 
-后端模块位于 `server/src/main/java/cn/workpanel/module/`，包括 `auth`、`organization`、`task`、`log`、`review`、`message`、`analytics`、`ai`、`attachment` 和 `dashboard`。根包仅保留应用启动、公共安全、数据库和错误处理能力，旧版根包 Controller 已删除。
+后端模块位于 `server/src/main/java/cn/workpanel/module/`，包括 `auth`、`organization`、`task`、`calendar`、`log`、`review`、`message`、`analytics`、`ai`、`memory`、`attachment`、`commerce`、`crm`、`dashboard`、`personal`、`profile`、`admin` 和 `development`。根包仅保留 `Application.java`，公共基础设施位于 `core/`（含 `core/openapi/`）、`shared/`、`contract/`、`bootstrap/` 和 `tools/`。
 
 ## 文档入口
 
@@ -57,7 +59,7 @@ powershell -ExecutionPolicy Bypass -File scripts/start-backend.ps1
 
 默认地址：`http://127.0.0.1:8080/api`；Swagger：`http://127.0.0.1:8080/api/docs`；OpenAPI：`http://127.0.0.1:8080/api/openapi`。
 
-后端优先使用 `server/src/main/resources/db/migration/` 的 Flyway 模型。`deploy/postgresql/` 是独立数据基础设施包，不能直接用于后端业务库。
+后端统一使用 `server/src/main/resources/db/migration/` 的 Flyway 模型（历史独立 `deploy/postgresql/` 模板已移除）。
 
 ## 验证命令
 

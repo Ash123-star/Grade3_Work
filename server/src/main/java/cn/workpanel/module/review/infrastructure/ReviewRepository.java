@@ -1,8 +1,8 @@
 package cn.workpanel.module.review.infrastructure;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Db;
-import cn.workpanel.Business;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Db;
+import cn.workpanel.core.Business;
 import org.springframework.stereotype.Repository;
 import java.util.Map;
 
@@ -44,12 +44,6 @@ public class ReviewRepository {
         return Business.reportingAncestor(db,actor(company,target),authority);
     }
     public Actor actor(String company,String id) { return Actor.from(db.one("SELECT * FROM users WHERE id=? AND company_id=?",id,company)); }
-    public Map<String,Object> policy(String company) { return json(db.one("SELECT review_policy FROM companies WHERE id=?",company).get("review_policy")); }
-    public java.util.List<Map<String,Object>> companyReviewer(Actor a,boolean adminOnly) { return db.rows("SELECT id,name FROM users WHERE company_id=? AND status='ACTIVE' AND company_reviewer=true AND id<>?"+(adminOnly?" AND role='ADMIN'":"")+" ORDER BY id LIMIT 1",a.company(),a.id()); }
-    public java.util.List<Map<String,Object>> localReviewer(Actor a,String role,String value) {
-        String column=switch(role) { case "LEADER" -> "team_id"; case "DIRECTOR" -> "department_id"; default -> throw new IllegalArgumentException("review role"); };
-        return db.rows("SELECT id FROM users WHERE company_id=? AND status='ACTIVE' AND id<>? AND role=? AND "+column+"=? ORDER BY id LIMIT 1",a.company(),a.id(),role,value);
-    }
     public void step(String id,String reviewer,Actor a,int position) { db.update("INSERT INTO review_steps(request_id,reviewer_id,applicant_id,position,company_id) VALUES (?,?,?,?,?)",id,reviewer,a.id(),position,a.company()); }
     public String directManager(String company,String applicant) {
         if(db.count("WITH RECURSIVE chain(id,path,cycle) AS (SELECT manager_id,ARRAY[employee_id,manager_id],employee_id=manager_id FROM reporting_relations WHERE company_id=? AND employee_id=? UNION ALL SELECT r.manager_id,c.path||r.manager_id,r.manager_id=ANY(c.path) FROM reporting_relations r JOIN chain c ON r.employee_id=c.id WHERE r.company_id=? AND NOT c.cycle) SELECT count(*) FROM chain WHERE cycle",company,applicant,company)>0) return "";
@@ -58,19 +52,6 @@ public class ReviewRepository {
     }
     public String membershipReviewer(String company,String applicant) {
         var rows=db.rows("SELECT id FROM users WHERE company_id=? AND status='ACTIVE' AND NOT must_change_password AND role='ADMIN' AND company_reviewer=true AND id<>? ORDER BY id LIMIT 1",company,applicant);
-        return rows.isEmpty()?"":Db.str(rows.getFirst(),"id");
-    }
-    private static final String ACTIVE_FOUNDER="u.company_id=? AND u.id<>? AND u.role='FOUNDER' AND u.status='ACTIVE' AND NOT u.must_change_password";
-    /** 申请人以外的有效创始人；current 标记当前待审步骤审核人。 */
-    public java.util.List<Map<String,Object>> founderPeers(String company,String applicant,String current) {
-        return db.rows("SELECT u.id,u.name,u.id=? AS current FROM users u WHERE "+ACTIVE_FOUNDER+" ORDER BY u.id",current,company,applicant);
-    }
-    public boolean founderPeer(String company,String applicant,String reviewer) {
-        return db.count("SELECT count(*) FROM users u WHERE "+ACTIVE_FOUNDER+" AND u.id=?",company,applicant,reviewer)>0;
-    }
-    /** 默认创始人审核人：直属上级是有效创始人时优先，否则按 id 取第一位。 */
-    public String defaultFounderPeer(String company,String applicant) {
-        var rows=db.rows("SELECT u.id FROM users u LEFT JOIN reporting_relations r ON r.company_id=u.company_id AND r.employee_id=? AND r.manager_id=u.id WHERE "+ACTIVE_FOUNDER+" ORDER BY (r.manager_id IS NULL),u.id LIMIT 1",applicant,company,applicant);
         return rows.isEmpty()?"":Db.str(rows.getFirst(),"id");
     }
     /** 申请缺少审核人时的提醒对象：有效管理员（不含申请人）；管理员不因此获得审批权。 */
@@ -87,10 +68,8 @@ public class ReviewRepository {
         return rows.isEmpty()?null:rows.getFirst();
     }
     public void mode(String id,String mode) { db.update("UPDATE review_requests SET approval_mode=? WHERE id=? AND status='PENDING'",mode,id); }
-    public long assigned(String id,String actor) { return db.count("SELECT count(*) FROM review_steps WHERE request_id=? AND reviewer_id=?",id,actor); }
     public java.util.List<Map<String,Object>> steps(String id) { return db.rows("SELECT s.*,u.name AS reviewer_name FROM review_steps s LEFT JOIN users u ON u.id=s.reviewer_id AND u.company_id=s.company_id WHERE s.request_id=? ORDER BY s.position",id); }
     public java.util.List<Map<String,Object>> pending(String id) { return db.rows("SELECT * FROM review_steps WHERE request_id=? AND state='PENDING' ORDER BY position LIMIT 1",id); }
-    public String currentReviewer(String id) { var rows=db.rows("SELECT s.reviewer_id,u.name AS reviewer_name FROM review_steps s JOIN users u ON u.id=s.reviewer_id AND u.company_id=s.company_id WHERE s.request_id=? AND s.state='PENDING' ORDER BY s.position LIMIT 1",id); return rows.isEmpty()?"":Db.str(rows.getFirst(),"reviewer_id"); }
     private static String eligibleOfflineApplicant(String request) {
         return "EXISTS (SELECT 1 FROM users applicant WHERE applicant.id="+request+".applicant_id AND applicant.company_id="+request+".company_id AND applicant.role='ADMIN' AND applicant.status='ACTIVE' AND NOT applicant.must_change_password)";
     }
@@ -101,7 +80,6 @@ public class ReviewRepository {
     public Map<String,Object> currentReviewerView(String id) { var rows=db.rows("SELECT s.reviewer_id,u.name AS reviewer_name FROM review_steps s JOIN users u ON u.id=s.reviewer_id AND u.company_id=s.company_id JOIN review_requests r ON r.id=s.request_id WHERE s.request_id=? AND r.status='PENDING' AND s.state='PENDING' AND "+validReviewer("r","u")+" ORDER BY s.position LIMIT 1",id); return rows.isEmpty()?Map.of():rows.getFirst(); }
     public boolean canReadAssigned(String id,String actor) { return db.count("SELECT count(*) FROM review_steps s JOIN review_requests r ON r.id=s.request_id JOIN users u ON u.id=s.reviewer_id AND u.company_id=r.company_id WHERE s.request_id=? AND s.reviewer_id=? AND s.state<>'SUPERSEDED' AND "+validReviewer("r","u"),id,actor)>0; }
     public long lastPosition(String id) { Object value=db.rows("SELECT max(position) AS value FROM review_steps WHERE request_id=?",id).getFirst().get("value"); return value==null?0:((Number)value).longValue(); }
-    public long decidedCount(String id) { return db.count("SELECT count(*) FROM review_steps WHERE request_id=? AND state IN ('APPROVED','REJECTED')",id); }
     public void supersedePending(String id,String reason) { db.update("UPDATE review_steps SET state='SUPERSEDED',reason=?,decided_at=now() WHERE request_id=? AND state='PENDING'",reason,id); }
     /** 仅更新仍待审的步骤/申请；影响行数不为1说明已被并发处理，返回409并回滚。 */
     public void decideStep(Object id,boolean approve,String reason) { Db.conflict(db.update("UPDATE review_steps SET state=?,reason=?,decided_at=now() WHERE id=? AND state='PENDING'",approve?"APPROVED":"REJECTED",reason,id)); }

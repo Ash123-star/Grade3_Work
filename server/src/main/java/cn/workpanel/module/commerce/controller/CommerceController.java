@@ -1,6 +1,6 @@
 package cn.workpanel.module.commerce.controller;
 
-import cn.workpanel.Actor;
+import cn.workpanel.core.Actor;
 import cn.workpanel.module.commerce.application.CommerceService;
 import cn.workpanel.module.commerce.application.CommerceService.OrderFilter;
 import cn.workpanel.module.commerce.domain.CommerceImport.OrderStatus;

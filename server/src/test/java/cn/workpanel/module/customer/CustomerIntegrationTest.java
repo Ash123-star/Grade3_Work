@@ -1,4 +1,7 @@
 package cn.workpanel.module.customer;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import com.fasterxml.jackson.databind.*;
@@ -8,7 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.context.annotation.Import;
-import cn.workpanel.storage.StorageTestConfiguration;
+import cn.workpanel.module.attachment.StorageTestConfiguration;
 import cn.workpanel.module.attachment.application.StorageCleanup;
 import java.net.*;
 import java.net.http.*;

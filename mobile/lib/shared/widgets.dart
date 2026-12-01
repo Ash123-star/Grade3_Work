@@ -1,20 +1,19 @@
 import '../features/crm/crm_components.dart';
 import 'calendar/civil_date.dart';
-import 'premium_pickers.dart';
-export 'paper_layout.dart'
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
+export 'package:pandora_mobile/shared/widgets/paper_layout.dart'
     show TuantuanDialog, TuantuanSheet, showTuantuanBottomSheet;
-export 'page_states.dart';
-export 'floating_feedback.dart' show NoticeTone;
-export 'sunny_button.dart';
-import 'page_states.dart';
-import 'floating_feedback.dart';
+export 'package:pandora_mobile/shared/widgets/page_states.dart';
+export 'package:pandora_mobile/shared/widgets/floating_feedback.dart' show NoticeTone;
+export 'package:pandora_mobile/shared/widgets/sunny_button.dart';
+import 'package:pandora_mobile/shared/widgets/page_states.dart';
+import 'package:pandora_mobile/shared/widgets/floating_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
-import 'paper_layout.dart';
-import 'generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
@@ -513,11 +512,11 @@ class _DateControlAction extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (asset case final name?)
-                    Image.asset(
+                    OssAssetImage(
                       'assets/generated_ui/sunshine/icons/$name.png',
                       width: 18,
                       height: 18,
-                      excludeFromSemantics: true,
+                      fallback: Icon(icon, size: 18, color: colors.primary),
                     )
                   else
                     Icon(icon, size: 18, color: colors.primary),

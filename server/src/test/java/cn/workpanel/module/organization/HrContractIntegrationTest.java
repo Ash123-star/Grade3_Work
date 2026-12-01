@@ -1,7 +1,11 @@
 package cn.workpanel.module.organization;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.support.IntegrationTestSupport;
 import cn.workpanel.*;import cn.workpanel.module.organization.application.ContractReminders;import org.springframework.beans.factory.annotation.Autowired;import org.springframework.boot.test.context.SpringBootTest;import org.junit.jupiter.api.Test;import java.time.*;import java.util.*;import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026","app.admin-phone=13900000001"})
-class HrContractIntegrationTest extends MemberBHttpSupport {
+class HrContractIntegrationTest extends IntegrationTestSupport {
  @Autowired ContractReminders reminders;
  @Autowired cn.workpanel.module.message.application.MessageApplicationService messages;
  @org.junit.jupiter.api.AfterEach void closeEvents(){db.update("UPDATE outbox_events SET delivered_at=now() WHERE company_id=?",company);}

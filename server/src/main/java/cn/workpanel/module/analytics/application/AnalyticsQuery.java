@@ -1,4 +1,7 @@
 package cn.workpanel.module.analytics.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import java.time.LocalDate;

@@ -1,7 +1,7 @@
 package cn.workpanel.module.organization.application;
 
-import cn.workpanel.Actor;
-import cn.workpanel.ApiError;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.ApiError;
 import cn.workpanel.module.organization.infrastructure.HrRepository;
 import cn.workpanel.shared.application.CurrentActors;
 import org.springframework.stereotype.Service;

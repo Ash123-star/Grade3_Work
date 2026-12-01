@@ -1,5 +1,7 @@
 package cn.workpanel.module.calendar;
-import cn.workpanel.Actor;
+import cn.workpanel.module.calendar.controller.*;
+import cn.workpanel.module.calendar.application.*;
+import cn.workpanel.core.Actor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import org.junit.jupiter.api.Test;

@@ -1,6 +1,6 @@
 package cn.workpanel.module.procedure.controller;
 
-import cn.workpanel.Actor;
+import cn.workpanel.core.Actor;
 import cn.workpanel.module.procedure.application.ProcedureService;
 import cn.workpanel.module.procedure.application.ProcedureTemplates;
 import jakarta.servlet.http.HttpServletRequest;

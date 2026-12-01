@@ -1,6 +1,6 @@
 package cn.workpanel.module.management.controller;
 
-import cn.workpanel.Actor;
+import cn.workpanel.core.Actor;
 import cn.workpanel.module.management.application.ManagementApplicationService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;

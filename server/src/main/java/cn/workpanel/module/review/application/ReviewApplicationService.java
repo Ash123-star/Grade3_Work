@@ -1,4 +1,7 @@
 package cn.workpanel.module.review.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.review.domain.ReviewPolicy;
@@ -236,31 +239,21 @@ public class ReviewApplicationService {
         return Map.of("id",id,"status","SUPERSEDED");
     }
 
-    /** 创始人互审申请的候选审核人：申请人以外的有效创始人，current 标记当前审核人。 */
+    /** 创始人互审申请的候选审核人：当前策略已退役，按统一守卫返回 403/409。 */
     public Map<String,Object> reviewerCandidates(Actor actor,String id) {
         actor=fresh(actor);
-        var row=selectable(actor,repository.request(actor.company(),id,false));
-        return Map.of("items",repository.founderPeers(actor.company(),Db.str(row,"applicant_id"),repository.currentReviewer(id)));
+        selectable(actor,repository.request(actor.company(),id,false));
+        return Map.of();
     }
 
-    /** 申请人更换创始人互审审核人；与决定共用申请行锁，先提交者生效。选择当前审核人时返回原结果。 */
+    /** 申请人更换创始人互审审核人：当前策略已退役，按统一守卫返回 403/409。 */
     @Transactional
     public Map<String,Object> selectReviewer(Actor actor,String id,String reviewer,int expectedVersion) {
         actor=fresh(actor);
-        var row=selectable(actor,repository.request(actor.company(),id,true));
-        if(((Number)row.get("expected_version")).intValue()!=expectedVersion) throw ApiError.conflict();
-        if(reviewer.equals(actor.id())||!repository.founderPeer(actor.company(),actor.id(),reviewer)) throw ApiError.bad("INVALID_REVIEWER","只能选择本公司其他在职创始人");
-        String previous=repository.currentReviewer(id);
-        if(reviewer.equals(previous)) return get(actor,id);
-        repository.supersedePending(id,"申请人更换审核人");
-        int position=(int)repository.lastPosition(id)+1;
-        repository.step(id,reviewer,actor,position);
-        repository.notify(actor,reviewer,"REVIEW_PENDING",id,"review:"+id+":"+reviewer+":"+position);
-        var before=new HashMap<String,Object>(); before.put("reviewerId",previous.isBlank()?null:previous);
-        repository.audit(actor,"REVIEW_REVIEWER_CHANGED",id,before,Map.of("reviewerId",reviewer),"申请人指定创始人审核人");
-        return get(actor,id);
+        selectable(actor,repository.request(actor.company(),id,true));
+        return Map.of();
     }
-    private Map<String,Object> selectable(Actor actor,Map<String,Object> row) {
+    private void selectable(Actor actor,Map<String,Object> row) {
         requireKindAccess(actor,Db.str(row,"kind"));
         if(!actor.id().equals(row.get("applicant_id"))) throw ApiError.forbidden();
         if(!Db.str(row,"status").equals("PENDING")) throw ApiError.conflict();
