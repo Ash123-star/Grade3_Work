@@ -5,6 +5,7 @@
 | 用途 | 脚本 |
 | --- | --- |
 | 后端启动、隔离验收及镜像冒烟 | `start-backend.ps1`、`test-backend.ps1`（可加 `-DockerMaven`）、`smoke-backend-image.ps1` |
+| 生产原子部署（CI/CD 调用） | `deploy-production.sh`（配合 `.github/workflows/deploy-production.yml`，自动备份、增量合并 Flyway 迁移、健康探活与失败自动回滚） |
 | OSS 源素材同步、静态发布与迁移探针 | `prepare-oss-assets.ps1`（支持 `-SyncFromOss` 从 `workpanel/asset-sources/` 拉取源素材）、`oss-resources.ps1`；见 [存储与回滚](../docs/oss-storage.md) |
 | Flutter 自动化验收与专项联调 | `test-flutter.ps1`、`test-calendar-live.ps1`、`test-home-todos-live.ps1` |
 | 核心 HTTP 场景与客户端专项 | `e2e-smoke.ps1`、`verify-scenario-runtime.py`、`test-member-b-live.ps1` |
