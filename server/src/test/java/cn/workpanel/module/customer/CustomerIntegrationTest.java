@@ -108,6 +108,40 @@ class CustomerIntegrationTest {
         assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE company_id=? AND type='REVIEW_APPROVED' AND object_id=? AND recipient_id=?",company,review,uid("employee")));
     }
 
+    @Test void contactReviewOnlyReturnsChangedFieldsToManager() throws Exception {
+        var first=Map.of("name","Private First","role","Buyer","phone","13812345678");
+        var second=Map.of("name","Private Second","email","private@example.test","wechat","private-wechat");
+        var created=call(201,"POST","/customers","admin",Map.of(
+            "kind","ENTERPRISE","name","Review contacts","contacts",List.of(first,second)),null);
+        String path="/customers/"+created.path("id").asText();
+        String firstId=created.path("contacts").get(0).path("id").asText();
+        String secondId=created.path("contacts").get(1).path("id").asText();
+        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,
+            "resources",List.of("field:name","field:contacts")),null);
+        call(404,"GET",path,"colleague",null,null);
+        var changed=new LinkedHashMap<>(first);
+        changed.put("id",firstId);
+        changed.put("role","Director");
+        var unchanged=new LinkedHashMap<>(second);
+        unchanged.put("id",secondId);
+        var request=profileRequest(2,Map.of("contacts",List.of(changed,unchanged)));
+        var receipt=call(202,"POST",path+"/change-requests","employee",request,"contact-review");
+        String review="/reviews/"+receipt.path("reviewId").asText();
+        var pending=call(200,"GET",review,"colleague",null,null);
+        var decided=call(200,"POST",review+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
+        for(var response:List.of(pending,decided)){
+            assertEquals(json.valueToTree(List.of(Map.of("id",firstId,"role","Buyer"))),
+                response.path("before_value").path("changes").path("contacts"));
+            assertEquals(json.valueToTree(List.of(Map.of("id",firstId,"role","Director"))),
+                response.path("candidate").path("changes").path("contacts"));
+        }
+        var applied=call(200,"GET",path,"admin",null,null).path("customer").path("contacts");
+        assertEquals("Director",applied.get(0).path("role").asText());
+        assertEquals("13812345678",applied.get(0).path("phone").asText());
+        assertEquals("private@example.test",applied.get(1).path("email").asText());
+    }
+
     @Test void staleReviewCanBeWithdrawnAndApprovedNewEntryIsShared() throws Exception {
         String id=create().path("id").asText(),path="/customers/"+id,changes=path+"/change-requests";
         db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));

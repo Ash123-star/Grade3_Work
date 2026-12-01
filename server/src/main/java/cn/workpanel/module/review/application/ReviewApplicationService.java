@@ -166,6 +166,8 @@ public class ReviewApplicationService {
                     value.put("changes",fields);result.put(snapshot,value);
                 }
             }
+            CustomerReviewDiff.minimizeContacts(repository.json(result.get("before_value")),
+                repository.json(result.get("candidate")),result);
         }else result.put("display_references",repository.displayReferences(Db.str(row,"company_id"),result.get("before_value"),result.get("candidate")));
         result.put("steps",repository.steps(id));
         var current=repository.currentReviewerView(id);
