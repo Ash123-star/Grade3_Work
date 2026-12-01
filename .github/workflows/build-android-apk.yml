@@ -64,6 +64,8 @@ jobs:
           PANDORA_PUSH_APP_KEY: ${{ secrets.PANDORA_PUSH_APP_KEY }}
           PANDORA_PUSH_APP_SECRET: ${{ secrets.PANDORA_PUSH_APP_SECRET }}
           PANDORA_PUSH_HUAWEI_ID: ${{ secrets.PANDORA_PUSH_HUAWEI_ID }}
+          PANDORA_PUSH_VIVO_ID: ${{ secrets.PANDORA_PUSH_VIVO_ID }}
+          PANDORA_PUSH_VIVO_KEY: ${{ secrets.PANDORA_PUSH_VIVO_KEY }}
         run: |
           MODE="${{ inputs.build_mode || 'release' }}"
           SHORT_SHA="$(git rev-parse --short=7 HEAD)"

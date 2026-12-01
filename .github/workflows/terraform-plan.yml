@@ -1,0 +1,74 @@
+name: Terraform Plan
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/terraform-plan.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/terraform-plan.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-plan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform-plan:
+    name: Terraform Live Plan (Read-Only)
+    # Skip fork PRs where repository secrets are unavailable.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.11.4'
+          terraform_wrapper: false
+
+      - name: Format check & init OSS remote backend
+        shell: bash
+        env:
+          ALICLOUD_ACCESS_KEY: ${{ secrets.ALICLOUD_ACCESS_KEY }}
+          ALICLOUD_SECRET_KEY: ${{ secrets.ALICLOUD_SECRET_KEY }}
+        run: |
+          test -n "$ALICLOUD_ACCESS_KEY"
+          test -n "$ALICLOUD_SECRET_KEY"
+          terraform -chdir=infra/terraform fmt -check -recursive
+          terraform -chdir=infra/terraform init -input=false
+
+      - name: Run live read-only drift & plan check
+        shell: bash
+        env:
+          ALICLOUD_ACCESS_KEY: ${{ secrets.ALICLOUD_ACCESS_KEY }}
+          ALICLOUD_SECRET_KEY: ${{ secrets.ALICLOUD_SECRET_KEY }}
+        run: |
+          set +e
+          terraform -chdir=infra/terraform plan -no-color -lock=false -input=false -detailed-exitcode | tee /tmp/tf-plan.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### Terraform Live Plan Summary"
+            echo ""
+            if [ "$code" -eq 0 ]; then
+              echo "- Result: **No changes (0 drift across live Aliyun resources)**"
+            elif [ "$code" -eq 2 ]; then
+              echo "- Result: **Planned changes / drift detected (exit code 2)** — review plan output before applying."
+            else
+              echo "- Result: **Terraform plan error (exit code ${code})**"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -eq 1 ]; then
+            exit 1
+          fi
