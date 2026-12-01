@@ -624,7 +624,7 @@ void main() {
 
   testWidgets('render safe restart recovery at360dp and1.5 text', (t) async {
     for (final item in [
-      ('Roboto', 'C:/Windows/Fonts/msyh.ttc'),
+      ('Roboto', systemUiFontPath),
       ('MaterialIcons', materialIconsFontPath),
     ]) {
       final loader = FontLoader(item.$1)

@@ -178,7 +178,7 @@ void main() {
     final boundary = GlobalKey();
     if (evidence.isNotEmpty) {
       for (final (family, path) in [
-        ('Roboto', 'C:/Windows/Fonts/msyh.ttc'),
+        ('Roboto', systemUiFontPath),
         ('TuantuanDisplay', optionalDisplayFontPath() ?? ''),
         ('MaterialIcons', materialIconsFontPath),
       ]) {

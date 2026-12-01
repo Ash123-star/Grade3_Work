@@ -212,11 +212,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install SQLite host library
+      - name: Install SQLite and CJK test fonts
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev fonts-wqy-zenhei fonts-dejavu-core
 
       - name: Set up Flutter 3.38.7
         uses: subosito/flutter-action@v2

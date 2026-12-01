@@ -20,7 +20,7 @@ import 'support/workflow_fixture.dart';
 
 Future<void> fonts() async {
   for (final entry in {
-    'Roboto': 'C:/Windows/Fonts/msyh.ttc',
+    'Roboto': systemUiFontPath,
     'TuantuanDisplay': optionalDisplayFontPath() ?? '',
     'MaterialIcons': materialIconsFontPath,
   }.entries) {
