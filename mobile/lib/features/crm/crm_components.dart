@@ -137,19 +137,61 @@ class CrmSurface extends StatelessWidget {
   final double radius;
   final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => Material(
-    color: color,
-    shape: RoundedRectangleBorder(
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(radius),
-      side: BorderSide(color: border),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x0D5F471B),
+          blurRadius: 12,
+          offset: Offset(0, 4),
+        ),
+      ],
     ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(padding: padding, child: child),
+    child: Material(
+      color: color,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: BorderSide(color: border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: const Color(0x26FFDA35),
+        highlightColor: const Color(0x14FFDA35),
+        child: Padding(padding: padding, child: child),
+      ),
     ),
   );
 }
+
+Widget crmStatusPill(
+  String label, {
+  bool positive = false,
+  bool accent = false,
+}) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+  decoration: BoxDecoration(
+    color: positive
+        ? const Color(0xFFEAF4ED)
+        : accent
+        ? const Color(0xFFFFF3C9)
+        : CrmTone.chips,
+    borderRadius: BorderRadius.circular(8),
+  ),
+  child: Text(
+    label,
+    style: TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+      color: positive
+          ? CrmTone.green
+          : accent
+          ? const Color(0xFF775B10)
+          : CrmTone.muted,
+    ),
+  ),
+);
 
 class CrmSegments extends StatelessWidget {
   const CrmSegments(
@@ -164,48 +206,68 @@ class CrmSegments extends StatelessWidget {
   final ValueChanged<int> onSelected;
   final bool dock;
   @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.all(dock ? 0 : 3),
-    decoration: dock
-        ? null
-        : crmBox(color: CrmTone.chips, border: null, radius: 14),
-    child: Row(
-      children: [
-        for (var i = 0; i < labels.length; i++) ...[
-          if (i > 0) SizedBox(width: dock ? 5 : 2),
-          Expanded(
-            child: Semantics(
-              selected: i == selected,
-              child: TextButton(
-                onPressed: () => onSelected(i),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 5,
-                    horizontal: 2,
-                  ),
-                  foregroundColor: CrmTone.ink,
-                  backgroundColor: i == selected
-                      ? CrmTone.yellow
-                      : Colors.transparent,
-                  shape: RoundedRectangleBorder(
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Container(
+      padding: EdgeInsets.all(dock ? 0 : 3),
+      decoration: dock
+          ? null
+          : crmBox(color: CrmTone.chips, border: null, radius: 14),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++) ...[
+            if (i > 0) SizedBox(width: dock ? 5 : 2),
+            Expanded(
+              child: Semantics(
+                selected: i == selected,
+                child: AnimatedContainer(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  decoration: BoxDecoration(
+                    color: i == selected ? CrmTone.yellow : Colors.transparent,
                     borderRadius: BorderRadius.circular(dock ? 13 : 11),
+                    boxShadow: i == selected
+                        ? const [
+                            BoxShadow(
+                              color: Color(0x24C79A00),
+                              blurRadius: 8,
+                              offset: Offset(0, 2),
+                            ),
+                          ]
+                        : null,
                   ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: crmText(
-                  labels[i],
-                  dock ? 14 : 13,
-                  bold: dock || i == selected,
-                  align: TextAlign.center,
+                  child: TextButton(
+                    onPressed: () => onSelected(i),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 5,
+                        horizontal: 2,
+                      ),
+                      foregroundColor: CrmTone.ink,
+                      backgroundColor: Colors.transparent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(dock ? 13 : 11),
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: crmText(
+                      labels[i],
+                      dock ? 14 : 13,
+                      bold: dock || i == selected,
+                      align: TextAlign.center,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class CrmFrame extends StatelessWidget {

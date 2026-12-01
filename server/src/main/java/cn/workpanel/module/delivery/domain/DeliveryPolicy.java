@@ -16,6 +16,22 @@ public final class DeliveryPolicy {
         if (!cn.workpanel.module.review.domain.ReviewPolicy.eligibleOfflineAdmin(actor)) throw ApiError.forbidden();
     }
 
+    public static boolean isAdmin(Actor actor) {
+        return cn.workpanel.module.review.domain.ReviewPolicy.eligibleOfflineAdmin(actor);
+    }
+
+    public static boolean isCompanyReader(Actor actor) {
+        return isAdmin(actor) || ("FOUNDER".equals(actor.role()) && "ACTIVE".equals(actor.status()) && !actor.mustChange());
+    }
+
+    public static void requireCompanyReader(Actor actor) {
+        if (!isCompanyReader(actor)) throw ApiError.forbidden();
+    }
+
+    public static void requireActiveReader(Actor actor) {
+        if (!"ACTIVE".equals(actor.status()) || actor.mustChange()) throw ApiError.forbidden();
+    }
+
     public record Draft(String kind, String title, String businessDate, String ownerId, List<String> participants) {
         public Map<String, Object> snapshot() {
             return Map.of("kind", kind, "title", title, "businessDate", businessDate, "ownerId", ownerId,
