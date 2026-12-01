@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: production
-      url: http://39.96.84.51
+      url: http://www.panduolawork.asia
     steps:
       - name: Determine target ref and deploy flags
         id: meta

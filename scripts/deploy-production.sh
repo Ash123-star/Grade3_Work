@@ -103,12 +103,27 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
   mkdir -p "$MIGRATIONS_DEST"
   cp -a "${ACTIVE_MIGRATIONS_DIR}/." "$MIGRATIONS_DEST/"
 
+  # Compute highest numeric Flyway version already installed on production so skipped historical
+  # numbers (e.g. V32/V33 in repo vs prod V31->V34) are NEVER backfilled.
+  max_existing_ver=0
+  for existing_sql in "${MIGRATIONS_DEST}"/V*__*.sql; do
+    [[ -f "$existing_sql" ]] || continue
+    ebase="$(basename "$existing_sql")"
+    ever="${ebase%%__*}"
+    ever_num="${ever#V}"
+    if [[ "$ever_num" =~ ^[0-9]+$ ]] && (( 10#$ever_num > max_existing_ver )); then
+      max_existing_ver=$((10#$ever_num))
+    fi
+  done
+  echo "Highest existing production Flyway version: V${max_existing_ver}"
+
   added_count=0
   for src_sql in "${STAGE_DIR}"/repo-migrations/V*__*.sql; do
     [[ -f "$src_sql" ]] || continue
     base_name="$(basename "$src_sql")"
     ver_prefix="${base_name%%__*}"
-    if compgen -G "${MIGRATIONS_DEST}/${ver_prefix}__*.sql" > /dev/null; then
+    ver_num="${ver_prefix#V}"
+    if [[ ! "$ver_num" =~ ^[0-9]+$ ]] || (( 10#$ver_num <= max_existing_ver )); then
       continue
     fi
     cp -a "$src_sql" "${MIGRATIONS_DEST}/${base_name}"
