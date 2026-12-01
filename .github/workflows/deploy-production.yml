@@ -157,7 +157,7 @@ jobs:
           scp "${SSH_OPTS[@]}" scripts/deploy-production.sh "${DEPLOY_USER}@${DEPLOY_HOST}:${STAGE_DIR}/deploy-production.sh"
 
           ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "chmod +x '${STAGE_DIR}/deploy-production.sh' && RELEASE_TAG='${RELEASE_TAG}' STAGE_DIR='${STAGE_DIR}' DEPLOY_BACKEND='${DEPLOY_BACKEND}' DEPLOY_WEB='${DEPLOY_WEB}' bash '${STAGE_DIR}/deploy-production.sh'"
+            "chmod +x '${STAGE_DIR}/deploy-production.sh' && RELEASE_TAG='${RELEASE_TAG}' STAGE_DIR='${STAGE_DIR}' DEPLOY_BACKEND='${DEPLOY_BACKEND}' DEPLOY_WEB='${DEPLOY_WEB}' CADDY_HOST='${DEPLOY_HOST}' bash '${STAGE_DIR}/deploy-production.sh'"
 
       - name: External public smoke check
         shell: bash

@@ -9,6 +9,7 @@ RELEASE_TAG="${RELEASE_TAG:?RELEASE_TAG is required (e.g. main-73413e9)}"
 STAGE_DIR="${STAGE_DIR:-/opt/Grade3_Work-releases/${RELEASE_TAG}}"
 DEPLOY_BACKEND="${DEPLOY_BACKEND:-true}"
 DEPLOY_WEB="${DEPLOY_WEB:-true}"
+CADDY_HOST="${CADDY_HOST:-39.96.84.51}"
 
 if [[ ! "$RELEASE_TAG" =~ ^[a-zA-Z0-9._-]+$ ]]; then
   echo "ERROR: Invalid RELEASE_TAG: $RELEASE_TAG" >&2
@@ -188,12 +189,12 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
     echo "ERROR: collaboration-server.service has NRestarts=${restarts}" >&2
     rollback
   fi
-  curl -fsS --max-time 5 http://127.0.0.1/api/health | grep -q '"UP"' || rollback
-  curl -fsS --max-time 5 http://127.0.0.1/api/assets/manifest | grep -q '"items"' || rollback
+  curl -fsS --max-time 5 -H "Host: ${CADDY_HOST}" http://127.0.0.1/api/health | grep -q '"UP"' || rollback
+  curl -fsS --max-time 5 -H "Host: ${CADDY_HOST}" http://127.0.0.1/api/assets/manifest | grep -q '"items"' || rollback
 fi
 
 if [[ "$DEPLOY_WEB" == "true" ]]; then
-  curl -fsS --max-time 5 http://127.0.0.1/ | grep -qi '<!doctype html>' || rollback
+  curl -fsS --max-time 5 -H "Host: ${CADDY_HOST}" http://127.0.0.1/ | grep -qi '<!doctype html>' || rollback
 fi
 
 echo "=== Pruning old CD releases and backups to protect disk space ==="
