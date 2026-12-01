@@ -21,6 +21,14 @@ class CustomerSharingTest {
         assertThrows(ApiError.class,()->CustomerSharing.resources(List.of("all")));
         assertThrows(ApiError.class,()->CustomerSharing.resources("field:name"));
     }
+    @Test void projectsOnlyTheGrantedContactUnlessTheWholeListIsGranted() {
+        var contacts=List.of(Map.of("id","a","name","可见联系人"),Map.of("id","b","name","私有联系人"));
+        var profile=Map.<String,Object>of("id","customer","contacts",contacts,"tier","GOLD","wechat","hidden");
+        assertEquals(Map.of("id","customer","tier","GOLD","contacts",List.of(contacts.getFirst())),
+                CustomerSharing.project(profile,CustomerSharing.resources(List.of("contact:a","field:tier"))));
+        assertEquals(Map.of("id","customer"),CustomerSharing.project(profile,Set.of("contact:removed")));
+        assertEquals(Map.of("id","customer","contacts",contacts),CustomerSharing.project(profile,Set.of("field:contacts")));
+    }
     @Test void adminDoesNotInheritFounderProfileAuthority() {
         var admin=new Actor("u","c","ADMIN","","",true,true,false,"ACTIVE");
         assertThrows(ApiError.class,()->CustomerSharing.requireFounder(admin));

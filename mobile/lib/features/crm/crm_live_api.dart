@@ -162,6 +162,33 @@ class LiveCrmApi {
   Future<CrmPage> customers(int cursor, String search, String kind) =>
       _page('/customers', cursor, {'search': search, 'kind': kind});
 
+  Future<CrmPage> customersFiltered(
+    int cursor,
+    String search,
+    String kind,
+    Map<String, String> filters,
+  ) => filters.isEmpty
+      ? customers(cursor, search, kind)
+      : _page('/customers', cursor, {
+          'search': search,
+          'kind': kind,
+          ...filters,
+        });
+
+  Future<CrmRow> submitCustomerChangeRequest(
+    String id,
+    CrmRow body,
+    String key,
+  ) => _request('${_customer(id)}/change-requests', body: body, key: key);
+
+  Future<List<CrmRow>> listCustomerChangeRequests(String id) async =>
+      crmRows(await _read<List<dynamic>>('${_customer(id)}/change-requests'));
+
+  Future<CrmRow> withdrawCustomerChangeRequest(String reviewId) => _request(
+    '/reviews/${Uri.encodeComponent(reviewId)}/withdraw-customer',
+    body: {},
+  );
+
   Future<CrmRow> previewCustomers(
     SelectedAttachment file,
     CancelToken cancel,
@@ -189,6 +216,7 @@ class LiveCrmApi {
       );
   Future<Uint8List> customerFile({
     bool template = false,
+    Map<String, String> filters = const {},
     String search = '',
     String kind = '',
     String format = 'xlsx',
@@ -199,7 +227,7 @@ class LiveCrmApi {
         template ? '/customers/imports/template' : '/customers/export',
         queryParameters: template
             ? null
-            : {'search': search, 'kind': kind, 'format': format},
+            : {'search': search, 'kind': kind, 'format': format, ...filters},
         options: Options(responseType: ResponseType.bytes),
         cancelToken: cancel,
       );

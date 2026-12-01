@@ -20,16 +20,101 @@ class _ValueField {
 
 const _profileFields = [
   _ValueField('name', '客户名称', 200, required: true),
-  _ValueField('phone', '联系电话', 40),
+  _ValueField('phone', '联系电话', 32),
   _ValueField('email', '联系邮箱', 200),
   _ValueField('externalId', '商城外部 ID', 200),
   _ValueField('note', '备注', 2000, multiline: true),
+  _ValueField('gender', '性别', 16, choices: {'男': '男', '女': '女'}),
+  _ValueField('birthDate', '生日', 10, date: true),
+  _ValueField('wechat', '微信号', 64),
+  _ValueField('address', '地址', 255),
+  _ValueField(
+    'source',
+    '客户来源',
+    32,
+    choices: {
+      'MALL': '商城',
+      'PERFORMANCE': '赛演',
+      'PRIVATE_BANQUET': '私宴',
+      'COMPANY_VISIT': '参访',
+      'SALON': '沙龙',
+      'PARTNER_REFERRAL': '伙伴推荐',
+      'OTHER': '其他',
+    },
+  ),
+  _ValueField(
+    'tier',
+    '客户等级',
+    32,
+    choices: {
+      'STANDARD': '标准',
+      'SILVER': '银卡',
+      'GOLD': '金卡',
+      'BLACK_VIP': '黑卡',
+      'STRATEGIC': '战略',
+    },
+  ),
+  _ValueField(
+    'lifecycleStage',
+    '生命周期',
+    32,
+    choices: {
+      'LEAD': '线索',
+      'PROSPECT': '潜客',
+      'ACTIVE_CUSTOMER': '活跃客户',
+      'AT_RISK': '流失风险',
+      'ARCHIVED': '归档',
+    },
+  ),
+  _ValueField('tags', '标签（逗号分隔）', 640),
+  _ValueField('creditCode', '信用代码', 18),
+  _ValueField('industry', '所属行业', 64),
+  _ValueField(
+    'companyScale',
+    '企业规模',
+    16,
+    choices: {'MICRO': '微型', 'SMALL': '小型', 'MEDIUM': '中型', 'LARGE': '大型'},
+  ),
+  _ValueField('website', '网站', 255),
+  _ValueField('companyProfile', '企业简介', 1000, multiline: true),
 ];
+const _companyOnly = {
+  'creditCode',
+  'industry',
+  'companyScale',
+  'website',
+  'companyProfile',
+};
+bool _applies(String key, String kind) => kind == 'ENTERPRISE'
+    ? !{'gender', 'birthDate'}.contains(key)
+    : !_companyOnly.contains(key);
+String _formText(Object? value) =>
+    value is List ? value.join('、') : value?.toString() ?? '';
+List<String> _tags(String value) => value
+    .split(RegExp('[、,，]'))
+    .map((s) => s.trim())
+    .where((s) => s.isNotEmpty)
+    .toList();
 const _contactFields = [
   _ValueField('name', '联系人姓名', 100, required: true),
   _ValueField('role', '职务', 100),
-  _ValueField('phone', '联系电话', 40),
+  _ValueField('phone', '联系电话', 32),
   _ValueField('email', '联系邮箱', 200),
+  _ValueField('wechat', '联系微信', 64),
+  _ValueField(
+    'decisionRole',
+    '决策角色',
+    32,
+    choices: {
+      'DECISION_MAKER': '决策人',
+      'INFLUENCER': '影响人',
+      'PROCUREMENT': '采购',
+      'FINANCE': '财务',
+      'OTHER': '其他',
+    },
+  ),
+  _ValueField('isPrimary', '主联系人', 5, choices: {'true': '是', 'false': '否'}),
+  _ValueField('note', '联系人备注', 500, multiline: true),
 ];
 
 String? _checkValue(_ValueField field, String text) {
@@ -62,31 +147,46 @@ Widget _field(
   bool enabled,
 ) => Padding(
   padding: const EdgeInsets.only(bottom: 12),
-  child: TextFormField(
-    controller: controller,
-    enabled: enabled,
-    maxLength: field.limit,
-    minLines: field.multiline ? 3 : 1,
-    maxLines: field.multiline ? 5 : 1,
-    keyboardType: field.date
-        ? TextInputType.datetime
-        : field.maximum != null
-        ? TextInputType.number
-        : field.key == 'email'
-        ? TextInputType.emailAddress
-        : field.key == 'phone'
-        ? TextInputType.phone
-        : field.multiline
-        ? TextInputType.multiline
-        : TextInputType.text,
-    validator: (value) => _checkValue(field, value ?? ''),
-    decoration: InputDecoration(
-      labelText: field.label,
-      hintText: field.date ? 'YYYY-MM-DD' : null,
-      counterText: '',
-      border: const OutlineInputBorder(),
-    ),
-  ),
+  child: field.choices.isNotEmpty
+      ? DropdownButtonFormField<String>(
+          key: ValueKey('${field.key}:${controller.text}'),
+          initialValue: field.choices.containsKey(controller.text)
+              ? controller.text
+              : '',
+          items: [
+            const DropdownMenuItem(value: '', child: Text('未选择')),
+            for (final e in field.choices.entries)
+              DropdownMenuItem(value: e.key, child: Text(e.value)),
+          ],
+          decoration: InputDecoration(labelText: field.label),
+          isExpanded: true,
+          onChanged: enabled ? (v) => controller.text = v ?? '' : null,
+        )
+      : TextFormField(
+          controller: controller,
+          enabled: enabled,
+          maxLength: field.limit,
+          minLines: field.multiline ? 3 : 1,
+          maxLines: field.multiline ? 5 : 1,
+          keyboardType: field.date
+              ? TextInputType.datetime
+              : field.maximum != null
+              ? TextInputType.number
+              : field.key == 'email'
+              ? TextInputType.emailAddress
+              : field.key == 'phone'
+              ? TextInputType.phone
+              : field.multiline
+              ? TextInputType.multiline
+              : TextInputType.text,
+          validator: (value) => _checkValue(field, value ?? ''),
+          decoration: InputDecoration(
+            labelText: field.label,
+            hintText: field.date ? 'YYYY-MM-DD' : null,
+            counterText: '',
+            border: const OutlineInputBorder(),
+          ),
+        ),
 );
 
 Future<bool> _confirmClose(
@@ -148,7 +248,7 @@ class _ProfileFormState extends State<_ProfileForm> {
     ownerName = row?['ownerName'] as String?;
     contacts = [...crmRows(row?['contacts'])];
     for (final entry in text.entries) {
-      entry.value.text = row?[entry.key]?.toString() ?? '';
+      entry.value.text = _formText(row?[entry.key]);
     }
     initial = jsonEncode(payload());
   }
@@ -163,7 +263,11 @@ class _ProfileFormState extends State<_ProfileForm> {
 
   CrmRow payload() => {
     'kind': kind,
-    for (final entry in text.entries) entry.key: entry.value.text.trim(),
+    for (final entry in text.entries)
+      if (_applies(entry.key, kind))
+        entry.key: entry.key == 'tags'
+            ? _tags(entry.value.text)
+            : entry.value.text.trim(),
     'ownerId': ownerId,
     'contacts': contacts,
     if (source != null) ...{
@@ -205,6 +309,7 @@ class _ProfileFormState extends State<_ProfileForm> {
         initial: current ?? const {},
         submit: (body, _) async {
           draft = {if (current?['id'] != null) 'id': current!['id'], ...body};
+          draft!['isPrimary'] = body['isPrimary'] == 'true';
         },
       ),
     );
@@ -326,7 +431,11 @@ class _ProfileFormState extends State<_ProfileForm> {
             CrmSegments(const ['个人客户', '企业客户'], kind == 'INDIVIDUAL' ? 0 : 1, (
               index,
             ) async {
-              if (busy || (index == 0) == (kind == 'INDIVIDUAL')) return;
+              if (busy ||
+                  source != null ||
+                  (index == 0) == (kind == 'INDIVIDUAL')) {
+                return;
+              }
               if (index == 0 &&
                   contacts.isNotEmpty &&
                   !await _confirmClose(
@@ -344,8 +453,14 @@ class _ProfileFormState extends State<_ProfileForm> {
               });
             }),
             crmGap,
-            for (final field in _profileFields)
+            for (final field in _profileFields.where(
+              (f) => _applies(f.key, kind),
+            )) ...[
+              if (field.key == 'name') crmSection('基础身份与联系'),
+              if (field.key == 'source') crmSection('商业属性'),
+              if (field.key == 'creditCode') crmSection('企业信息'),
               _field(field, text[field.key]!, !busy),
+            ],
             crmSection('业务负责人'),
             CrmButton(ownerName ?? '选择业务负责人', busy ? null : pickOwner),
             if (ownerId != null)
@@ -512,7 +627,7 @@ class _ValueFormState extends State<_ValueForm> {
           children: [
             if (error != null) ...[crmHint(error!, error: true), crmGap],
             for (final field in widget.fields)
-              if (field.choices.isEmpty)
+              if (field.choices.isEmpty || field.choices.length > 3)
                 _field(field, text[field.key]!, !busy)
               else ...[
                 crmSection(field.label),

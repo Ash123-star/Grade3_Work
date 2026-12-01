@@ -32,28 +32,22 @@ public class CustomerSharingService {
         return resources;
     }
     public Map<String,Object> list(Actor request,String search,String kind,int cursor,int limit) {
+        return list(request,search,kind,Map.of(),cursor,limit);
+    }
+    public Map<String,Object> list(Actor request,String search,String kind,Map<String,String> filters,int cursor,int limit) {
         Actor a=actors.fresh(request);Business.page(cursor,limit);
-        if(CustomerSharing.founder(a)) return customers.list(a,search,kind,cursor,limit);
-        var visible=new ArrayList<Map<String,Object>>();
-        for(String id:sharing.visibleCustomers(a)) {
-            var row=CustomerSharing.project(customers.get(a,id),sharing.grants(a,id));
-            if(!kind.isEmpty()&&!kind.equals(row.get("kind"))) continue;
-            if(!search.isEmpty()&&row.entrySet().stream().noneMatch(e->!e.getKey().equals("id")&&String.valueOf(e.getValue()).toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT)))) continue;
-            visible.add(row);
-        }
-        var result=new LinkedHashMap<String,Object>();
-        result.put("items",visible.stream().skip(cursor).limit(limit).toList());
-        result.put("total",visible.size());
-        result.put("nextCursor",(long)cursor+limit<visible.size()?String.valueOf((long)cursor+limit):null);
-        return result;
+        return customers.directory(a,search,kind,filters,cursor,limit);
     }
     public Map<String,Object> detail(Actor request,String id) {
         Actor a=actors.fresh(request);var resources=access(a,id);
         boolean founder=CustomerSharing.founder(a);
         var result=new LinkedHashMap<String,Object>();
         var profile=customers.get(a,id);
+        result.put("expectedVersion",profile.get("version"));
         result.put("customer",founder?profile:CustomerSharing.project(profile,resources));
-        if(founder) {
+        if(!founder)result.put("editableFields",resources.stream().filter(k->k.startsWith("field:")).map(k->k.substring(6))
+            .filter(k->CustomerProfileFields.COLUMNS.containsKey(k)||Set.of("name","email","phone","note","contacts").contains(k)).sorted().toList());
+        if(founder||a.admin()) {
             result.put("membership",customers.membership(a,id));
             result.put("benefits",customers.benefits(a,id));
         }
@@ -117,6 +111,8 @@ public class CustomerSharingService {
         if(!resources.isEmpty()) sharing.recipient(a,user);
         var valid=new HashSet<String>();
         CustomerSharing.FIELDS.forEach(f->valid.add("field:"+f));
+        if(customers.get(a,id).get("contacts") instanceof List<?> contacts) for(Object c:contacts)
+            if(c instanceof Map<?,?> contact)valid.add("contact:"+contact.get("id"));
         sharing.entries(a,id).forEach(r->valid.add("entry:"+r.get("id")));
         customers.progress(a,id).forEach(r->valid.add("progress:"+r.get("id")));
         if(!valid.containsAll(resources)) throw ApiError.bad("INVALID_RESOURCES","条目不存在或不属于当前客户");
@@ -128,7 +124,12 @@ public class CustomerSharingService {
     public Map<String,Object> addProgress(Actor request,String id,Map<String,Object> body,String key) {
         Actor a=actors.fresh(request);
         sharing.lock(a,id);access(a,id);
-        Db.fields(body,"stage","note","attachmentIds");
+        Db.fields(body,"stage","note","attachmentIds","followUpType","nextFollowUpAt");
+        String type=body.containsKey("followUpType")?Db.required(body,"followUpType"):"OTHER";
+        if(!Set.of("PHONE","WECHAT","VISIT","BANQUET","EVENT","CALLBACK","OTHER").contains(type))throw ApiError.bad("INVALID_PROGRESS","未知跟进方式");
+        java.time.OffsetDateTime next;
+        try { next=body.get("nextFollowUpAt")==null?null:java.time.OffsetDateTime.parse(Db.str(body,"nextFollowUpAt")); }
+        catch(java.time.DateTimeException ex){throw ApiError.bad("INVALID_PROGRESS","下次跟进时间须含时区");}
         var attachmentIds=CustomerSharing.attachments(body.get("attachmentIds"));
         if(body.get("note")!=null&&!(body.get("note") instanceof String)) throw ApiError.bad("INVALID_PROGRESS","说明必须为文本");
         String stage=Db.required(body,"stage"),note=body.get("note")==null?"":Db.str(body,"note").trim();
@@ -136,7 +137,7 @@ public class CustomerSharingService {
         if(key==null||!key.matches("[A-Za-z0-9:_.-]{1,128}")) throw ApiError.bad("INVALID_IDEMPOTENCY_KEY","跟进需要有效的Idempotency-Key");
         var receipt=keys.execute(a,"CUSTOMER_PROGRESS_ADD",key,Map.of("customerId",id,"body",body),()->{
             requireOpen(customers.lock(a,id));
-            var saved=customers.addProgress(a,id,stage,note);
+            var saved=customers.addProgress(a,id,stage,note,type,next);
             files.bind(a,Db.str(saved,"id"),attachmentIds);
             customers.audit(a,"CUSTOMER_PROGRESS_ADDED",Db.str(saved,"id"),null,saved,"");
             return Map.of("id",Db.str(saved,"id"));

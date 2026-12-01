@@ -71,10 +71,7 @@ class MyOfflineActivitiesPage extends ConsumerWidget {
         subtitle: '我负责与参与的赛演、私宴、参访与沙龙',
         backLabel: '返回我的',
         back: () => context.canPop() ? context.pop() : context.go('/me'),
-        body: crmEmpty(
-          '暂无已关联的线下活动',
-          '正式连接企业后端后，这里将展示你作为负责人或参与员工的线下业务与交付进度。',
-        ),
+        body: crmEmpty('暂无已关联的线下活动', '正式连接企业后端后，这里将展示你作为负责人或参与员工的线下业务与交付进度。'),
       );
     }
     if (!session.canReadBusiness || ref.watch(liveCrmDeniedProvider(epoch))) {
@@ -339,6 +336,45 @@ class _Directory extends StatefulWidget {
 }
 
 class _DirectoryState extends State<_Directory> {
+  Map<String, String> filters = {};
+  Future<void> filter() async {
+    await widget.scope.open<bool>(
+      context,
+      _ValueForm(
+        title: '筛选客户',
+        submitLabel: '应用筛选',
+        initial: filters,
+        fields: [
+          ..._profileFields.where(
+            (f) => {'tier', 'source', 'lifecycleStage'}.contains(f.key),
+          ),
+          const _ValueField('tag', '标签', 30),
+          const _ValueField('silentDays', '未跟进天数', 4, maximum: 3650),
+          const _ValueField(
+            'status',
+            '客户状态',
+            16,
+            choices: {'ACTIVE': '有效', 'ARCHIVED': '归档'},
+          ),
+          const _ValueField(
+            'sort',
+            '排序',
+            32,
+            choices: {'updatedAt': '最近更新', 'lastFollowUpAt': '最近跟进'},
+          ),
+        ],
+        submit: (body, _) async {
+          setState(
+            () => filters = {
+              for (final e in body.entries)
+                if (e.value != null && e.value != '') e.key: '${e.value}',
+            },
+          );
+        },
+      ),
+    );
+  }
+
   int view = 0, type = 0;
   String search = '';
   int revision = 0;
@@ -389,7 +425,7 @@ class _DirectoryState extends State<_Directory> {
               (s) => setState(() => search = s),
             ),
           ),
-          if (!employee && scope.founder) ...[
+          if (!employee) ...[
             crmGap,
             CrmSegments(
               ['全部', '个人', '企业'],
@@ -397,13 +433,25 @@ class _DirectoryState extends State<_Directory> {
               (value) => setState(() => type = value),
             ),
             crmGap,
-            Align(
-              alignment: Alignment.centerRight,
-              child: CrmButton('新增客户', addCustomer, primary: true),
-            ),
+            if (scope.founder)
+              Align(
+                alignment: Alignment.centerRight,
+                child: CrmButton('新增客户', addCustomer, primary: true),
+              ),
           ],
           if (!employee) ...[
             crmGap,
+            Wrap(
+              children: [
+                CrmButton('筛选客户', filter, plain: true),
+                if (filters.isNotEmpty)
+                  CrmButton(
+                    '清除筛选',
+                    () => setState(() => filters = {}),
+                    plain: true,
+                  ),
+              ],
+            ),
             CrmButton(scope.founder ? '导入 / 导出客户' : '导出可见客户', () async {
               await scope.open<bool>(
                 context,
@@ -411,6 +459,7 @@ class _DirectoryState extends State<_Directory> {
                   scope,
                   search,
                   ['', 'INDIVIDUAL', 'ENTERPRISE'][type],
+                  filters,
                 ),
               );
               if (mounted) setState(() => revision++);
@@ -418,14 +467,15 @@ class _DirectoryState extends State<_Directory> {
           ],
           crmGap,
           _Paged(
-            key: ValueKey((view, type, search)),
+            key: ValueKey((view, type, search, jsonEncode(filters))),
             revision: revision,
             load: (cursor) => employee
                 ? scope.api.employees(cursor, search, activeOnly: false)
-                : scope.api.customers(
+                : scope.api.customersFiltered(
                     cursor,
                     search,
                     ['', 'INDIVIDUAL', 'ENTERPRISE'][type],
+                    filters,
                   ),
             empty: employee
                 ? '暂无匹配员工'

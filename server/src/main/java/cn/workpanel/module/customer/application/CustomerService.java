@@ -36,10 +36,13 @@ public class CustomerService {
         return s;
     }
     public Map<String,Object> list(Actor request,String search,String kind,int cursor,int limit) {
+        return list(request,search,kind,Map.of(),cursor,limit);
+    }
+    public Map<String,Object> list(Actor request,String search,String kind,Map<String,String> filters,int cursor,int limit) {
         Business.page(cursor,limit);
         String k=kind==null?"":kind.trim().toUpperCase(Locale.ROOT);
         if(!k.isEmpty()&&!k.equals("INDIVIDUAL")&&!k.equals("ENTERPRISE")) throw ApiError.bad("INVALID_KIND","客户类型无效");
-        return sharing.list(request,search(search),k,cursor,limit);
+        return sharing.list(request,search(search),k,filters,cursor,limit);
     }
     @Transactional public Map<String,Object> create(Actor request,Map<String,Object> body,String key) {
         Actor a=founder(request);var draft=CustomerDraft.parse(body,false);
@@ -60,7 +63,7 @@ public class CustomerService {
             var created=repo.create(a,draft,draft.contacts()==null?List.of():contactIds(draft.contacts(),Set.of()));
             repo.audit(a,"CUSTOMER_CREATED",Db.str(created,"id"),null,created,confirmed?"已确认疑似重复":"");
             return created;
-        } catch(DuplicateKeyException e) { throw new ApiError(409,"CUSTOMER_EXTERNAL_CONFLICT","商城外部ID已被其他客户使用"); }
+        } catch(DuplicateKeyException e) { throw duplicateIdentifier(e); }
     }
     public Map<String,Object> detail(Actor request,String id) {
         return sharing.detail(request,id);
@@ -82,6 +85,7 @@ public class CustomerService {
         repo.lockProfileWrites(a);
         var before=repo.get(a,id);
         if(!Objects.equals(before.get("version"),draft.version())) throw ApiError.conflict();
+        if(!draft.kind().equals(before.get("kind")))throw ApiError.bad("INVALID_KIND","建档后不可更改客户类型");
         if(draft.ownerId()!=null&&!Objects.equals(draft.ownerId(),before.get("ownerId"))) repo.requireActiveOwner(a,draft.ownerId());
         var priorContacts=before.get("contacts") instanceof List<?> prior?prior:List.of();
         var contacts=draft.contacts();
@@ -93,11 +97,17 @@ public class CustomerService {
             contacts=contactIds(contacts,ids);
         }
         try { var updated=repo.update(a,id,draft,contacts);repo.audit(a,"CUSTOMER_UPDATED",id,before,updated,"");return updated; }
-        catch(DuplicateKeyException e) { throw new ApiError(409,"CUSTOMER_EXTERNAL_CONFLICT","商城外部ID已被其他客户使用"); }
+        catch(DuplicateKeyException e) { throw duplicateIdentifier(e); }
+    }
+    private static ApiError duplicateIdentifier(DuplicateKeyException e){
+        return e.getMostSpecificCause() instanceof org.postgresql.util.PSQLException pg&&pg.getServerErrorMessage()!=null&&
+            "customers_active_credit_idx".equals(pg.getServerErrorMessage().getConstraint())?
+            new ApiError(409,"CUSTOMER_CREDIT_CONFLICT","信用代码已被其他有效客户使用"):
+            new ApiError(409,"CUSTOMER_EXTERNAL_CONFLICT","商城外部ID已被其他客户使用");
     }
     private static List<CustomerDraft.Contact> contactIds(List<CustomerDraft.Contact> contacts,Set<String> existing) {
         return contacts.stream().map(contact->{
-            if(contact.id().isEmpty()) return new CustomerDraft.Contact("con_"+Db.id(),contact.name(),contact.role(),contact.phone(),contact.email());
+            if(contact.id().isEmpty()) return contact.withId("con_"+Db.id());
             if(!existing.contains(contact.id())) throw ApiError.bad("INVALID_CONTACTS","联系人不属于当前客户");
             return contact;
         }).toList();

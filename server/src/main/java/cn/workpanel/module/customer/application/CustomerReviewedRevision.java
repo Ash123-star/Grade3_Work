@@ -1,0 +1,87 @@
+package cn.workpanel.module.customer.application;
+
+import cn.workpanel.core.*;
+import cn.workpanel.module.customer.domain.*;
+import cn.workpanel.module.customer.infrastructure.*;
+import cn.workpanel.module.review.api.*;
+import cn.workpanel.shared.api.ActorContext;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
+import java.util.*;
+
+@Service
+public class CustomerReviewedRevision implements ReviewedRevisionApplication {
+    public record Revision(Map<String,Object> before,Map<String,Object> after,Map<String,Object> original,int customerVersion){}
+    private final CustomerRepository customers;
+    private final CustomerSharingRepository sharing;
+    private final CustomerRevisionRepository revisions;
+    public CustomerReviewedRevision(CustomerRepository customers,CustomerSharingRepository sharing,CustomerRevisionRepository revisions){
+        this.customers=customers;this.sharing=sharing;this.revisions=revisions;
+    }
+    @Override public Set<String> kinds(){return Set.of("CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE");}
+
+    Revision prepare(Actor applicant,String id,int version,Map<String,Object> command){
+        String type=Db.required(command,"changeType");
+        if(!Set.of("PROFILE","ENTRY_UPDATE","ENTRY_CREATE").contains(type))throw ApiError.bad("INVALID_CHANGE","无效的修改类型");
+        Set<String> grants=sharing.grants(applicant,id);
+        if(grants.isEmpty())throw ApiError.notFound();
+        var profile=customers.get(applicant,id);
+        if(!"ACTIVE".equals(profile.get("status")))throw new ApiError(409,"CUSTOMER_ARCHIVED","客户已归档");
+        int customerVersion=(int)profile.get("version");
+        if(!(command.get("changes") instanceof Map<?,?> raw)||raw.isEmpty())throw ApiError.bad("INVALID_CHANGE","请填写拟修改的字段");
+        var changes=new LinkedHashMap<String,Object>();raw.forEach((k,v)->changes.put(k.toString(),v));
+        Map<String,Object> original=profile;
+        var envelope=new LinkedHashMap<String,Object>();envelope.put("customerId",id);envelope.put("changeType",type);
+        if(type.equals("ENTRY_UPDATE")){
+            String entryId=Db.required(command,"entryId");
+            if(!grants.contains("entry:"+entryId))throw forbiddenField();
+            original=revisions.entry(applicant,id,entryId);envelope.put("entryId",entryId);
+        }else if(command.get("entryId")!=null)throw ApiError.bad("INVALID_CHANGE","此变更不接受条目编号");
+        if(!Objects.equals(version,original.get("version")))throw ApiError.conflict();
+        if(type.equals("PROFILE")){
+            for(String key:changes.keySet())if(!(CustomerProfileFields.COLUMNS.containsKey(key)||Set.of("name","phone","email","note","contacts").contains(key))||
+                !grants.contains("field:"+key))throw forbiddenField();
+            var input=new HashMap<>(changes);input.put("kind",profile.get("kind"));input.put("version",version);if(!input.containsKey("name"))input.put("name",profile.get("name"));
+            var draft=CustomerDraft.parse(input,true);
+            changes.replaceAll((k,v)->switch(k){case "name"->draft.name();case "email"->draft.email();case "phone"->draft.phone();case "note"->draft.note();case "contacts"->{
+                var existing=new HashSet<String>();
+                for(Object row:(List<?>)profile.get("contacts"))if(row instanceof Map<?,?> c)existing.add(c.get("id").toString());
+                for(var c:draft.contacts())if(!c.id().isEmpty()&&!existing.contains(c.id()))throw ApiError.bad("INVALID_CONTACTS","联系人不属于本客户");
+                yield v;
+            }default->draft.profile().get(k);});
+        }else{
+            Db.fields(changes,"title","content");
+            if(type.equals("ENTRY_CREATE")){original=Map.of();Db.required(changes,"title");Db.required(changes,"content");}
+            changes.replaceAll((k,v)->{String text=Db.required(changes,k);if(text.length()>(k.equals("title")?100:4000))throw ApiError.bad("INVALID_ENTRY","条目过长");return text;});
+        }
+        var old=new LinkedHashMap<String,Object>();var prior=original;
+        changes.entrySet().removeIf(e->Objects.equals(e.getValue(),prior.get(e.getKey())));
+        if(changes.isEmpty())throw ApiError.bad("UNCHANGED","没有实际修改");
+        changes.keySet().forEach(k->old.put(k,prior.get(k)));
+        var before=new LinkedHashMap<>(envelope);before.put("changes",old);
+        before.put("customerVisibleName",grants.contains("field:name")?profile.get("name"):"客户 #"+id);
+        envelope.put("changes",changes);return new Revision(before,envelope,original,customerVersion);
+    }
+    static ApiError forbiddenField(){return new ApiError(403,"UNAUTHORIZED_CUSTOMER_FIELD","只能修改已授权字段或条目");}
+    @Override @Transactional(propagation=Propagation.MANDATORY)
+    public void apply(String kind,ActorContext applicantContext,ActorContext approverContext,String id,int version,Map<String,Object> candidate,String reason){
+        Actor applicant=ReviewActors.actor(applicantContext),approver=ReviewActors.actor(approverContext);
+        if(!applicant.company().equals(approver.company())||applicant.id().equals(approver.id())||CustomerSharing.founder(applicant))throw ApiError.forbidden();
+        customers.lockProfileWrites(applicant);sharing.lock(applicant,id);
+        var revision=prepare(applicant,id,version,candidate);
+        @SuppressWarnings("unchecked") var changes=(Map<String,Object>)revision.after().get("changes");
+        String type=Db.str(candidate,"changeType");
+        if(type.equals("PROFILE")){
+            if(changes.get("contacts") instanceof List<?>){
+                var input=new HashMap<>(changes);input.put("kind",revision.original().get("kind"));input.putIfAbsent("name",revision.original().get("name"));input.put("version",version);
+                changes.put("contacts",CustomerDraft.parse(input,true).contacts().stream().map(c->c.id().isEmpty()?c.withId("con_"+Db.id()):c).toList());
+            }
+            revisions.applyProfile(approver,id,version,changes);
+        }else{
+            boolean create=type.equals("ENTRY_CREATE");String entry=create?"ent_"+Db.id():Db.str(candidate,"entryId");
+            sharing.save(applicant,id,entry,(String)changes.getOrDefault("title",revision.original().get("title")),(String)changes.getOrDefault("content",revision.original().get("content")),create?0:version);
+            sharing.bump(approver,id,revision.customerVersion());
+            if(create)revisions.grantNewEntry(approver,id,applicant.id(),entry);
+        }
+    }
+}

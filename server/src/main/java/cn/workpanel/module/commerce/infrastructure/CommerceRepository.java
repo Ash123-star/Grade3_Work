@@ -151,6 +151,7 @@ public class CommerceRepository {
         selection.add("ordered_at<?", offset(scope.toExclusive()));
         selection.add("external_member_id=?", scope.externalMemberId());
         selection.add("external_order_id=?", scope.externalOrderId());
+        selection.add("import_id=?",scope.importId());
         selection.add("status=?", scope.status() == null ? null : scope.status().name());
         selection.add("currency=?", scope.currency());
         return selection;

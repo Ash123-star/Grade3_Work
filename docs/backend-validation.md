@@ -1,6 +1,21 @@
 # 后端验证与验收入口
 
-需求验收目标见 [APP需求验收基准](app-requirements-acceptance.md)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
+需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
+
+## 二期 CRM、客户修改审核与订单表格（2026-12-01，Issue #105 / #107）
+
+本批基于 `e37199a116b4c4d4996dcdcc6da8059aa4237f5d`，工作分支 `feature/105-phase2-crm-review-orders`。环境为 Windows、Java 21、隔离 Docker PostgreSQL 16 / Redis 7 / Neo4j 和 Chromium，使用合成客户、订单及临时账号。只追加 Flyway V49–V51，未修改 V1–V48。
+
+| 集中验证 | 结果与证据 |
+| --- | --- |
+| `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1` | 退出 0，654 通过、3 条件跳过、0 失败；构建和打包成功。见 `output/phase2-backend-full-recheck.log`。此前客户、商城、升级和共享审核专项 64 项通过，见 `output/phase2-backend-final.log`；专项不累加到全量。 |
+| Web `npm.cmd ci`、`npm.cmd run build` | 均退出 0，最后的 CRM 表单与目录改动已重新通过类型检查与构建。 |
+| Web `npm.cmd run test:e2e -- --workers=1` | 启用隔离真实商城用例后退出 0，72 通过，其中 2 项真实 HTTP/数据库写入覆盖宽屏和窄屏的 JSON 重放、CSV 确认、金额汇总及 CRM 批次回查。见 `output/workpanel-phase2-live-65507c96e9/test-e2e.log`。 |
+| Web `npm.cmd run test:e2e:crm` | 最终 CRM 夹具 9 通过、1 条件跳过，退出 0；覆盖资料校验与首错焦点、按已应用条件翻页、从跨分区详情恢复筛选、受限联系人不渲染及 320/390px。截图见 `output/crm-evidence/`。此前隔离真实三角色审批用例通过，验证档案先保持旧值、上级只看到本次差异、批准后员工回读新值，见 `output/workpanel-phase2-live-7f962748f7/test-e2e-crm.log`。最后一轮真实复跑在 Docker Desktop 启动隔离容器前阻塞，未验证最后的 UI 调整与真实 API 组合。 |
+| `flutter analyze --no-pub`；`powershell -ExecutionPolicy Bypass -File scripts/test-flutter.ps1 -Flutter D:/flutter/bin/flutter.bat -ResultsDirectory output/phase2-flutter-regression` | 均退出 0，分析无问题；HTTP 套件 94 通过，Mock 490 通过、4 条件跳过。见 `output/phase2-flutter-analyze-final.log`、`output/phase2-flutter-regression/`。 |
+| `openspec.cmd validate --all --strict`；`git diff --check` | 均退出 0，OpenSpec 54 项通过。 |
+
+非功能证据：访问安全由真实隔离后端测试验证隐藏字段不能搜索/筛选/导出、跨公司拒绝、审核差异裁剪和撤权后附件拒绝；可靠性由旧库升级、幂等重放、审批版本冲突与订单确认二次校验覆盖；窄屏可用性由浏览器布局、焦点和截图检查覆盖。Android 真机与正式通知通道、正式岗位与共享环境、供应商实际文件以及大数据量性能指标未签收。未提交、推送或部署。
 
 ## 二期商城文件导入与经营概览（2026-11-25，Issue #107）
 
@@ -147,7 +162,7 @@ APK为 `mobile/build/app/outputs/flutter-apk/app-release.apk`，126743252字节�
 
 ## 公司月历节日本日与离线兜底（2026-11-05，未发布）
 
-沿用 `fix/53-app-acceptance-alignment` / HEAD `e5bc215` 的未提交工作区，关联既有Issue #60。用户本次要求覆盖旧星标/逐日假期名称：只在节日本日显示名称，无星标；联网取现有公告的休/班并持久缓存，断网以缓存和本地历法兜底，不推算行政调休。服务端接口/数据库未改，新增锁定依赖lunar 1.7.8（MIT，许可证随客户端保留）；最终产品口径见[月历主题](member-d-calendar.md)。
+沿用 `fix/53-app-acceptance-alignment` / HEAD `e5bc215` 的未提交工作区，关联既有Issue #60。用户本次要求覆盖旧星标/逐日假期名称：只在节日本日显示名称，无星标；联网取现有公告的休/班并持久缓存，断网以缓存和本地历法兜底，不推算行政调休。服务端接口/数据库未改，新增锁定依赖lunar 1.7.8（MIT，许可证随客户端保留）；最终产品口径见 [产品需求文档 5.3 节](../方案.md#53-公司页与日周月任务月历)。
 
 - Windows/PowerShell、D:/flutter（3.38.7），`flutter test --no-pub --dart-define=USE_MOCK=true test/holiday_data_test.dart test/member_d_calendar_test.dart test/calendar_month_preview_test.dart test/calendar_preview_lane_test.dart test/calendar_drag_widget_test.dart`：56项通过，退出0。覆盖2024–2026公农历/清明、除夕、重合/闰月、1900/2100边界、跨年、联网/断网/缓存损坏/存储失败、360dp及1.4倍字号、五行折叠与拖动候选。证据 `output/app-acceptance/holiday-tests-recheck.log`。
 - `flutter test --no-pub --dart-define=USE_MOCK=false test/holiday_http_test.dart`：1项通过，退出0；真实StreamProvider→HttpRepository/Dio→合成HTTP适配器及SharedPreferences测试存储，验证既有URL/相邻年度查询、跨provider会话恢复、联网刷新及缓存不含token。未连接真实供应商，也不等于Android系统持久存储已验收。证据 `output/app-acceptance/holiday-http-test.log`；已加入 `scripts/test-flutter.ps1` 的HTTP分组。

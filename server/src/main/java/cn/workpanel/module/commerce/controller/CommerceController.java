@@ -36,11 +36,28 @@ import java.time.LocalDate;
 @Tag(name = "commerce", description = "二期商城文件导入与经营概览")
 public class CommerceController {
     private final CommerceService commerce;
+    private final cn.workpanel.module.commerce.application.CommerceSpreadsheetService sheets;
     private final cn.workpanel.module.commerce.application.CommerceExportService exports;
 
-    public CommerceController(CommerceService commerce, cn.workpanel.module.commerce.application.CommerceExportService exports) {
+    public CommerceController(CommerceService commerce, cn.workpanel.module.commerce.application.CommerceExportService exports,cn.workpanel.module.commerce.application.CommerceSpreadsheetService sheets) {
         this.commerce = commerce;
+        this.sheets=sheets;
         this.exports = exports;
+    }
+    /** 在职已改密管理员下载标准订单模板；format=xlsx/csv，只读无版本号，权限不足403。 */
+    @GetMapping(value="/imports/orders/template",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<byte[]> orderTemplate(HttpServletRequest r,@RequestParam(defaultValue="xlsx") String format){
+        var file=sheets.template(Actor.current(r),format);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(file.contentType()))
+            .header("Content-Disposition",org.springframework.http.ContentDisposition.attachment().filename(file.filename(),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body(file.bytes());
+    }
+    /** 管理员上传订单表预检，不写订单；返回行号、分类与计数。每次生成独立预览，格式400，超限413。 */
+    @PostMapping(value="/imports/orders/preview",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<java.util.Map<String,Object>> previewOrders(HttpServletRequest r,@RequestPart("file") MultipartFile file)throws IOException{
+        try(var stream=file.getInputStream()){return uncached(sheets.preview(Actor.current(r),file.getOriginalFilename(),stream.readNBytes(1024*1024+1)));}
+    }
+    /** 原上传管理员在一小时内确认；skipInvalid 与幂等键必填，返回批次和分类计数，跨人404，过期/幂等冲突409。 */
+    @PostMapping("/imports/orders/{id}/confirm") public ResponseEntity<java.util.Map<String,Object>> confirmOrders(HttpServletRequest r,@PathVariable String id,@RequestHeader("Idempotency-Key") String key,@RequestBody java.util.Map<String,Object> body){
+        return uncached(sheets.confirm(Actor.current(r),id,key,body));
     }
 
     /** 当前公司 ACTIVE ADMIN 上传 JSON。文件指纹幂等，sourceUpdatedAt 为源版本，错误定位到记录。 */
@@ -148,9 +165,9 @@ public class CommerceController {
     public record OrderParameters(
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            String customerId, String externalMemberId, String externalOrderId, OrderStatus status, String currency) {
+            String customerId, String externalMemberId, String externalOrderId, OrderStatus status, String currency,String importId) {
         OrderFilter filter() {
-            return new OrderFilter(from, to, customerId, externalMemberId, externalOrderId, status, currency);
+            return new OrderFilter(from, to, customerId, externalMemberId, externalOrderId, status, currency,importId);
         }
     }
 

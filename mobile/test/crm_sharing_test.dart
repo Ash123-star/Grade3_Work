@@ -40,8 +40,9 @@ Future<void> tap(WidgetTester tester, String label) async {
 }
 
 class _Fixture {
-  _Fixture({this.founder = false});
+  _Fixture({this.founder = false, this.editable = false});
   final bool founder;
+  final bool editable;
   int version = 1, uploads = 0;
   bool failUpload = true, failSubmit = true, failGrant = false;
   bool failEntry = false;
@@ -53,6 +54,9 @@ class _Fixture {
   };
   final entries = <Map<String, dynamic>>[];
   final progress = <Map<String, dynamic>>[];
+  Map<String, dynamic>? changeRequest;
+  String? changeKey;
+  bool withdrawn = false;
   final profile = <String, dynamic>{'id': 'c', 'name': '山海客户'};
   void handle(RequestOptions r, RequestInterceptorHandler h) {
     void ok(dynamic data, [int status = 200]) =>
@@ -78,6 +82,7 @@ class _Fixture {
         ok({
           'customer': {
             ...profile,
+            if (editable) 'wechat': 'old-wx',
             if (founder) ...{
               'kind': 'INDIVIDUAL',
               'phone': '13800000000',
@@ -89,7 +94,25 @@ class _Fixture {
           if (founder) 'benefits': [],
           'entries': entries,
           'progress': progress,
+          'expectedVersion': version,
+          'editableFields': editable ? ['wechat'] : [],
         });
+      case ('POST', '/customers/c/change-requests'):
+        changeKey = r.headers['Idempotency-Key'] as String?;
+        changeRequest = Map<String, dynamic>.from(r.data as Map);
+        ok({'reviewId': 'review', 'status': 'PENDING'}, 202);
+      case ('GET', '/customers/c/change-requests'):
+        ok([
+          if (changeRequest != null)
+            {
+              'id': 'review',
+              'reason': changeRequest!['reason'],
+              'status': withdrawn ? 'SUPERSEDED' : 'PENDING',
+            },
+        ]);
+      case ('POST', '/reviews/review/withdraw-customer'):
+        withdrawn = true;
+        ok({'id': 'review', 'status': 'SUPERSEDED'});
       case ('POST', '/customers/c/entries'):
         entryKeys.add(r.headers['Idempotency-Key'] as String);
         if (entries.isNotEmpty) {
@@ -368,6 +391,32 @@ void main() {
     await tap(tester, '‹');
     await tap(tester, '放弃跟进');
     expect(find.text('尚未提交的跟进'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('员工只提交授权字段并可撤回，档案旧值保持不变', (tester) async {
+    final fixture = _Fixture(editable: true);
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '申请修改资料');
+    expect(find.widgetWithText(TextFormField, '联系电话'), findsNothing);
+    expect(find.text('old-wx'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, '微信号'), 'new-wx');
+    await tester.enterText(find.widgetWithText(TextFormField, '修改理由'), '确认新号码');
+    await tap(tester, '提交审核');
+    expect(fixture.changeKey, isNotEmpty);
+    expect(fixture.changeRequest, {
+      'changeType': 'PROFILE',
+      'expectedVersion': 1,
+      'reason': '确认新号码',
+      'changes': {'wechat': 'new-wx'},
+    });
+    expect(find.text('old-wx'), findsOneWidget);
+    expect(find.text('new-wx'), findsNothing);
+    await tap(tester, '我的修改申请');
+    await tap(tester, '撤回');
+    expect(fixture.withdrawn, isTrue);
+    expect(find.text('已撤回或失效'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -12,7 +12,6 @@ export default defineConfig({
   webServer: {
     command: 'npm run dev -- --port 5181 --strictPort',
     url: 'http://127.0.0.1:5181/crm',
-    env: { VITE_CRM_ENABLED: 'true' },
     reuseExistingServer: false,
   },
   reporter: 'list',

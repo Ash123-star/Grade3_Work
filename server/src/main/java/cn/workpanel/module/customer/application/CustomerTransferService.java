@@ -13,8 +13,8 @@ import java.util.*;
 
 @Service
 public class CustomerTransferService {
-    public static final List<String> HEADERS=List.of("客户类型","客户名称","联系电话","联系邮箱","商城外部编号","备注");
-    private static final List<String> FIELDS=List.of("kind","name","phone","email","externalId","note");
+    public static final List<String> HEADERS=List.of("客户类型","客户名称","联系电话","联系邮箱","微信号","常住城市/地址","客户来源","客户等级","生命周期","标签","所属行业","信用代码","商城外部编号","备注");
+    private static final List<String> FIELDS=List.of("kind","name","phone","email","wechat","address","source","tier","lifecycleStage","tags","industry","creditCode","externalId","note");
     private final CustomerRepository customers;private final CustomerTransferRepository transfers;
     private final CurrentActors actors;private final CustomerSharingService sharing;private final CommandKeys keys;
     public CustomerTransferService(CustomerRepository customers,CustomerTransferRepository transfers,CurrentActors actors,CustomerSharingService sharing,CommandKeys keys) {
@@ -43,11 +43,13 @@ public class CustomerTransferService {
                 if(cells.size()>mapping.size()&&cells.subList(mapping.size(),cells.size()).stream().anyMatch(v->!v.isBlank()))throw ApiError.bad("INVALID_ROW","数据列多于表头");
                 for(int c=0;c<mapping.size();c++)body.put(mapping.get(c),c<cells.size()?cells.get(c).trim():"");
                 String kind=Db.str(body,"kind");body.put("kind",switch(kind){case "企业","企业客户","ENTERPRISE"->"ENTERPRISE";case "","个人","个人客户","INDIVIDUAL"->"INDIVIDUAL";default->kind;});
+                if(body.containsKey("tags"))body.put("tags",Arrays.stream(Db.str(body,"tags").split("[,，]")).map(String::strip).filter(s->!s.isEmpty()).toList());
                 var draft=CustomerDraft.parse(body,false);
                 var identity=new ArrayList<String>();identity.add("name:"+draft.kind()+":"+draft.name().toLowerCase(Locale.ROOT));
                 if(!draft.phone().isEmpty())identity.add("phone:"+draft.phone());
                 if(!draft.email().isEmpty())identity.add("email:"+draft.email().toLowerCase(Locale.ROOT));
                 if(draft.externalId()!=null)identity.add("external:"+draft.externalId());
+                if(draft.profile().get("creditCode")!=null)identity.add("credit:"+draft.profile().get("creditCode"));
                 boolean repeated=identity.stream().anyMatch(identities::contains)||transfers.duplicate(a,draft);
                 row.put("status",repeated?"DUPLICATE":"READY");row.put("message",repeated?"已有相同名称、联系方式或外部编号，跳过且不覆盖":"可导入");
                 identities.addAll(identity);row.put("body",body);
@@ -83,14 +85,18 @@ public class CustomerTransferService {
     private static Map<String,Object> cast(Map<?,?> map){var result=new LinkedHashMap<String,Object>();map.forEach((k,v)->result.put(k.toString(),v));return result;}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public SpreadsheetFiles.File export(Actor request,String search,String kind,String format) {
+        return export(request,search,kind,format,Map.of());
+    }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public SpreadsheetFiles.File export(Actor request,String search,String kind,String format,Map<String,String> filters) {
         Actor a=actors.fresh(request);var rows=new ArrayList<List<String>>();
         if(search.length()>100||!Set.of("","INDIVIDUAL","ENTERPRISE").contains(kind))throw ApiError.bad("INVALID_FILTER","查询条件无效");
         for(int cursor=0;;cursor+=100) {
-            var page=sharing.list(a,search.trim(),kind,cursor,100);
+            var page=sharing.list(a,search.trim(),kind,filters,cursor,100);
             if(((Number)page.get("total")).longValue()>2000)throw ApiError.bad("EXPORT_TOO_LARGE","超过2000条，请缩小筛选范围");
             for(Object item:(List<?>)page.get("items")) {
                 var customer=cast((Map<?,?>)item);var values=new ArrayList<String>();
-                for(String field:FIELDS){String value=Db.str(customer,field);if(field.equals("kind"))value=value.equals("ENTERPRISE")?"企业客户":value.isEmpty()?"":"个人客户";values.add(value);}
+                for(String field:FIELDS){String value=Db.str(customer,field);if(field.equals("kind"))value=value.equals("ENTERPRISE")?"企业客户":value.isEmpty()?"":"个人客户";if(field.equals("tags")&&customer.get(field) instanceof List<?> tags)value=String.join(",",tags.stream().map(Object::toString).toList());values.add(value);}
                 rows.add(values);
             }
             if(page.get("nextCursor")==null)break;

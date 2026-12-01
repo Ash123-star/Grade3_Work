@@ -37,7 +37,7 @@ openspec.cmd new change <change-id>
 | 产品与模块、契约 | `initial-product`、`architecture-modularization`、`api-contract-unification` |
 | 移动端页面与视觉 | `mobile-page-experience-refresh`、`tuantuan-ui-migration`、`mobile-live-record-display` |
 | 任务、日历、个人事项 | `calendar-task-drag-quick-create`、`home-company-daily-todos`；另见 [任务发布](task-lifecycle-release.md)、[月历发布](calendar-task-drag-release.md) |
-| 认证、组织与审核 | `member-b-week6-permissions`；另见 [分工](mvp-team-division.md) |
+| 认证、组织与审核 | `member-b-week6-permissions`、`multi-founder-review`；产品规范见 [统一产品需求文档](../方案.md) |
 | AI | `ai-work-assistant`；另见 [API](ai-work-assistant-api.md)、[部署](ai-work-assistant-deployment.md)、[地图运维](ai-map-operations.md) |
 
 旧的小改动 change 暂保留其有效验收和未完成任务，不作为新建先例；后续若并入大功能，必须迁移唯一要求、保留未完成状态、更新引用后再删除，不假称已完成归档。

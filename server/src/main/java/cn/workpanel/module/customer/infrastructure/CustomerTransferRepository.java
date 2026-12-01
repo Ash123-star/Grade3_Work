@@ -13,8 +13,8 @@ public class CustomerTransferRepository {
     private final Db db;
     public CustomerTransferRepository(Db db){this.db=db;}
     public boolean duplicate(Actor a,CustomerDraft d) {
-        return db.count("SELECT count(*) FROM customers WHERE company_id=? AND ((kind=? AND lower(name)=lower(?)) OR (?<>'' AND phone=?) OR (?<>'' AND lower(email)=lower(?)) OR (CAST(? AS text) IS NOT NULL AND external_id=?))",
-            a.company(),d.kind(),d.name(),d.phone(),d.phone(),d.email(),d.email(),d.externalId(),d.externalId())>0;
+        return db.count("SELECT count(*) FROM customers WHERE company_id=? AND ((kind=? AND lower(name)=lower(?)) OR (?<>'' AND phone=?) OR (?<>'' AND lower(email)=lower(?)) OR (status='ACTIVE' AND credit_code=?) OR external_id=?)",
+            a.company(),d.kind(),d.name(),d.phone(),d.phone(),d.email(),d.email(),d.profile().get("creditCode"),d.externalId())>0;
     }
     public Map<String,Object> savePreview(Actor a,String filename,List<Map<String,Object>> rows) {
         db.update("DELETE FROM customer_import_batches WHERE company_id=? AND result IS NULL AND created_at<now()-interval '7 days'",a.company());

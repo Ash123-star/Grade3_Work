@@ -1,0 +1,10 @@
+<script setup lang="ts">
+import {computed,ref,onMounted,watch} from 'vue';import PeoplePicker from './PeoplePicker.vue';import {useCrm,type Row} from './api';import {labels} from './contract';
+const p=defineProps<{id:string;data:Row}>(),emit=defineEmits<{saved:[]}>(),{call,run,busy,error}=useCrm(),rows=ref<Row[]>([]),who=ref(''),checked=ref<string[]>([]),base='/customers/'+encodeURIComponent(p.id)+'/grants';
+const groups=computed<Record<string,Record<string,string>>>(()=>({'基础字段':Object.fromEntries(Object.entries(labels).filter(([k])=>!['title','content'].includes(k)).map(([k,v])=>['field:'+k,v])),
+'联系人':Object.fromEntries((p.data.customer.contacts||[]).map((r:Row)=>['contact:'+r.id,r.name])),'补充条目':Object.fromEntries(p.data.entries.map((r:Row)=>['entry:'+r.id,r.title])),'历史跟进':Object.fromEntries(p.data.progress.map((r:Row)=>['progress:'+r.id,r.stage]))}));
+const holders=computed(()=>[...new Map(rows.value.map(r=>[r.recipientId,r])).values()]);
+function reset(){checked.value=rows.value.filter(r=>r.recipientId===who.value).map(r=>r.resource)}watch(who,reset);onMounted(()=>run(async()=>{rows.value=await call<Row[]>(base);reset()}));
+function save(clear=false){void run(async()=>{await call(base+'/'+encodeURIComponent(who.value),{version:p.data.expectedVersion,resources:clear?[]:checked.value},'PUT');emit('saved')})}
+</script>
+<template><h2>逐项授权</h2><div class="crm-grants"><aside><PeoplePicker v-model="who"/><h3>已分享给</h3><button v-for="r in holders" @click="who=r.recipientId">{{r.recipientName}}{{r.recipientStatus==='ACTIVE'?'':'（已停用）'}}</button></aside><div v-if="who"><button @click="checked=[...new Set([...checked,'field:name','field:phone','field:email'])]">基础联络预设</button><fieldset v-for="(resources,g) in groups"><legend>{{g}}</legend><label v-for="(s,k) in resources"><input v-model="checked" type="checkbox" :value="k">{{s}}</label></fieldset><button :disabled="busy" @click="save()">保存授权</button><button :disabled="busy" @click="save(true)">撤销全部授权</button></div></div><p v-if="error" role="alert">{{error}}</p></template>

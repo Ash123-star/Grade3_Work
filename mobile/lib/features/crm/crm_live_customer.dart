@@ -150,6 +150,115 @@ class _CustomerState extends State<_Customer> {
     if (mounted) refresh();
   }
 
+  Future<void> requestChange(CrmRow data, String type, [CrmRow? entry]) async {
+    final row = data['customer'] as CrmRow;
+    final allowed = (data['editableFields'] as List? ?? [])
+        .whereType<String>()
+        .toSet();
+    final fields = type == 'PROFILE'
+        ? _profileFields.where((f) => allowed.contains(f.key)).toList()
+        : const [
+            _ValueField('title', '资料名称', 100, required: true),
+            _ValueField(
+              'content',
+              '资料内容',
+              4000,
+              required: true,
+              multiline: true,
+            ),
+          ];
+    final old = type == 'PROFILE' ? row : entry ?? <String, dynamic>{};
+    final submitted = await widget.scope.open<bool>(
+      context,
+      _ValueForm(
+        title: type == 'PROFILE'
+            ? '申请修改资料'
+            : entry == null
+            ? '提议新增条目'
+            : '申请修改条目',
+        submitLabel: '提交审核',
+        fields: [
+          ...fields,
+          const _ValueField(
+            'reason',
+            '修改理由',
+            500,
+            required: true,
+            multiline: true,
+          ),
+        ],
+        initial: {for (final f in fields) f.key: _formText(old[f.key])},
+        onConflict: refresh,
+        submit: (body, key) async {
+          final changes = <String, dynamic>{
+            for (final f in fields)
+              if (_formText(old[f.key]) != body[f.key])
+                f.key: f.key == 'tags' ? _tags(body[f.key]) : body[f.key],
+          };
+          if (changes.isEmpty) {
+            throw const ApiFailure(FailureKind.validation, '尚未修改任何字段');
+          }
+          await widget.scope.api.submitCustomerChangeRequest(id, {
+            'changeType': type,
+            'expectedVersion': entry?['version'] ?? data['expectedVersion'],
+            'reason': body['reason'],
+            'changes': changes,
+            if (entry != null) 'entryId': entry['id'],
+          }, key);
+        },
+      ),
+    );
+    if (mounted && submitted == true) {
+      showAppNotice(context, '申请已提交，正式档案尚未改变。', NoticeTone.success);
+      refresh();
+    }
+  }
+
+  Future<void> requests() async {
+    await widget.scope.open<void>(context, _CustomerRequests(widget.scope, id));
+    if (mounted) refresh();
+  }
+
+  Future<void> requestContact(CrmRow data, int index) async {
+    final contacts = crmRows((data['customer'] as CrmRow)['contacts']);
+    final current = contacts[index];
+    final submitted = await widget.scope.open<bool>(
+      context,
+      _ValueForm(
+        title: '申请修改联系人',
+        submitLabel: '提交审核',
+        fields: [
+          ..._contactFields,
+          const _ValueField(
+            'reason',
+            '修改理由',
+            500,
+            required: true,
+            multiline: true,
+          ),
+        ],
+        initial: current,
+        onConflict: refresh,
+        submit: (body, key) async {
+          final updated = {
+            ...current,
+            ...(Map.of(body)..remove('reason')),
+            'isPrimary': body['isPrimary'] == 'true',
+          };
+          final changes = [...contacts];
+          changes[index] = updated;
+          await widget.scope.api.submitCustomerChangeRequest(id, {
+            'changeType': 'PROFILE',
+            'expectedVersion': data['expectedVersion'],
+            'reason': body['reason'],
+            'changes': {'contacts': changes},
+          }, key);
+        },
+      ),
+    );
+    if (mounted && submitted == true) refresh();
+  }
+
   Widget archive(CrmRow row, CrmRow data) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -157,6 +266,14 @@ class _CustomerState extends State<_Customer> {
         '客户资料',
         action: widget.scope.founder
             ? CrmButton('编辑档案', () => edit(row), plain: true)
+            : (data['editableFields'] as List? ?? []).any(
+                (k) => _profileFields.any((f) => f.key == k),
+              )
+            ? CrmButton(
+                '申请修改资料',
+                () => requestChange(data, 'PROFILE'),
+                plain: true,
+              )
             : null,
       ),
       if ([
@@ -177,6 +294,12 @@ class _CustomerState extends State<_Customer> {
         ])
       else
         crmHint('暂无其他已分享的基础资料'),
+      for (final f in _profileFields.where(
+        (f) =>
+            !{'name', 'phone', 'email', 'externalId', 'note'}.contains(f.key) &&
+            row.containsKey(f.key),
+      ))
+        crmFields([(f.label, f.choices[row[f.key]] ?? _formText(row[f.key]))]),
       if (row.containsKey('contacts')) ...[
         crmSection('企业联系人'),
         if (crmRows(row['contacts']).isEmpty) crmHint('暂无联系人'),
@@ -188,14 +311,41 @@ class _CustomerState extends State<_Customer> {
               ('职务', _shown(contact, 'role')),
               ('电话', _shown(contact, 'phone')),
               ('邮箱', _shown(contact, 'email')),
+              if (contact['wechat'] != null) ('微信', _shown(contact, 'wechat')),
+              if (contact['decisionRole'] != null)
+                (
+                  '决策角色',
+                  _contactFields
+                          .firstWhere((f) => f.key == 'decisionRole')
+                          .choices[contact['decisionRole']] ??
+                      '未指定',
+                ),
+              if (contact['isPrimary'] == true) ('主联系人', '是'),
+              if (contact['note'] != null) ('备注', _shown(contact, 'note')),
             ]),
+          ),
+        if (!widget.scope.founder &&
+            (data['editableFields'] as List? ?? []).contains('contacts'))
+          Wrap(
+            children: [
+              for (final (index, contact) in crmRows(row['contacts']).indexed)
+                CrmButton(
+                  '申请修改联系人 ${_shown(contact, 'name')}',
+                  () => requestContact(data, index),
+                  plain: true,
+                ),
+            ],
           ),
       ],
       crmSection(
         '补充资料',
         action: widget.scope.founder
             ? CrmButton('新增资料', entryForm, plain: true)
-            : null,
+            : CrmButton(
+                '提议新增条目',
+                () => requestChange(data, 'ENTRY_CREATE'),
+                plain: true,
+              ),
       ),
       if (crmRows(data['entries']).isEmpty)
         crmHint(widget.scope.founder ? '暂无补充资料，可记录喜好、关系或服务偏好' : '暂无向你分享的补充资料'),
@@ -210,7 +360,13 @@ class _CustomerState extends State<_Customer> {
                     child: crmText(crmValue(entry, 'title'), 15, bold: true),
                   ),
                   if (widget.scope.founder)
-                    CrmButton('编辑', () => entryForm(entry), plain: true),
+                    CrmButton('编辑', () => entryForm(entry), plain: true)
+                  else
+                    CrmButton(
+                      '申请修改',
+                      () => requestChange(data, 'ENTRY_UPDATE', entry),
+                      plain: true,
+                    ),
                 ],
               ),
               SelectableText(crmValue(entry, 'content'), style: crmStyle(14)),
@@ -223,6 +379,7 @@ class _CustomerState extends State<_Customer> {
         crmGap,
         CrmButton('分享资料', () => share(data), primary: true),
       ],
+      if (!widget.scope.founder) CrmButton('我的修改申请', requests, plain: true),
     ],
   );
 
@@ -319,6 +476,14 @@ class _CustomerState extends State<_Customer> {
             children: [
               crmText(crmValue(stage, 'stage'), 16, bold: true),
               crmSmall(_businessDay(stage['createdAt'])),
+              if (stage['followUpType'] != null)
+                crmSmall(
+                  _FollowupFormState.methods[stage['followUpType']] ?? '其他',
+                ),
+              if (stage['nextFollowUpAt'] != null)
+                crmSmall(
+                  '下次跟进：${DateTime.tryParse('${stage['nextFollowUpAt']}')?.toLocal() ?? stage['nextFollowUpAt']}',
+                ),
               if (crmValue(stage, 'note').isNotEmpty) ...[
                 crmGap,
                 SelectableText(crmValue(stage, 'note'), style: crmStyle(14)),
@@ -548,7 +713,79 @@ class _OrderState extends State<_Order> {
           ('下单日期', _businessDay(row['orderedAt'])),
           ('原始订单金额', '${crmValue(row, 'currency')} ${crmValue(row, 'amount')}'),
           ('导入批次', _shown(row, 'importId', '未记录')),
+          if (row['sourceRow'] != null) ('来源行号', _shown(row, 'sourceRow')),
         ]);
+      },
+    ),
+  );
+}
+
+class _CustomerRequests extends StatefulWidget {
+  const _CustomerRequests(this.scope, this.id);
+  final _Scope scope;
+  final String id;
+  @override
+  State<_CustomerRequests> createState() => _CustomerRequestsState();
+}
+
+class _CustomerRequestsState extends State<_CustomerRequests> {
+  late Future<List<CrmRow>> rows = load();
+  bool busy = false;
+  Future<List<CrmRow>> load() =>
+      widget.scope.api.listCustomerChangeRequests(widget.id);
+  void refresh() => setState(() => rows = load());
+  Future<void> withdraw(String id) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await widget.scope.api.withdrawCustomerChangeRequest(id);
+      if (mounted) refresh();
+    } catch (e) {
+      if (mounted) showAppNotice(context, _error(e), NoticeTone.warning);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CrmFrame(
+    title: '我的修改申请',
+    subtitle: '客户资料',
+    back: () => Navigator.pop(context),
+    body: FutureBuilder(
+      future: rows,
+      builder: (context, s) {
+        if (s.hasError) return _failure(s.error, refresh);
+        if (!s.hasData) return const LinearProgressIndicator();
+        if (s.requireData.isEmpty) return crmHint('暂无修改申请');
+        return Column(
+          children: [
+            for (final r in s.requireData)
+              ListTile(
+                title: Text(crmValue(r, 'reason')),
+                subtitle: Text(
+                  const {
+                        'PENDING': '待审',
+                        'APPROVED': '已通过',
+                        'REJECTED': '已驳回',
+                        'SUPERSEDED': '已撤回或失效',
+                      }[r['status']] ??
+                      '未知',
+                ),
+                onTap: () => context.push(
+                  '/me/reviews/${Uri.encodeComponent(crmValue(r, 'id'))}',
+                ),
+                trailing: r['status'] == 'PENDING'
+                    ? TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => withdraw(crmValue(r, 'id')),
+                        child: const Text('撤回'),
+                      )
+                    : null,
+              ),
+          ],
+        );
       },
     ),
   );

@@ -95,6 +95,7 @@ public class CommerceImportParser {
                 timestamp(row, location, "sourceUpdatedAt"));
     }
 
+    public static Order spreadsheetOrder(JsonNode row,int number){return order(row,new Location("orders",number));}
     private static Order order(JsonNode row, Location location) {
         String id = text(row, location, "externalOrderId", EXTERNAL_ID_LENGTH, true);
         String memberId = text(row, location, "externalMemberId", EXTERNAL_ID_LENGTH, false);

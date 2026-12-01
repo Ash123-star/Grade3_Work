@@ -32,6 +32,24 @@ class CustomerMigrationUpgradeTest {
         assertEquals(0,sql.queryForObject("SELECT count(*) FROM "+schema+".customer_import_batches",Integer.class));
     }
 
+    @Test void upgradesV48ThroughV51WithoutChangingLegacyProfileOrProgress() {
+        flyway("48").migrate();
+        sql.update("INSERT INTO "+schema+".customers(id,company_id,kind,name,version) VALUES ('keep','default','INDIVIDUAL','Keep',7)");
+        sql.update("INSERT INTO "+schema+".customer_progress(id,company_id,customer_id,stage,actor_id) VALUES ('progress','default','keep','Contact','legacy-author')");
+        var upgrade=flyway("51");
+        assertEquals(3,upgrade.migrate().migrationsExecuted);
+        upgrade.validate();
+        var row=sql.queryForMap("SELECT c.name,c.kind,c.version,c.tier,p.follow_up_type,p.next_follow_up_at,c.last_follow_up_at=p.created_at AS last_matches FROM "+schema+".customers c JOIN "+schema+".customer_progress p ON p.customer_id=c.id WHERE c.id='keep'");
+        assertEquals("Keep",row.get("name"));
+        assertEquals("INDIVIDUAL",row.get("kind"));
+        assertEquals(7,row.get("version"));
+        assertEquals("STANDARD",row.get("tier"));
+        assertEquals("OTHER",row.get("follow_up_type"));
+        assertNull(row.get("next_follow_up_at"));
+        assertEquals(true,row.get("last_matches"));
+        assertEquals(0,sql.queryForObject("SELECT count(*) FROM "+schema+".commerce_import_previews",Integer.class));
+    }
+
     @Test void upgradesV36WithoutChangingExistingRowsAndEnforcesReceiptOwnership() {
         flyway("36").migrate();
         sql.update("INSERT INTO "+schema+".companies(id,name) VALUES ('other','Keep Company')");

@@ -16,12 +16,23 @@ public class ReviewRepository {
         return new Business.Clause("r.company_id=? AND ((r.applicant_id=? AND (r.kind<>'OFFLINE_DELIVERY' OR "+eligibleOfflineApplicant("r")+")) OR EXISTS (SELECT 1 FROM review_steps s JOIN users reviewer ON reviewer.id=s.reviewer_id AND reviewer.company_id=r.company_id WHERE s.request_id=r.id AND s.reviewer_id=? AND s.state<>'SUPERSEDED' AND "+validReviewer("r","reviewer")+"))", java.util.List.of(actor.company(),actor.id(),actor.id()));
     }
     public Map<String, Object> list(Actor actor, int cursor, int limit) {
-        String where = readableScope(actor).sql();
-        var items=db.rows("SELECT r.id,r.kind,r.target_id,r.applicant_id,u.name AS applicant_name,r.status,r.reason,r.expected_version,r.approval_mode,r.decision_source,r.created_at FROM review_requests r JOIN users u ON u.id=r.applicant_id AND u.company_id=r.company_id WHERE " + where + " ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?", actor.company(), actor.id(), actor.id(), limit, cursor);
+        return list(actor,cursor,limit,"");
+    }
+    public Map<String,Object> list(Actor actor,int cursor,int limit,String crm){
+        String where=readableScope(actor).sql();var args=new java.util.ArrayList<Object>(java.util.List.of(actor.company(),actor.id(),actor.id()));
+        if(!crm.isEmpty()){
+            if("all".equals(crm)&&"FOUNDER".equals(actor.role())){where="r.company_id=?";args.clear();args.add(actor.company());}
+            else if("mine".equals(crm)){where+=" AND r.applicant_id=?";args.add(actor.id());}
+            else if("assigned".equals(crm)){where+=" AND r.status='PENDING' AND EXISTS (SELECT 1 FROM review_steps rs WHERE rs.request_id=r.id AND rs.reviewer_id=? AND rs.state='PENDING')";args.add(actor.id());}
+            else throw cn.workpanel.core.ApiError.bad("INVALID_FILTER","未知审核队列");
+            where+=" AND r.kind IN ('CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE')";
+        }
+        var pageArgs=new java.util.ArrayList<>(args);pageArgs.add(limit);pageArgs.add(cursor);
+        var items=db.rows("SELECT r.id,r.kind,r.target_id,r.applicant_id,u.name AS applicant_name,r.status,r.reason,r.expected_version,r.approval_mode,r.decision_source,r.created_at FROM review_requests r JOIN users u ON u.id=r.applicant_id AND u.company_id=r.company_id WHERE " + where + " ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?",pageArgs.toArray());
         for(var item:items) {
             var current=currentReviewerView(Db.str(item,"id")); item.put("reviewer_id",current.get("reviewer_id")); item.put("reviewer_name",current.get("reviewer_name")); item.put("reviewer_configured",!current.isEmpty());
         }
-        return Map.of("items",items,"total", db.count("SELECT count(*) FROM review_requests r WHERE " + where, actor.company(), actor.id(), actor.id()), "nextCursor", String.valueOf((long) cursor + items.size()));
+        return Map.of("items",items,"total", db.count("SELECT count(*) FROM review_requests r WHERE " + where,args.toArray()), "nextCursor", String.valueOf((long) cursor + items.size()));
     }
 
     /** Web 管理员当前待办：历史已决与目标员工版本失效的成员申请保留在数据库，但不占待办。 */
@@ -90,6 +101,28 @@ public class ReviewRepository {
         return new ReviewDisplayReferences(db).resolve(company,before,candidate);
     }
     public void audit(Actor a,String type,String id,Object before,Object after,String reason) { db.audit(a,type,id,before,after,reason); }
+    public String customerDisplay(Actor a,String id){
+        var rows=db.rows("""
+            SELECT name FROM customers c WHERE c.company_id=? AND c.id=? AND (? OR EXISTS(
+                SELECT 1 FROM customer_entry_grants g WHERE g.company_id=c.company_id AND g.customer_id=c.id AND g.recipient_id=? AND g.resource='field:name'))
+            """,a.company(),id,"FOUNDER".equals(a.role()),a.id());
+        return rows.isEmpty()?"客户 #"+id:Db.str(rows.getFirst(),"name");
+    }
+    public java.util.Set<String> customerGrants(Actor a,String id){
+        return db.rows("SELECT resource FROM customer_entry_grants WHERE company_id=? AND customer_id=? AND recipient_id=?",a.company(),id,a.id())
+            .stream().map(r->Db.str(r,"resource")).collect(java.util.stream.Collectors.toSet());
+    }
+    public void customerApproved(Actor approver,Map<String,Object> row){
+        String id=Db.str(row,"id"),customer=Db.str(row,"target_id");
+        var metadata=Map.of("reviewId",id,"customerId",customer,"applicantId",row.get("applicant_id"),"approverId",approver.id());
+        var after=new java.util.LinkedHashMap<String,Object>(metadata);after.put("revision",row.get("candidate"));
+        db.audit(approver,"CUSTOMER_CHANGE_APPROVED",customer,row.get("before_value"),after,Db.str(row,"reason"));
+        db.update("""
+            INSERT INTO outbox_events(id,company_id,recipient_id,type,object_id,body,dedup_key)
+            SELECT gen_random_uuid()::text,company_id,id,'CUSTOMER_CHANGE_APPROVED',?,?::jsonb,'customer-approved:'||?||':'||id FROM users
+            WHERE company_id=? AND status='ACTIVE' AND role='FOUNDER' ON CONFLICT(dedup_key) DO NOTHING
+            """,customer,db.write(metadata),id,approver.company());
+    }
     public void notify(Actor a,String recipient,String type,String id,String dedup) {
         db.notify(a,recipient,type,id,dedup);
         if(type.equals("REVIEW_PENDING")) {
