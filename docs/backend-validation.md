@@ -2,20 +2,21 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
-## 二期 CRM、客户修改审核与订单表格（2026-12-01，Issue #105 / #107）
+## 二期 CRM、客户修改审核与订单表格（2026-12-01 / 2026-12-02 复验，Issue #105 / #107）
 
-本批基于 `e37199a116b4c4d4996dcdcc6da8059aa4237f5d`，工作分支 `feature/105-phase2-crm-review-orders`。环境为 Windows、Java 21、隔离 Docker PostgreSQL 16 / Redis 7 / Neo4j 和 Chromium，使用合成客户、订单及临时账号。只追加 Flyway V49–V51，未修改 V1–V48。
+本批基于 `e37199a116b4c4d4996dcdcc6da8059aa4237f5d`（PR #128 已合并至 `main` `56d2c57`），并于 2026-12-02 在 `ca702ad` + 本地 Vite 代理调整（`web/vite.config.ts`）上完成全栈复验。环境为 Windows、Java 21、隔离 Docker PostgreSQL 16 / Redis 7 / Neo4j 和 Chromium，使用合成客户、订单及临时账号。只追加 Flyway V49–V51，未修改 V1–V48。
 
-| 集中验证 | 结果与证据 |
+| 集中验证（2026-12-02 全栈复验） | 结果与证据 |
 | --- | --- |
-| `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1` | 退出 0，654 通过、3 条件跳过、0 失败；构建和打包成功。见 `output/phase2-backend-full-recheck.log`。此前客户、商城、升级和共享审核专项 64 项通过，见 `output/phase2-backend-final.log`；专项不累加到全量。 |
-| Web `npm.cmd ci`、`npm.cmd run build` | 均退出 0，最后的 CRM 表单与目录改动已重新通过类型检查与构建。 |
-| Web `npm.cmd run test:e2e -- --workers=1` | 启用隔离真实商城用例后退出 0，72 通过，其中 2 项真实 HTTP/数据库写入覆盖宽屏和窄屏的 JSON 重放、CSV 确认、金额汇总及 CRM 批次回查。见 `output/workpanel-phase2-live-65507c96e9/test-e2e.log`。 |
-| Web `npm.cmd run test:e2e:crm` | 最终 CRM 夹具 9 通过、1 条件跳过，退出 0；覆盖资料校验与首错焦点、按已应用条件翻页、从跨分区详情恢复筛选、受限联系人不渲染及 320/390px。截图见 `output/crm-evidence/`。此前隔离真实三角色审批用例通过，验证档案先保持旧值、上级只看到本次差异、批准后员工回读新值，见 `output/workpanel-phase2-live-7f962748f7/test-e2e-crm.log`。最后一轮真实复跑在 Docker Desktop 启动隔离容器前阻塞，未验证最后的 UI 调整与真实 API 组合。 |
-| `flutter analyze --no-pub`；`powershell -ExecutionPolicy Bypass -File scripts/test-flutter.ps1 -Flutter D:/flutter/bin/flutter.bat -ResultsDirectory output/phase2-flutter-regression` | 均退出 0，分析无问题；HTTP 套件 94 通过，Mock 490 通过、4 条件跳过。见 `output/phase2-flutter-analyze-final.log`、`output/phase2-flutter-regression/`。 |
-| `openspec.cmd validate --all --strict`；`git diff --check` | 均退出 0，OpenSpec 54 项通过。 |
+| `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1` | 退出 0，655 通过、3 条件跳过、0 失败（共 658 项，含联系人实际变更审批修复）；构建和打包成功。见 `output/acceptance-20261202/backend-full.log`。 |
+| Web `npm.cmd run build` | 退出 0，`vue-tsc --noEmit` 与 Vite 生产构建通过。见 `output/acceptance-20261202/web-build.log`。 |
+| Web `npm.cmd run test:e2e -- --workers=1`（隔离真实后端 `127.0.0.1:18088`） | 退出 0，72 通过、0 跳过、0 失败；其中 2 项 `@commerce-live` 真实 HTTP/数据库写入覆盖桌面与 390px 的非创始人 403 拦截、JSON 重放、`.xlsx` 模板下载、CSV 五态预检与跳过问题行确认、金额汇总及 CRM 批次回查。见 `output/acceptance-20261202/web-admin-commerce-live.log`。 |
+| Web `npm.cmd run test:e2e:crm -- --workers=1`（隔离真实后端 `127.0.0.1:18088`） | 退出 0，10 通过、0 跳过、0 失败；补齐 `@crm-live` 真实三角色审批复跑（创始人建档与逐项授权 → 员工不可见隐藏手机号、提审微信号且原值暂不变 → 直属上级审批仅见本次 Diff 不泄露隐藏字段 → 批准后员工回读新值与记录），同时覆盖表格预检导出、格式校验聚焦与 320/390px。见 `output/acceptance-20261202/web-crm-live.log`。 |
+| Web `npm.cmd run test:e2e:legacy -- --workers=2` | 退出 0，48 通过、6 条件跳过、0 失败。见 `output/acceptance-20261202/web-legacy.log`。 |
+| `flutter analyze --no-pub`；`powershell -ExecutionPolicy Bypass -File scripts/test-flutter.ps1 -Flutter D:/flutter/bin/flutter.bat -ResultsDirectory output/acceptance-20261202/flutter` | 均退出 0，分析无问题；HTTP 套件 94 通过，Mock 490 通过、4 条件跳过。见 `output/acceptance-20261202/flutter-analyze.log`、`output/acceptance-20261202/flutter/`。 |
+| `openspec.cmd validate --all --strict`；`git diff --check` | 均退出 0，OpenSpec 54 项通过。见 `output/acceptance-20261202/openspec.log`。 |
 
-非功能证据：访问安全由真实隔离后端测试验证隐藏字段不能搜索/筛选/导出、跨公司拒绝、审核差异裁剪和撤权后附件拒绝；可靠性由旧库升级、幂等重放、审批版本冲突与订单确认二次校验覆盖；窄屏可用性由浏览器布局、焦点和截图检查覆盖。Android 真机与正式通知通道、正式岗位与共享环境、供应商实际文件以及大数据量性能指标未签收。未提交、推送或部署。
+非功能证据：访问安全由真实隔离后端测试验证隐藏字段不能搜索/筛选/导出、跨公司拒绝、审核差异裁剪（含联系人变更）和撤权后附件拒绝；可靠性由旧库升级、幂等重放、审批版本冲突与订单确认二次校验覆盖；窄屏可用性由 320/390px 浏览器布局、焦点和截图检查覆盖。Android 真机与正式通知通道、正式岗位与供应商实际文件样本以及大数据量性能指标仍待外部签收。
 
 ## 二期商城文件导入与经营概览（2026-11-25，Issue #107）
 
