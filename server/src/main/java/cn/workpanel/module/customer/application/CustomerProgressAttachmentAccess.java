@@ -1,0 +1,31 @@
+package cn.workpanel.module.customer.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+
+import cn.workpanel.*;
+import cn.workpanel.module.customer.api.CustomerProgressFileAccess;
+import cn.workpanel.module.customer.domain.CustomerSharing;
+import cn.workpanel.module.customer.infrastructure.CustomerProgressAttachmentRepository;
+import cn.workpanel.module.customer.infrastructure.CustomerSharingRepository;
+import cn.workpanel.shared.application.CurrentActors;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CustomerProgressAttachmentAccess implements CustomerProgressFileAccess {
+    private final CustomerProgressAttachmentRepository files;
+    private final CustomerSharingRepository sharing;
+    private final CurrentActors actors;
+    public CustomerProgressAttachmentAccess(CustomerProgressAttachmentRepository files,CustomerSharingRepository sharing,CurrentActors actors) {
+        this.files=files;this.sharing=sharing;this.actors=actors;
+    }
+    public boolean bound(String company,String id) { return files.bound(company,id); }
+    public void requireRead(Actor request,String attachment) {
+        Actor a=actors.fresh(request);
+        var progress=files.progress(a,attachment);
+        if(CustomerSharing.founder(a)) return;
+        var grants=sharing.grants(a,Db.str(progress,"customer_id"));
+        if(grants.isEmpty()||!a.id().equals(progress.get("actor_id"))&&!grants.contains("progress:"+progress.get("id")))
+            throw ApiError.notFound();
+    }
+}

@@ -1,4 +1,8 @@
 package cn.workpanel.module.organization;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.support.IntegrationTestSupport;
 
 import cn.workpanel.*;
 import cn.workpanel.module.organization.application.OrganizationValidation;
@@ -22,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "app.admin-account=integration-admin", "app.admin-password=Initial-test-password-2026", "app.admin-phone=13900000001"
 })
-public class OrganizationIntegrationTest extends MemberBHttpSupport {
+public class OrganizationIntegrationTest extends IntegrationTestSupport {
     @Test void fiveRolesAndCompanyDepartmentTeamScopes() throws Exception {
         for (String global : List.of(admin, founder)) { assertEquals(8, visible(global).size()); assertFalse(visible(global).contains(foreign)); }
         assertEquals(7, visible(director).size()); assertFalse(visible(director).contains(outside));
@@ -77,7 +81,7 @@ public class OrganizationIntegrationTest extends MemberBHttpSupport {
         assertEquals(0, db.count("SELECT count(*) FROM review_requests WHERE company_id=?", company));
     }
     @Test void approvedRevisionChangesNextRequestScopeAndRejectedKeepsOldValues() throws Exception {
-        String historicalLog = cn.workpanel.Db.id(), historicalTask = cn.workpanel.Db.id();
+        String historicalLog = cn.workpanel.core.Db.id(), historicalTask = cn.workpanel.core.Db.id();
         db.update("INSERT INTO daily_logs(id,company_id,owner_id,business_date,body) VALUES (?,?,?,DATE '2026-01-01','{}')", historicalLog, company, employee);
         db.update("INSERT INTO tasks(id,company_id,owner_id,issuer_id,title,deadline,body) VALUES (?,?,?,?,'历史任务',now()+interval '1 day','{}')", historicalTask, company, employee, admin);
         var request = revision(employee, Map.of("departmentId", otherDepartment, "teamId", otherTeam));

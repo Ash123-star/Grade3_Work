@@ -1,4 +1,6 @@
 package cn.workpanel.module.calendar;
+import cn.workpanel.module.calendar.controller.*;
+import cn.workpanel.module.calendar.application.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.*;
 import org.junit.jupiter.api.Test;
@@ -26,7 +28,7 @@ class HolidayServiceTest {
  @Test void missingAndInvalidDataNeverInventHolidays() {
   var service=new HolidayService(new ObjectMapper(),new Time(),y->"{}");
   assertEquals("UNAVAILABLE",service.year(2026).status()); assertTrue(service.year(2026).days().isEmpty());
-  assertThrows(cn.workpanel.ApiError.class,()->service.year(2101));
+  assertThrows(cn.workpanel.core.ApiError.class,()->service.year(2101));
  }
  @Test void sourceYearAndReferencesAreValidated() throws Exception {
   var s=new HolidayService(new ObjectMapper(),new Time(),y->valid);

@@ -7,7 +7,7 @@ import 'package:pandora_mobile/app.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 import 'package:pandora_mobile/features/common/form_page.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 

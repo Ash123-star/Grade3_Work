@@ -1,21 +1,20 @@
-import 'package:pandora_mobile/shared/sibling_swipe.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/navigation/sibling_swipe.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/tenure.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
-import 'package:pandora_mobile/shared/curated_assets.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/assets/curated_assets.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/features/calendar/calendar_content.dart';
-export 'dashboard_home.dart';
-export 'logs_page.dart';
+export 'package:pandora_mobile/features/home/dashboard_home.dart';
+export 'package:pandora_mobile/features/logs/logs_page.dart';
 export 'package:pandora_mobile/features/ai_map/ai_map_page.dart';
 
 String dayLabel(DateTime d) =>
@@ -50,7 +49,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     final page = PageFrame(
       title: '公司',
       showTitle: false,
-      fab: user.manager && user.dispatch
+      fab: (user.manager && user.dispatch || taskProposalsEnabled && user.canReadBusiness)
           ? FloatingActionButton(
               heroTag: 'view-dispatch',
               tooltip: '新增任务',
@@ -64,7 +63,10 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
           children: [
             Padding(
               padding: EdgeInsets.symmetric(horizontal: period == '月' ? 12 : 0),
-              child: const DateControls(showTaskManagement: true),
+              child: DateControls(
+                showTaskManagement: true,
+                showCustomerDirectory: user.canReadBusiness,
+              ),
             ),
             Expanded(
               child: LayoutBuilder(
@@ -72,13 +74,13 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                     ? CalendarContent(availableHeight: viewport.maxHeight)
                     : ListView(
                         padding: EdgeInsets.only(
-                          bottom: user.manager && user.dispatch ? 80 : 16,
+                          bottom: (user.manager && user.dispatch || taskProposalsEnabled && user.canReadBusiness) ? 80 : 16,
                         ),
                         children: [
                           CalendarContent(
                             availableHeight:
                                 viewport.maxHeight -
-                                (user.manager && user.dispatch ? 104 : 40),
+                                ((user.manager && user.dispatch || taskProposalsEnabled && user.canReadBusiness) ? 104 : 40),
                           ),
                           const DemoLabel(),
                         ],
@@ -133,6 +135,7 @@ class ProfilePage extends ConsumerWidget {
                     '消息中心' => 'notification',
                     '工作统计' || '审计记录' => 'report',
                     '审批中心' || '我的申请' => 'approval',
+                    '线下活动' => 'calendar',
                     '组织与权限' || '人员展示' => 'members',
                     '设置' => 'settings',
                     '帮助与反馈' => 'help',
@@ -155,6 +158,7 @@ class ProfilePage extends ConsumerWidget {
                         '消息中心' => '任务、审批与工作提醒',
                         '工作统计' => '查看授权范围内的工作数据',
                         '审批中心' || '我的申请' => '核对审核进度',
+                        '线下活动' => '查看负责与参与的赛演、私宴、参访与沙龙',
                         '人员展示' => '按部门查看授权范围内的成员',
                         '组织与权限' => '组织配置与权限申请',
                         '设置' => '偏好与隐私',
@@ -262,6 +266,9 @@ class ProfilePage extends ConsumerWidget {
                                     fontSize: 12,
                                   ),
                                 ),
+                              if (profile.valueOrNull case final p?)
+                                Text('所属部门：${p.fields['departmentName'] ?? p.fields['部门'] ?? '未分配'}',
+                                  key: const ValueKey('profile-department')),
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 8,
@@ -327,6 +334,7 @@ class ProfilePage extends ConsumerWidget {
                   ? '${reviews.valueOrNull?.items.where((r) => r.ownerId != user.id && r.fields['reviewState'] == '待审').length ?? '—'}'
                   : null,
             ),
+            link('线下活动', () => context.push('/me/activities')),
           ]),
           if (user.administrator) ...[
             sectionTitle('管理'),

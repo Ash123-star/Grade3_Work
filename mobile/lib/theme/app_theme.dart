@@ -1,28 +1,7 @@
 import 'package:flutter/material.dart';
 import 'sunshine_palette.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
 
-class PaperLayoutTokens extends ThemeExtension<PaperLayoutTokens> {
-  const PaperLayoutTokens({this.cardRadius = 20, this.sectionGap = 20});
-  final double cardRadius, sectionGap;
-  @override
-  PaperLayoutTokens copyWith({double? cardRadius, double? sectionGap}) =>
-      PaperLayoutTokens(
-        cardRadius: cardRadius ?? this.cardRadius,
-        sectionGap: sectionGap ?? this.sectionGap,
-      );
-  @override
-  PaperLayoutTokens lerp(covariant PaperLayoutTokens? other, double t) =>
-      other == null
-      ? this
-      : PaperLayoutTokens(
-          cardRadius: cardRadius + (other.cardRadius - cardRadius) * t,
-          sectionGap: sectionGap + (other.sectionGap - sectionGap) * t,
-        );
-}
-
-/// App-owned semantic roles; cute_ui reads these through its theme extension.
 class AppTypography {
   static const displayFamily = 'TuantuanDisplay';
   static const display = TextStyle(
@@ -286,7 +265,7 @@ ThemeData appTheme() {
     ),
     colorScheme: scheme,
     scaffoldBackgroundColor: SunnyPalette.paper,
-    extensions: const [CuteTokens(), PaperLayoutTokens(), SunnyPaperTokens()],
+    extensions: const [CuteTokens(), SunnyPaperTokens()],
     chipTheme: ChipThemeData(
       shape: const StadiumBorder(),
       side: const BorderSide(color: Color(0xFFD9CBAD)),

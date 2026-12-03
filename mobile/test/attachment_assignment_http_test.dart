@@ -2,7 +2,7 @@ import 'support/flutter_sdk_assets.dart';
 import 'support/local_test_state.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
@@ -18,7 +18,7 @@ import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/attachments.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'package:pandora_mobile/features/common/form_page.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
@@ -79,7 +79,7 @@ class AttachmentAdapter implements HttpClientAdapter {
         );
       }
       status = downloadStatus;
-    } else if (o.path == '/organization/people') {
+    } else if (o.path == '/organization/people' || o.path == '/organization/task-proposal-people') {
       final waiting = peopleHold;
       if (waiting != null) await waiting.future;
       status = peopleStatus;
@@ -363,6 +363,7 @@ void main() {
     String route, {
     AttachmentPicker? picker,
     AttachmentSaver? saver,
+    Session actingUser = user,
     GlobalKey? boundary,
     double scale = 1,
   }) async {
@@ -373,7 +374,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final c = testContainer(
       overrides: [
-        sessionProvider.overrideWith((ref) => user),
+        sessionProvider.overrideWith((ref) => actingUser),
         fontScaleProvider.overrideWith((ref) => scale),
         repositoryProvider.overrideWith((ref) {
           final r = ref.watch(httpRepositoryProvider);
@@ -849,6 +850,7 @@ void main() {
       await launch(
         t,
         '/form/dispatch',
+        actingUser: taskProposalsEnabled ? const Session(id:'u1',name:'小橙',role:UserRole.employee,dispatch:false,token:'token') : user,
         picker: (_) async => [
           SelectedAttachment('说明.txt', Uint8List.fromList([65, 66])),
         ],
@@ -984,7 +986,7 @@ void main() {
       await t.tap(find.widgetWithText(FilledButton, '派发任务'));
       await settle(t);
       expect(
-        adapter.requests.any((o) => o.path == '/tasks' && o.method == 'POST'),
+        adapter.requests.any((o) => o.path == '/tasks' && o.method == 'POST' && (!taskProposalsEnabled || o.headers['Task-Dispatch-Policy']=='recipient-confirmation-v1')),
         isTrue,
         reason: t
             .widgetList<Text>(find.byType(Text))
@@ -1011,7 +1013,7 @@ void main() {
         ..addFont(
           Future.value(
             ByteData.sublistView(
-              File('C:/Windows/Fonts/msyh.ttc').readAsBytesSync(),
+              File(systemUiFontPath).readAsBytesSync(),
             ),
           ),
         );

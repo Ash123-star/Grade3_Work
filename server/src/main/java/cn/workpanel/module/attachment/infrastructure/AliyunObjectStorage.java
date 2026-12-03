@@ -1,6 +1,6 @@
 package cn.workpanel.module.attachment.infrastructure;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import com.aliyun.oss.*;
 import com.aliyun.oss.common.auth.*;
 import com.aliyun.oss.model.ObjectMetadata;

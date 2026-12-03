@@ -1,10 +1,20 @@
 package cn.workpanel.module.review.domain;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import java.util.Map;
 
 /** 审核输入、自审和终态规则；不依赖 HTTP 或数据库。 */
 public final class ReviewPolicy {
+    public static final String OFFLINE_DELIVERY = "OFFLINE_DELIVERY";
+    public static boolean customerChange(Object kind){return "CUSTOMER_UPDATE".equals(kind)||"CUSTOMER_ENTRY_UPDATE".equals(kind);}
+
+    public static boolean eligibleOfflineAdmin(cn.workpanel.core.Actor actor) {
+        return actor.admin() && "ACTIVE".equals(actor.status()) && !actor.mustChange();
+    }
+
     private ReviewPolicy() { }
     public static boolean decision(Map<String, Object> command) {
         Db.fields(command, "approve", "reason", "expectedVersion");

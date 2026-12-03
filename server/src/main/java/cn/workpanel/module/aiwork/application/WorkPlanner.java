@@ -1,4 +1,12 @@
 package cn.workpanel.module.aiwork.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.aiwork.domain.WorkPolicy;
@@ -6,7 +14,6 @@ import cn.workpanel.module.aiwork.infrastructure.FileExtractor;
 import cn.workpanel.module.aiwork.infrastructure.SimilarTasks;
 import cn.workpanel.module.aiwork.infrastructure.WorkTargets;
 import cn.workpanel.module.procedure.api.ProcedureAccess;
-import cn.workpanel.module.task.*;
 import cn.workpanel.shared.application.CurrentActors;
 import org.springframework.stereotype.Service;
 import java.util.*;

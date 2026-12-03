@@ -1,7 +1,10 @@
 package cn.workpanel.shared.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.contract.ActorContext;
+import cn.workpanel.shared.api.ActorContext;
 import org.springframework.stereotype.Component;
 
 /** 所有跨模块/异步动作重新读取服务端身份；不信任调用者携带的角色快照。 */

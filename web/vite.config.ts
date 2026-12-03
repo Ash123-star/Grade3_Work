@@ -5,8 +5,16 @@ export default defineConfig(({ mode }) => ({
   server: {
     proxy: {
       '/api': {
-        target: loadEnv(mode, '.', 'VITE_').VITE_API_TARGET || 'https://www.panduolawork.asia',
+        target: loadEnv(mode, '.', 'VITE_').VITE_API_TARGET || 'http://127.0.0.1:8080',
         changeOrigin: true,
+        configure(proxy) {
+          proxy.on('proxyReq', (upstream, request) => {
+            if (request.headers.origin === `http://${request.headers.host}`
+              && /^(127\.0\.0\.1|localhost):\d+$/.test(request.headers.host ?? '')) {
+              upstream.removeHeader('origin');
+            }
+          });
+        },
       },
     },
   },

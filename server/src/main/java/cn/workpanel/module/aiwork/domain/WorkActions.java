@@ -1,6 +1,6 @@
 package cn.workpanel.module.aiwork.domain;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import cn.workpanel.shared.application.CommandKeys;
 import java.util.*;
 
@@ -20,5 +20,5 @@ public final class WorkActions {
         for(Object entry:list){if(!(entry instanceof Number n)||n.doubleValue()!=n.intValue()||n.intValue()<1||n.intValue()>=position)throw invalid();result.add("action-"+n.intValue());}
         return List.copyOf(result);
     }
-    private static cn.workpanel.ApiError invalid(){return cn.workpanel.ApiError.bad("AI_SCHEMA","办理顺序需要重新整理，请补充具体要求");}
+    private static cn.workpanel.core.ApiError invalid(){return cn.workpanel.core.ApiError.bad("AI_SCHEMA","办理顺序需要重新整理，请补充具体要求");}
 }

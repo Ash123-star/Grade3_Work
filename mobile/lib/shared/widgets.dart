@@ -1,18 +1,19 @@
-import 'premium_pickers.dart';
-export 'paper_layout.dart'
+import '../features/crm/crm_components.dart';
+import 'calendar/civil_date.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
+export 'package:pandora_mobile/shared/widgets/paper_layout.dart'
     show TuantuanDialog, TuantuanSheet, showTuantuanBottomSheet;
-export 'page_states.dart';
-export 'floating_feedback.dart' show NoticeTone;
-export 'sunny_button.dart';
-import 'page_states.dart';
-import 'floating_feedback.dart';
+export 'package:pandora_mobile/shared/widgets/page_states.dart';
+export 'package:pandora_mobile/shared/widgets/floating_feedback.dart' show NoticeTone;
+export 'package:pandora_mobile/shared/widgets/sunny_button.dart';
+import 'package:pandora_mobile/shared/widgets/page_states.dart';
+import 'package:pandora_mobile/shared/widgets/floating_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
-import 'paper_layout.dart';
-import 'generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
@@ -320,8 +321,12 @@ Color _resourceAccent(BuildContext context, String resource) =>
     };
 
 class DateControls extends ConsumerWidget {
-  const DateControls({super.key, this.showTaskManagement = false});
-  final bool showTaskManagement;
+  const DateControls({
+    super.key,
+    this.showTaskManagement = false,
+    this.showCustomerDirectory = false,
+  });
+  final bool showTaskManagement, showCustomerDirectory;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final date = ref.watch(selectedDateProvider),
@@ -330,14 +335,20 @@ class DateControls extends ConsumerWidget {
         ref.read(selectedDateProvider.notifier).state = period == '月'
         ? DateTime(date.year, date.month + direction, 1)
         : date.add(Duration(days: direction * (period == '周' ? 7 : 1)));
-    final tabs = PillTabs(
-      labels: const ['日', '周', '月'],
-      selected: ['日', '周', '月'].indexOf(period),
-      onChanged: (i) =>
-          ref.read(periodProvider.notifier).state = ['日', '周', '月'][i],
-    );
+    void selectPeriod(int i) =>
+        ref.read(periodProvider.notifier).state = const ['日', '周', '月'][i];
+    final selected = const ['日', '周', '月'].indexOf(period);
+    final tabs = showCustomerDirectory
+        ? CrmSegments(const ['日', '周', '月'], selected, selectPeriod)
+        : PillTabs(
+            labels: const ['日', '周', '月'],
+            selected: selected,
+            onChanged: selectPeriod,
+          );
     void todayAction() {
-      ref.read(selectedDateProvider.notifier).state = DateTime.now();
+      ref.read(selectedDateProvider.notifier).state = showCustomerDirectory
+          ? shanghaiToday()
+          : DateTime.now();
     }
 
     final Widget today = showTaskManagement
@@ -378,11 +389,11 @@ class DateControls extends ConsumerWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          period == '月'
+                          (period == '月' || showCustomerDirectory)
                               ? '${date.year}年${date.month}月'
                               : '${date.month}月${date.day}日${period == '周' ? ' · 本周' : ''}',
-                          style: const TextStyle(
-                            fontSize: 22,
+                          style: TextStyle(
+                            fontSize: showCustomerDirectory ? 19 : 22,
                             fontWeight: FontWeight.w900,
                             color: CuteTokens.ink,
                           ),
@@ -400,9 +411,37 @@ class DateControls extends ConsumerWidget {
               onPressed: () => move(1),
               icon: const Icon(Icons.chevron_right),
             ),
+            if (showCustomerDirectory)
+              TextButton(
+                onPressed: todayAction,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.all(4),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: SunnyPalette.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: DogBrandPalette.line),
+                  ),
+                  child: const Text(
+                    '今天',
+                    semanticsLabel: '回到今天',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: SunnyPalette.primaryStrong,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
         tabs,
+        if (showCustomerDirectory) const SizedBox(height: 8),
         if (showTaskManagement)
           Row(
             children: [
@@ -410,12 +449,22 @@ class DateControls extends ConsumerWidget {
                 child: _DateControlAction(
                   label: '派发任务',
                   icon: Icons.table_rows_rounded,
+                  asset: showCustomerDirectory ? 'task' : null,
                   onPressed: () => context.push('/me/tasks'),
                   emphasized: false,
                 ),
               ),
               const SizedBox(width: 12),
-              Expanded(child: today),
+              Expanded(
+                child: showCustomerDirectory
+                    ? _DateControlAction(
+                        label: '客户目录',
+                        icon: Icons.people_outline,
+                        asset: 'members',
+                        onPressed: () => context.push('/crm/customers'),
+                      )
+                    : today,
+              ),
             ],
           )
         else
@@ -432,7 +481,9 @@ class _DateControlAction extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.emphasized = true,
+    this.asset,
   });
+  final String? asset;
   final String label;
   final IconData icon;
   final VoidCallback onPressed;
@@ -460,7 +511,15 @@ class _DateControlAction extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, size: 18, color: colors.primary),
+                  if (asset case final name?)
+                    OssAssetImage(
+                      'assets/generated_ui/sunshine/icons/$name.png',
+                      width: 18,
+                      height: 18,
+                      fallback: Icon(icon, size: 18, color: colors.primary),
+                    )
+                  else
+                    Icon(icon, size: 18, color: colors.primary),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(

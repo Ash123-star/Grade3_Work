@@ -1,4 +1,8 @@
 package cn.workpanel.module.organization;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.support.IntegrationTestSupport;
 
 import cn.workpanel.*;
 import org.junit.jupiter.api.Test;
@@ -10,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026","app.admin-phone=13900000001"
 })
-class AdminConsoleIntegrationTest extends MemberBHttpSupport {
+class AdminConsoleIntegrationTest extends IntegrationTestSupport {
     private static final java.util.concurrent.atomic.AtomicInteger CARD_SERIAL=new java.util.concurrent.atomic.AtomicInteger(1);
     private static String card() { String prefix="11010519900101"+String.format("%03d",CARD_SERIAL.getAndIncrement()*2);int[] weights={7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2};int sum=0;for(int i=0;i<17;i++)sum+=(prefix.charAt(i)-'0')*weights[i];return prefix+"10X98765432".charAt(sum%11); }
     Map<String,Object> employeeCommand() {

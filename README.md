@@ -4,7 +4,7 @@
 
 产品基线见 [方案.md](方案.md)。仓库包含 Spring Boot、Flutter 客户端和独立 Web 工作台；实际接入范围、部署版本与验收结论须分别核对源码、目标环境及最新验证记录，不能将规划或历史通过结果当作当前交付状态。
 
-Web默认入口为管理员简易后台，支持员工录入、直接开通账号及公司重要事项维护；组织权限管理仍在 `/admin/accounts`，原AI页面在 `/legacy`。运行与部署见 [管理员后台](docs/admin-console.md)，实际验收范围见 [统一验证入口](docs/backend-validation.md)。
+Web 端提供管理员简易后台（`/`：员工录入与账号开通、公司重要事项、修改记录、申请与审核）、商城经营与订单导入导出（`/commerce`）、专属 CRM 客户管理工作台（`/crm`）及人事档案与劳动合同（`/hr`）；组织权限管理兼容入口在 `/admin/accounts`，旧 AI 页面在 `/legacy`。运行与部署见 [Web 运行与部署配置](docs/remote-backend-connection.md)，功能规范见 [统一产品需求文档](方案.md)，实际验收范围见 [统一验证入口](docs/backend-validation.md)。
 
 ## 当前状态
 
@@ -18,15 +18,17 @@ Web默认入口为管理员简易后台，支持员工录入、直接开通账�
 ## 仓库结构
 
 `server/` Spring Boot 后端、Flyway 迁移和集成测试
-`mobile/` Flutter Android 客户端
+`web/` Vue 3 + TypeScript + Element Plus 管理端与工作台
+`mobile/` Flutter Android 客户端（纯 OSS 静态素材 + 本地许可证）
+`infra/terraform/` 阿里云全量云资源 Terraform IaC（OSS / SWAS / ECS / VPC / DNS / RAM）
 `deploy/backend/` 后端 API、PostgreSQL、Redis 的 Compose 部署
-`deploy/postgresql/` 独立数据基础设施包，不能与 server Flyway 混用
-`deploy/redis/` Redis 配置
+`deploy/runtime/` PostgreSQL 16 + Redis 7 + Neo4j 5.26 + Java 21 联合运行镜像
+`deploy/redis/` Redis 配置与健康检查脚本
 `docs/` 后端运行、架构、接口、数据库和验证文档
 `openspec/` 需求变更、规格、设计和任务清单
-`scripts/` 启动、测试、备份和数据初始化脚本
+`scripts/` 启动、测试、OSS 资产准备/发布和运维脚本
 
-后端模块位于 `server/src/main/java/cn/workpanel/module/`，包括 `auth`、`organization`、`task`、`log`、`review`、`message`、`analytics`、`ai`、`attachment` 和 `dashboard`。根包仅保留应用启动、公共安全、数据库和错误处理能力，旧版根包 Controller 已删除。
+后端模块位于 `server/src/main/java/cn/workpanel/module/`，包括 `auth`、`organization`、`task`、`calendar`、`log`、`review`、`message`、`analytics`、`ai`、`memory`、`attachment`、`commerce`、`crm`、`dashboard`、`personal`、`profile`、`admin` 和 `development`。根包仅保留 `Application.java`，公共基础设施位于 `core/`（含 `core/openapi/`）、`shared/`、`contract/`、`bootstrap/` 和 `tools/`。
 
 ## 文档入口
 
@@ -57,7 +59,7 @@ powershell -ExecutionPolicy Bypass -File scripts/start-backend.ps1
 
 默认地址：`http://127.0.0.1:8080/api`；Swagger：`http://127.0.0.1:8080/api/docs`；OpenAPI：`http://127.0.0.1:8080/api/openapi`。
 
-后端优先使用 `server/src/main/resources/db/migration/` 的 Flyway 模型。`deploy/postgresql/` 是独立数据基础设施包，不能直接用于后端业务库。
+后端统一使用 `server/src/main/resources/db/migration/` 的 Flyway 模型（历史独立 `deploy/postgresql/` 模板已移除）。
 
 ## 验证命令
 
@@ -78,7 +80,8 @@ powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1
 - 新能力先澄清需求、权限、数据、状态、异常、非目标和验收条件，仅具体大功能且无合适现有 change 时新建 OpenSpec，小修改不创建。
 - Controller 只负责协议映射和输入校验；应用层负责事务和用例编排；领域层负责规则；基础设施层负责数据库、缓存、消息和外部服务。
 - 数据库变更只能新增 Flyway 迁移，不能修改已发布迁移。
-- 任务列表不得出现完成情况字段；下属日志入口固定在日志模块。
+- 派发页面不得出现完成情况字段或替代状态字段（任务管理列表在开始时间前展示服务端只读 `phase`）；日志页不保留右上角下属日志入口，既有服务端日志权限继续校验。
+- CRM 客户新建与全量查看权仅限本公司在职已改密 `FOUNDER`，员工仅见自己跟踪且获逐条目授权的客户，可追加跟进备注、不可直接修改主档（须提交修改经上级审核生效）。
 - AI 只能由服务端调用 DeepSeek，API Key 使用环境变量，结果必须人工确认后才能创建任务。
 - 未通过测试或可重复检查不得标记功能完成。
 

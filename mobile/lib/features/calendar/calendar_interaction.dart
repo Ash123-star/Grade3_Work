@@ -11,7 +11,7 @@ import '../../core/state/providers.dart';
 import '../../core/state/local_state.dart';
 import '../../data/local/calendar_command_store.dart';
 import '../../data/models/models.dart';
-import '../../shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import '../../shared/widgets.dart';
 import 'calendar_drag_controller.dart';
 import 'calendar_drag_preview.dart';

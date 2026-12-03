@@ -1,8 +1,8 @@
 package cn.workpanel.module.organization.infrastructure;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Business;
-import cn.workpanel.Db;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Business;
+import cn.workpanel.core.Db;
 import org.springframework.stereotype.Repository;
 import java.util.*;
 
@@ -21,6 +21,12 @@ public class OrganizationRepository {
         if (actor.global()) return db.rows("SELECT * FROM teams WHERE company_id=? ORDER BY id", actor.company());
         if (actor.role().equals("DIRECTOR")) return db.rows("SELECT * FROM teams WHERE company_id=? AND department_id=? ORDER BY id", actor.company(), actor.department());
         return db.rows("SELECT * FROM teams WHERE company_id=? AND id=? ORDER BY id", actor.company(), actor.team());
+    }
+    public Map<String,Object> proposalPeople(String company,String search,int cursor,int limit) {
+        String from=" FROM users u LEFT JOIN departments d ON d.company_id=u.company_id AND d.id=u.department_id LEFT JOIN teams tm ON tm.company_id=u.company_id AND tm.id=u.team_id WHERE u.company_id=? AND u.status='ACTIVE' AND (u.name ILIKE ? OR d.name ILIKE ? OR tm.name ILIKE ?)";
+        String q="%"+search+"%";
+        var items=db.rows("SELECT u.id,u.name,u.status,u.department_id,d.name department_name,u.team_id,tm.name team_name"+from+" ORDER BY u.name,u.id LIMIT ? OFFSET ?",company,q,q,q,limit,cursor);
+        return Map.of("items",items,"nextCursor",Integer.toString(cursor+items.size()),"total",db.count("SELECT count(*)"+from,company,q,q,q));
     }
     public Map<String, Object> people(Actor actor, String search, boolean dispatch, int cursor, int limit) {
         var args = new ArrayList<Object>(List.of(actor.company())); args.addAll(Arrays.asList(actor.scopeArgs()));
@@ -60,7 +66,7 @@ public class OrganizationRepository {
     public Map<String, Object> policy(String company) { return db.one("SELECT version,review_policy FROM companies WHERE id=?", company); }
     public Map<String, Object> policyValues(String company) { return db.read(policy(company).get("review_policy")); }
     public Map<String, Object> unit(String kind, String id, String company) {
-        if (!Set.of("departments", "teams").contains(kind)) throw cn.workpanel.ApiError.notFound();
+        if (!Set.of("departments", "teams").contains(kind)) throw cn.workpanel.core.ApiError.notFound();
         return db.one("SELECT * FROM " + kind + " WHERE id=? AND company_id=?", id, company);
     }
     public Map<String,Object> taskAudit(String company,String taskId,int cursor,int limit) {

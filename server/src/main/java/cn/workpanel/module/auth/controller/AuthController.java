@@ -1,8 +1,8 @@
 package cn.workpanel.module.auth.controller;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Limiter;
-import cn.workpanel.contract.ActorContext;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Limiter;
+import cn.workpanel.shared.api.ActorContext;
 import cn.workpanel.module.auth.application.AuthApplicationService;
 import cn.workpanel.module.auth.application.DefaultAuthApplicationService;
 import jakarta.servlet.http.HttpServletRequest;

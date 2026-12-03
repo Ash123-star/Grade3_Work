@@ -15,11 +15,11 @@
 
 新增 `V36__employee_business_position.sql`，只新增业务职位列与值域约束，默认NONE，不推断现有人员任职，不改现有汇报关系；手机端继续读取同一reporting_relations。上线前须执行迁移并与后端配套发布；回滚应用时保留字段、个人资料及审计。区划字典固定来源/提交/许可及5893个现行历史县区码见 `server/src/main/resources/identity/input-data.md`，后续区划/号段新增需要维护。不能据格式校验宣称已实名认证。
 
-下面截图均使用自动化测试夹具中的合成人员资料：
+下面截图均使用自动化测试夹具中的合成人员资料（原图已归档至私有 OSS）：
 
-![桌面员工目录](screenshots/admin-directory/desktop-employees.png)
-![员工详情](screenshots/admin-directory/desktop-person-detail.png)
-![窄屏员工目录](screenshots/admin-directory/mobile-employees.png)
+- 桌面员工目录：`oss://panduola-work/workpanel/repo-archive/docs/screenshots/admin-directory/desktop-employees.png`
+- 员工详情：`oss://panduola-work/workpanel/repo-archive/docs/screenshots/admin-directory/desktop-person-detail.png`
+- 窄屏员工目录：`oss://panduola-work/workpanel/repo-archive/docs/screenshots/admin-directory/mobile-employees.png`
 
 命令日志保存在忽略目录 `output/backend-final.log`、`output/backend-focused-final.log`；浏览器原图在 `output/admin-console/`。历史真实员工身份空值补录任务7.3仍待授权资料，不编造。
 

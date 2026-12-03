@@ -1,3 +1,5 @@
+import 'support/flutter_sdk_assets.dart';
+import 'support/test_fonts.dart';
 import 'package:pandora_mobile/features/calendar/calendar_content.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -8,13 +10,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/features/dashboard/dashboard_home.dart';
+import 'package:pandora_mobile/features/home/dashboard_home.dart';
 import 'package:pandora_mobile/features/home/home_summary_card.dart';
 import 'package:pandora_mobile/features/personal_todos/application/todo_providers.dart';
 import 'package:pandora_mobile/features/personal_todos/data/personal_todo.dart';
 import 'package:pandora_mobile/features/personal_todos/data/todo_repository.dart';
 import 'package:pandora_mobile/shared/calendar/civil_date.dart';
-import 'package:pandora_mobile/shared/home_paper_navigation.dart';
+import 'package:pandora_mobile/shared/navigation/home_paper_navigation.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
 Future<DemoTodoRepository> fixture() async {
@@ -84,15 +86,13 @@ Widget host(TodoRepository repo, double scale, {bool failSummary = false}) =>
 
 void main() {
   setUpAll(() async {
-    final font = FontLoader(AppTypography.displayFamily)
-      ..addFont(rootBundle.load('assets/fonts/GenSenRoundedTW-B.ttf'));
-    await font.load();
+    await loadOptionalTestFonts([AppTypography.displayFamily]);
     if (const bool.fromEnvironment('HOME_VISUAL_CAPTURE')) {
       final body = FontLoader('Roboto')
         ..addFont(
           Future.value(
             ByteData.sublistView(
-              await File('C:/Windows/Fonts/msyh.ttc').readAsBytes(),
+              await File(systemUiFontPath).readAsBytes(),
             ),
           ),
         );
@@ -102,7 +102,7 @@ void main() {
           Future.value(
             ByteData.sublistView(
               await File(
-                'D:/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+                materialIconsFontPath,
               ).readAsBytes(),
             ),
           ),

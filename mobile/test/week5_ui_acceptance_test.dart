@@ -1,3 +1,4 @@
+import 'support/test_fonts.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -8,10 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pandora_mobile/app.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
-import 'package:pandora_mobile/features/dashboard/task_management_table.dart';
-import 'package:pandora_mobile/shared/public_comments.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
+import 'package:pandora_mobile/features/tasks/task_management_table.dart';
+import 'package:pandora_mobile/shared/widgets/public_comments.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
 import 'support/flutter_sdk_assets.dart';
 import 'support/local_test_state.dart';
@@ -19,8 +20,8 @@ import 'support/workflow_fixture.dart';
 
 Future<void> fonts() async {
   for (final entry in {
-    'Roboto': 'C:/Windows/Fonts/msyh.ttc',
-    'TuantuanDisplay': 'assets/fonts/GenSenRoundedTW-B.ttf',
+    'Roboto': systemUiFontPath,
+    'TuantuanDisplay': optionalDisplayFontPath() ?? '',
     'MaterialIcons': materialIconsFontPath,
   }.entries) {
     final font = FontLoader(entry.key)

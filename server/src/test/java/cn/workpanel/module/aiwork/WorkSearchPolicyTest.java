@@ -1,6 +1,6 @@
 package cn.workpanel.module.aiwork;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import cn.workpanel.module.aiwork.domain.AuthorizationPolicy;
 import cn.workpanel.module.aiwork.infrastructure.SimilarTasks;
 import cn.workpanel.module.aiwork.infrastructure.WorkTargets;

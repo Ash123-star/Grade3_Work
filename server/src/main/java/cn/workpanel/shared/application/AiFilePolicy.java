@@ -1,6 +1,6 @@
 package cn.workpanel.shared.application;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import java.util.*;
 
 /** AI用途的共同限值与格式契约；普通附件上传保留原有兼容范围。 */

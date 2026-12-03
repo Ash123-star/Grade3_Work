@@ -1,6 +1,6 @@
 package cn.workpanel.module.review.infrastructure;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import java.util.*;
 
 /** Only resolves names already referenced by an authorized review; never returns account data. */
@@ -26,7 +26,7 @@ public class ReviewDisplayReferences {
             for(int start=0;start<values.size();start+=100) {
                 var batch=values.subList(start,Math.min(start+100,values.size()));
                 var args=new ArrayList<Object>(); args.add(company); args.addAll(batch);
-                String placeholders=String.join(",",Collections.nCopies(batch.size(),"?"));
+                String placeholders=Db.placeholders(batch.size());
                 for(var row:db.rows("SELECT id,name FROM "+table+" WHERE company_id=? AND id IN ("+placeholders+")",args.toArray()))
                     names.put(Db.str(row,"id"),Db.str(row,"name"));
             }

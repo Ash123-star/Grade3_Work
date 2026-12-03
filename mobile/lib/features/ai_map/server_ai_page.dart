@@ -1,4 +1,4 @@
-import 'package:pandora_mobile/shared/sibling_swipe.dart';
+import 'package:pandora_mobile/shared/navigation/sibling_swipe.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -10,8 +10,8 @@ import 'package:pandora_mobile/data/models/ai.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/repositories/ai_repository.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 
 final latestAiJobProvider = StateProvider.family<String?, String>(
   (ref, account) => null,

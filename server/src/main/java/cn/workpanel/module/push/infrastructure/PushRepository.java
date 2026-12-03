@@ -1,8 +1,11 @@
 package cn.workpanel.module.push.infrastructure;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.review.infrastructure.ReviewRepository;
-import cn.workpanel.module.task.TaskAccess;
+import cn.workpanel.module.task.domain.TaskAccess;
 import org.springframework.stereotype.Repository;
 import java.util.*;
 

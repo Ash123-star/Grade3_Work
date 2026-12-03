@@ -1,0 +1,487 @@
+package cn.workpanel.module.customer;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+
+import cn.workpanel.*;
+import com.fasterxml.jackson.databind.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.context.annotation.Import;
+import cn.workpanel.module.attachment.StorageTestConfiguration;
+import cn.workpanel.module.attachment.application.StorageCleanup;
+import java.net.*;
+import java.net.http.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Real HTTP -> PostgreSQL. Historical token alias "admin" now represents a founder for profile operations. */
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+    "app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026",
+    "app.admin-phone=13900000001","app.deepseek-key=local-mock-only","app.jobs-enabled=false"
+})
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Import(StorageTestConfiguration.class)
+class CustomerIntegrationTest {
+    @LocalServerPort int port;
+    @Autowired Db db;
+    @Autowired ObjectMapper json;
+    @Autowired StringRedisTemplate redis;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired cn.workpanel.module.attachment.infrastructure.ObjectStorage objectStorage;
+    final HttpClient http=HttpClient.newHttpClient();
+    final String company="cust-"+UUID.randomUUID(),other="cust-other-"+UUID.randomUUID();
+    final Map<String,String> tokens=new HashMap<>();
+    String uid(String who){return (who.equals("otherAdmin")?other:company)+"-"+who;}
+    @BeforeAll void fixtures(){
+        for(String c:List.of(company,other)) db.update("INSERT INTO companies(id,name) VALUES (?,?)",c,"Customer test");
+        for(String who:List.of("admin","employee","pending","otherAdmin","actualAdmin","secondFounder","colleague")) {
+            String tenant=who.equals("otherAdmin")?other:company;
+            String role=who.equals("actualAdmin")?"ADMIN":Set.of("employee","pending","colleague").contains(who)?"EMPLOYEE":"FOUNDER";
+            db.update("INSERT INTO users(id,company_id,account,password_hash,name,phone,role,status,must_change_password) VALUES (?,?,?,'x',?,?,?,?,false)",uid(who),tenant,uid(who),who,"p-"+uid(who),role,who.equals("pending")?"PENDING":"ACTIVE");
+            String token=UUID.randomUUID().toString();tokens.put(who,token);
+            db.update("INSERT INTO sessions VALUES (?,?,now()+interval '1 hour')",Db.hash(token),uid(who));
+        }
+    }
+    @BeforeEach void reset(){
+        for(String c:List.of(company,other)) {
+            db.update("DELETE FROM reporting_relations WHERE company_id=?",c);
+            db.update("DELETE FROM customer_benefit_redemptions WHERE company_id=?",c);
+            db.update("DELETE FROM customer_progress WHERE company_id=?",c);
+            db.update("DELETE FROM customer_benefits WHERE company_id=?",c);
+            db.update("DELETE FROM customer_memberships WHERE company_id=?",c);
+            db.update("DELETE FROM customers WHERE company_id=?",c);
+        }
+        tokens.keySet().forEach(who->redis.delete("workpanel:api:"+uid(who)));
+    }
+    HttpResponse<String> send(String method,String path,String who,Object body,String key)throws Exception{
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api"+path)).timeout(Duration.ofSeconds(20));
+        if(who!=null)request.header("Authorization","Bearer "+tokens.get(who));
+        if(key!=null)request.header("Idempotency-Key",key);
+        if(body!=null)request.header("Content-Type","application/json");
+        return http.send(request.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());
+    }
+    JsonNode call(int status,String method,String path,String who,Object body,String key)throws Exception{
+        var r=send(method,path,who,body,key);assertEquals(status,r.statusCode(),r.body());return json.readTree(r.body());
+    }
+    @Test void reviewAppliesOnlyAuthorizedChangesAndNotifiesFounders() throws Exception {
+        String id=call(201,"POST","/customers","admin",Map.of(
+            "kind","INDIVIDUAL","name","Private Display Name","phone","13812345678","wechat","old-wx","tier","GOLD"),"review-customer").path("id").asText();
+        String path="/customers/"+id, changes=path+"/change-requests";
+        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name","field:wechat")),null);
+        assertEquals(0,call(200,"GET","/customers?search=13812345678","employee",null,null).path("total").asInt());
+        assertEquals(0,call(200,"GET","/customers?tier=GOLD","employee",null,null).path("total").asInt());
+        assertEquals(1,call(200,"GET","/customers?search=Private&limit=1","employee",null,null).path("total").asInt());
+        call(403,"PUT",path,"employee",Map.of("version",2,"wechat","new-wx"),null);
+        for(String field:List.of("phone","status"))
+            call(403,"POST",changes,"employee",profileRequest(2,Map.of(field,"unapproved")),"reject-"+field);
+        var body=profileRequest(2,Map.of("wechat","new-wx"));
+        var receipt=call(202,"POST",changes,"employee",body,"review-submit");
+        assertEquals(receipt,call(202,"POST",changes,"employee",body,"review-submit"));
+        String review=receipt.path("reviewId").asText(), reviewPath="/reviews/"+review;
+        call(404,"GET",path,"colleague",null,null);
+        call(403,"GET",reviewPath,"actualAdmin",null,null);
+        var assigned=call(200,"GET","/reviews?customerQueue=assigned&limit=1","colleague",null,null);
+        assertEquals(review,assigned.path("items").get(0).path("id").asText());
+        var diff=call(200,"GET",reviewPath,"colleague",null,null);
+        assertEquals("old-wx",diff.path("before_value").path("changes").path("wechat").asText());
+        assertEquals("new-wx",diff.path("candidate").path("changes").path("wechat").asText());
+        assertEquals("客户 #"+id,diff.path("before_value").path("customerVisibleName").asText());
+        assertFalse(diff.toString().contains("Private Display Name"));
+        assertFalse(diff.toString().contains("13812345678"));
+        assertEquals("old-wx",call(200,"GET",path,"employee",null,null).path("customer").path("wechat").asText());
+        var approve=Map.of("approve",true,"expectedVersion",2);
+        call(403,"POST",reviewPath+"/decision","employee",approve,null);
+        call(400,"POST",reviewPath+"/decision","colleague",Map.of("approve",false,"expectedVersion",2,"reason",""),null);
+        assertEquals("APPROVED",call(200,"POST",reviewPath+"/decision","colleague",approve,null).path("status").asText());
+        var applied=call(200,"GET",path,"employee",null,null);
+        assertEquals("new-wx",applied.path("customer").path("wechat").asText());
+        assertEquals(3,applied.path("expectedVersion").asInt());
+        assertEquals(1,db.count("SELECT count(*) FROM audit_records WHERE company_id=? AND type='CUSTOMER_CHANGE_APPROVED' AND object_id=? AND actor_id=?",company,id,uid("colleague")));
+        assertEquals(2,db.count("SELECT count(*) FROM outbox_events WHERE company_id=? AND type='CUSTOMER_CHANGE_APPROVED' AND object_id=? AND recipient_id IN (?,?)",company,id,uid("admin"),uid("secondFounder")));
+        assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE company_id=? AND type='REVIEW_APPROVED' AND object_id=? AND recipient_id=?",company,review,uid("employee")));
+    }
+
+    @Test void contactReviewOnlyReturnsChangedFieldsToManager() throws Exception {
+        var first=Map.of("name","Private First","role","Buyer","phone","13812345678");
+        var second=Map.of("name","Private Second","email","private@example.test","wechat","private-wechat");
+        var created=call(201,"POST","/customers","admin",Map.of(
+            "kind","ENTERPRISE","name","Review contacts","contacts",List.of(first,second)),null);
+        String path="/customers/"+created.path("id").asText();
+        String firstId=created.path("contacts").get(0).path("id").asText();
+        String secondId=created.path("contacts").get(1).path("id").asText();
+        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,
+            "resources",List.of("field:name","field:contacts")),null);
+        call(404,"GET",path,"colleague",null,null);
+        var changed=new LinkedHashMap<>(first);
+        changed.put("id",firstId);
+        changed.put("role","Director");
+        var unchanged=new LinkedHashMap<>(second);
+        unchanged.put("id",secondId);
+        var request=profileRequest(2,Map.of("contacts",List.of(changed,unchanged)));
+        var receipt=call(202,"POST",path+"/change-requests","employee",request,"contact-review");
+        String review="/reviews/"+receipt.path("reviewId").asText();
+        var pending=call(200,"GET",review,"colleague",null,null);
+        var decided=call(200,"POST",review+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
+        for(var response:List.of(pending,decided)){
+            assertEquals(json.valueToTree(List.of(Map.of("id",firstId,"role","Buyer"))),
+                response.path("before_value").path("changes").path("contacts"));
+            assertEquals(json.valueToTree(List.of(Map.of("id",firstId,"role","Director"))),
+                response.path("candidate").path("changes").path("contacts"));
+        }
+        var applied=call(200,"GET",path,"admin",null,null).path("customer").path("contacts");
+        assertEquals("Director",applied.get(0).path("role").asText());
+        assertEquals("13812345678",applied.get(0).path("phone").asText());
+        assertEquals("private@example.test",applied.get(1).path("email").asText());
+    }
+
+    @Test void staleReviewCanBeWithdrawnAndApprovedNewEntryIsShared() throws Exception {
+        String id=create().path("id").asText(),path="/customers/"+id,changes=path+"/change-requests";
+        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        var grant=path+"/grants/"+uid("employee");
+        call(200,"PUT",grant,"admin",Map.of("version",1,"resources",List.of("field:wechat")),null);
+        String stale=call(202,"POST",changes,"employee",profileRequest(2,Map.of("wechat","draft")),"review-stale").path("reviewId").asText();
+        call(200,"PUT",grant,"admin",Map.of("version",2,"resources",List.of("field:wechat","field:name")),null);
+        var error=call(409,"POST","/reviews/"+stale+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
+        assertTrue(error.toString().contains("VERSION_CONFLICT"));
+        assertEquals("SUPERSEDED",call(200,"POST","/reviews/"+stale+"/withdraw-customer","employee",Map.of(),null).path("status").asText());
+        var body=Map.of("changeType","ENTRY_CREATE","expectedVersion",3,"reason","补充偏好","changes",Map.of("title","沟通偏好","content","上午联络"));
+        String review=call(202,"POST",changes,"employee",body,"review-entry").path("reviewId").asText();
+        call(200,"POST","/reviews/"+review+"/decision","colleague",Map.of("approve",true,"expectedVersion",3),null);
+        var detail=call(200,"GET",path,"employee",null,null);
+        assertEquals("沟通偏好",detail.path("entries").get(0).path("title").asText());
+        assertEquals(4,detail.path("expectedVersion").asInt());
+    }
+
+    private static Map<String,Object> profileRequest(int version,Map<String,Object> fields) {
+        return Map.of("changeType","PROFILE","expectedVersion",version,"reason","客户确认更新","changes",fields);
+    }
+    String upload(String who) throws Exception {
+        String boundary="customer-"+Db.id();
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/attachments"))
+            .header("Authorization","Bearer "+tokens.get(who))
+            .header("Content-Type","multipart/form-data; boundary="+boundary)
+            .POST(HttpRequest.BodyPublishers.ofString("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"followup.txt\"\r\nContent-Type: text/plain\r\n\r\nCustomer followup evidence\r\n--"+boundary+"--\r\n")).build();
+        var response=http.send(request,HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,response.statusCode(),response.body());
+        return json.readTree(response.body()).path("id").asText();
+    }
+    Map<String,Object> customerBody(){return new LinkedHashMap<>(Map.of("kind","INDIVIDUAL","name","张三","phone","13800000000","externalId","mall-1"));}
+    JsonNode create()throws Exception{return call(201,"POST","/customers","admin",customerBody(),null);}
+    JsonNode previewFile(int status,String who,String contents)throws Exception{
+        String boundary="customer-csv-boundary";
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/customers/imports/preview"))
+            .header("Authorization","Bearer "+tokens.get(who)).header("Content-Type","multipart/form-data; boundary="+boundary)
+            .POST(HttpRequest.BodyPublishers.ofString("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"customers.csv\"\r\nContent-Type: text/csv\r\n\r\n"+contents+"\r\n--"+boundary+"--\r\n")).build();
+        var response=http.send(request,HttpResponse.BodyHandlers.ofString());assertEquals(status,response.statusCode(),response.body());return json.readTree(response.body());
+    }
+    @Test void importPreviewConfirmReplayAndFieldScopedExport()throws Exception{
+        var existing=create();
+        String file="客户名称,客户类型,联系电话,联系邮箱\n张三,个人,13800000000,\n新客户,企业,01012345678,\n,个人,,\n";
+        previewFile(403,"employee",file);
+        var preview=previewFile(200,"admin",file);String id=preview.path("id").asText();
+        assertEquals(1,preview.path("ready").asInt());assertEquals(1,preview.path("invalid").asInt());assertEquals(1,preview.path("duplicate").asInt());
+        assertEquals(1,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));
+        call(400,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",false),"import-no-skip");
+        call(404,"POST","/customers/imports/"+id+"/confirm","secondFounder",Map.of("skipInvalid",true),"import-other");
+        var receipt=call(200,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",true),"import-confirm");
+        assertEquals(1,receipt.path("imported").asInt());
+        assertEquals(receipt,call(200,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",true),"import-again"));
+        assertEquals(2,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));
+        String customerId=existing.path("id").asText();
+        call(200,"PUT","/customers/"+customerId+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name")),null);
+        var export=send("GET","/customers/export?format=csv","employee",null,null);
+        assertEquals(200,export.statusCode());assertTrue(export.body().contains("张三"));assertFalse(export.body().contains("13800000000"));assertFalse(export.body().contains("新客户"));
+        assertEquals("no-store",export.headers().firstValue("Cache-Control").orElseThrow());
+        var xlsx=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/customers/export?kind=ENTERPRISE"))
+            .header("Authorization","Bearer "+tokens.get("admin")).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,xlsx.statusCode());
+        var rows=cn.workpanel.shared.application.SpreadsheetFiles.read("export.xlsx",xlsx.body());
+        assertEquals(2,rows.size());assertEquals("01012345678",rows.get(1).get(2));
+    }
+    @Test void importExpiryRecheckAndConcurrentConfirmation()throws Exception{
+        var preview=previewFile(200,"admin","客户名称\n并发客户\n");String id=preview.path("id").asText();
+        var pool=Executors.newFixedThreadPool(2);
+        try{
+            var a=pool.submit(()->call(200,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",false),"import-a"));
+            var b=pool.submit(()->call(200,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",false),"import-b"));
+            assertEquals(a.get(),b.get());assertEquals(1,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));
+        }finally{pool.shutdownNow();}
+        String expired=previewFile(200,"admin","客户名称\n过期客户\n").path("id").asText();
+        db.update("UPDATE customer_import_batches SET expires_at=now()-interval '1 second' WHERE id=?",expired);
+        call(409,"POST","/customers/imports/"+expired+"/confirm","admin",Map.of("skipInvalid",false),"expired");
+        String batch=previewFile(200,"admin","客户名称\n新建重复\n").path("id").asText();
+        call(201,"POST","/customers","admin",Map.of("kind","INDIVIDUAL","name","新建重复"),null);
+        assertEquals(1,call(200,"POST","/customers/imports/"+batch+"/confirm","admin",Map.of("skipInvalid",false),"recheck").path("duplicate").asInt());
+    }
+    Map<String,Object> benefitBody(String from,String to,Integer max) {
+        var body=new LinkedHashMap<String,Object>(Map.of("kind","ANNUAL_CARD","name","2026演出年卡","validFrom",from,"validTo",to));
+        if(max!=null)body.put("maxUses",max);return body;
+    }
+    @Test void customerCrudExternalLookupAndAdminScope()throws Exception{
+        var created=create();
+        assertEquals("cus_",created.get("id").asText().substring(0,4));
+        assertEquals(1,created.get("version").asInt());
+        var byExternal=call(200,"GET","/customers/external/mall-1","admin",null,null);
+        assertEquals(created.get("id"),byExternal.get("id"));
+        var detail=call(200,"GET","/customers/"+created.get("id").asText(),"admin",null,null);
+        assertEquals("张三",detail.get("customer").get("name").asText());assertTrue(detail.get("membership").isNull());
+        var changed=customerBody();changed.put("name","李四");changed.put("version",1);
+        var updated=call(200,"PUT","/customers/"+created.get("id").asText(),"admin",changed,null);
+        assertEquals("李四",updated.get("name").asText());assertEquals(2,updated.get("version").asInt());
+        call(409,"PUT","/customers/"+created.get("id").asText(),"admin",changed,null);
+        assertEquals(0,call(200,"GET","/customers","employee",null,null).path("total").asInt());
+        call(403,"POST","/customers","actualAdmin",customerBody(),null);
+        call(403,"GET","/customers","pending",null,null);
+        call(404,"GET","/customers/"+created.get("id").asText(),"otherAdmin",null,null);
+        var duplicate=customerBody();duplicate.put("name","重复");
+        call(409,"POST","/customers","admin",duplicate,null);
+    }
+    @Test void membershipBenefitAndIdempotentRedemption()throws Exception{
+        var customer=create();String id=customer.get("id").asText();
+        var member=new LinkedHashMap<String,Object>(Map.of("mallMemberId","member-1","level","金卡","version",0));
+        var saved=call(200,"PUT","/customers/"+id+"/membership","admin",member,null);
+        assertEquals("member-1",saved.get("mallMemberId").asText());
+        member.put("version",1);member.put("level","黑卡");
+        assertEquals("黑卡",call(200,"PUT","/customers/"+id+"/membership","admin",member,null).get("level").asText());
+        var benefit=call(201,"POST","/customers/"+id+"/benefits","admin",benefitBody("2020-01-01","2100-12-31",2),null);
+        String benefitId=benefit.get("id").asText();
+        String path="/customers/"+id+"/benefits/"+benefitId+"/redemptions";
+        var first=call(201,"POST",path,"admin",Map.of("note","入场"),"redeem-1");
+        assertEquals(1,first.get("used").asInt());assertEquals(1,first.get("remaining").asInt());
+        var second=call(201,"POST",path,"admin",Map.of(),"redeem-2");
+        assertEquals(2,second.get("used").asInt());assertEquals(0,second.get("remaining").asInt());
+        assertEquals(first,call(201,"POST",path,"admin",Map.of("note","重试"),"redeem-1"));
+        call(409,"POST",path,"admin",Map.of(),"redeem-3");
+        call(400,"POST",path,"admin",Map.of(),null);
+        call(404,"POST",path,"otherAdmin",Map.of(),"redeem-1");
+        var another=call(201,"POST","/customers","admin",Map.of("kind","INDIVIDUAL","name","另一客户"),null);
+        call(404,"POST","/customers/"+another.get("id").asText()+"/benefits/"+benefitId+"/redemptions",
+            "admin",Map.of(),"redeem-1");
+        var history=call(200,"GET",path,"admin",null,null);
+        assertEquals(2,history.size());
+        assertFalse(history.get(0).has("used"));
+        assertEquals(2,db.count("SELECT count(*) FROM audit_records WHERE company_id=? AND type='CUSTOMER_BENEFIT_REDEEMED' AND object_id=?",
+            company,benefitId));
+    }
+    @Test void expiredDisabledAndArchivedBenefitsCannotRedeem()throws Exception{
+        var customer=create();String id=customer.get("id").asText();
+        var expired=call(201,"POST","/customers/"+id+"/benefits","admin",benefitBody("2000-01-01","2000-12-31",null),null);
+        call(409,"POST","/customers/"+id+"/benefits/"+expired.get("id").asText()+"/redemptions","admin",Map.of(),"expired");
+        var benefit=call(201,"POST","/customers/"+id+"/benefits","admin",benefitBody("2020-01-01","2100-12-31",null),null);
+        String benefitId=benefit.get("id").asText();
+        String path="/customers/"+id+"/benefits/"+benefitId+"/redemptions";
+        var receipt=call(201,"POST",path,"admin",Map.of(),"original");
+        assertTrue(receipt.get("remaining").isNull());
+        db.update("UPDATE customer_benefits SET valid_from='2000-01-01',valid_to='2000-12-31' WHERE id=?",benefitId);
+        assertEquals(receipt,call(201,"POST",path,"admin",Map.of(),"original"));
+        db.update("UPDATE customer_benefits SET status='DISABLED' WHERE id=?",benefitId);
+        call(409,"POST",path,"admin",Map.of(),"disabled");
+        assertEquals(receipt,call(201,"POST",path,"admin",Map.of(),"original"));
+        var archived=customerBody();archived.put("status","ARCHIVED");archived.put("version",1);
+        call(200,"PUT","/customers/"+id,"admin",archived,null);
+        call(409,"POST",path,"admin",Map.of(),"archived");
+        assertEquals(receipt,call(201,"POST",path,"admin",Map.of(),"original"));
+        call(400,"POST","/customers/"+id+"/benefits","admin",benefitBody("2026-12-31","2026-01-01",null),null);
+    }
+    @Test void simultaneousRetryReturnsOneReceiptAndOnlyConsumesOneUse()throws Exception{
+        String customerId=create().get("id").asText();
+        String prefix="/customers/"+customerId+"/benefits";
+        var benefit=call(201,"POST",prefix,"admin",benefitBody("2020-01-01","2100-12-31",1),null);
+        String path=prefix+"/"+benefit.get("id").asText()+"/redemptions";
+        var start=new CyclicBarrier(2);
+        Callable<JsonNode> attempt=()->{
+            start.await(5,TimeUnit.SECONDS);
+            return call(201,"POST",path,"admin",Map.of(),"same-key");
+        };
+        try(var requests=Executors.newVirtualThreadPerTaskExecutor()) {
+            var first=requests.submit(attempt);
+            var second=requests.submit(attempt);
+            var receipt=first.get(25,TimeUnit.SECONDS);
+            assertEquals(receipt,second.get(25,TimeUnit.SECONDS));
+            assertEquals(1,receipt.get("used").asInt());
+            assertEquals(0,receipt.get("remaining").asInt());
+        }
+        assertEquals(1,call(200,"GET",path,"admin",null,null).size());
+        call(409,"POST",path,"admin",Map.of(),"new-key");
+    }
+    @Test void progressIsReturnedWithCustomer()throws Exception{
+        var customer=create();String id=customer.get("id").asText();
+        call(201,"POST","/customers/"+id+"/progress","admin",Map.of("stage","首次接待","note","已确认需求"),"first-contact");
+        var detail=call(200,"GET","/customers/"+id,"admin",null,null);
+        assertEquals(1,detail.get("progress").size());assertEquals("首次接待",detail.get("progress").get(0).get("stage").asText());
+        call(404,"POST","/customers/"+id+"/progress","otherAdmin",Map.of("stage","x"),null);
+    }
+    @Test void companyProfileIsIdempotentAndContactsCannotMoveBetweenCustomers()throws Exception{
+        var body=new LinkedHashMap<String,Object>(Map.of("kind","ENTERPRISE","name","企业客户",
+            "ownerId",uid("employee"),"contacts",List.of(Map.of("name","李经理","role","采购"))));
+        var start=new CyclicBarrier(2);
+        Callable<JsonNode> attempt=()->{
+            start.await(5,TimeUnit.SECONDS);
+            return call(201,"POST","/customers","admin",body,"profile-create");
+        };
+        JsonNode created;
+        try(var requests=Executors.newVirtualThreadPerTaskExecutor()) {
+            var one=requests.submit(attempt);
+            var two=requests.submit(attempt);
+            created=one.get(25,TimeUnit.SECONDS);
+            assertEquals(created,two.get(25,TimeUnit.SECONDS));
+        }
+        String path="/customers/"+created.path("id").asText();
+        var contact=created.path("contacts").get(0);
+        assertFalse(contact.path("id").asText().isBlank());
+        assertEquals("employee",created.path("ownerName").asText());
+        var list=call(200,"GET","/customers","admin",null,null);
+        assertEquals(1,list.path("total").asInt());
+        assertFalse(list.path("items").get(0).has("contacts"));
+        assertEquals("CUSTOMER_POSSIBLE_DUPLICATE",call(409,"POST","/customers","admin",body,"check").path("code").asText());
+        var confirmed=new LinkedHashMap<>(body);
+        confirmed.put("confirmDuplicate",true);
+        assertEquals("IDEMPOTENCY_CONFLICT",call(409,"POST","/customers","admin",confirmed,"profile-create").path("code").asText());
+        var another=call(201,"POST","/customers","admin",confirmed,"confirmed");
+        assertNotEquals(another.path("id"),created.path("id"));
+        var changed=new LinkedHashMap<>(body);
+        changed.put("version",1);
+        changed.put("contacts",List.of(Map.of("id",contact.path("id").asText(),"name","新联系人")));
+        changed.put("ownerId",uid("otherAdmin"));
+        call(400,"PUT",path,"admin",changed,null);
+        changed.put("ownerId",uid("employee"));
+        call(400,"PUT","/customers/"+another.path("id").asText(),"admin",changed,null);
+        var updated=call(200,"PUT",path,"admin",changed,null);
+        assertEquals(contact.path("id"),updated.path("contacts").get(0).path("id"));
+        call(409,"PUT",path,"admin",changed,null);
+        call(404,"GET",path,"otherAdmin",null,null);
+    }
+    @Test void keyedAppendsAndMembershipRejectNewWritesAfterArchive()throws Exception{
+        var customer=create();
+        String path="/customers/"+customer.path("id").asText();
+        var benefit=benefitBody("2020-01-01","2100-12-31",1);
+        var stage=Map.of("stage","准备资料");
+        var member=Map.of("mallMemberId","member-test","version",0);
+        var receipt=call(201,"POST",path+"/benefits","admin",benefit,"grant");
+        var entry=call(201,"POST",path+"/progress","admin",stage,"progress");
+        assertEquals(entry,call(201,"POST",path+"/progress","admin",stage,"progress"));
+        call(409,"POST",path+"/progress","admin",Map.of("stage","已回访"),"progress");
+        call(200,"PUT",path+"/membership","admin",member,null);
+        call(409,"PUT",path+"/membership","admin",member,null);
+        var archived=customerBody();archived.put("status","ARCHIVED");archived.put("version",1);
+        call(200,"PUT",path,"admin",archived,null);
+        assertEquals(receipt,call(201,"POST",path+"/benefits","admin",benefit,"grant"));
+        call(409,"POST",path+"/benefits","admin",benefit,"grant-again");
+        call(409,"POST",path+"/progress","admin",stage,"progress-again");
+        call(409,"PUT",path+"/membership","admin",Map.of("mallMemberId","other-member","version",1),null);
+        var result=call(200,"GET",path,"admin",null,null);
+        assertEquals(1,result.path("benefits").size());
+        assertEquals(1,result.path("progress").size());
+    }
+
+    @Test void attachmentSubmissionIsAtomicAndDownloadsFollowCurrentProgressVisibility() throws Exception {
+        String customer=create().path("id").asText(),path="/customers/"+customer;
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name")),null);
+        String file=upload("employee"),otherFile=upload("colleague"),foreignFile=upload("otherAdmin");
+        call(403,"POST",path+"/progress","employee",Map.of("stage","Contact","attachmentIds",List.of(otherFile)),"bad-owner");
+        call(404,"POST",path+"/progress","employee",Map.of("stage","Contact","attachmentIds",List.of(foreignFile)),"bad-company");
+        call(404,"POST",path+"/progress","employee",Map.of("stage","Contact","attachmentIds",List.of(file,"missing")),"rollback");
+        assertEquals(0,db.count("SELECT count(*) FROM customer_progress WHERE company_id=? AND customer_id=?",company,customer));
+        assertEquals(0,db.count("SELECT count(*) FROM customer_progress_attachments WHERE company_id=?",company));
+        var body=Map.of("stage","Contact","attachmentIds",List.of(file));
+        var progress=call(201,"POST",path+"/progress","employee",body,"with-file");
+        assertEquals(file,progress.path("attachments").get(0).path("id").asText());
+        assertFalse(progress.path("attachments").get(0).has("object_key"));
+        assertEquals(progress,call(201,"POST",path+"/progress","employee",body,"with-file"));
+        assertEquals(1,db.count("SELECT count(*) FROM customer_progress_attachments WHERE company_id=?",company));
+        call(409,"POST",path+"/progress","employee",body,"reuse");
+        assertEquals("Customer followup evidence",send("GET","/attachments/"+file,"employee",null,null).body());
+        assertEquals(200,send("GET","/attachments/"+file,"admin",null,null).statusCode());
+        assertEquals(404,send("GET","/attachments/"+file,"actualAdmin",null,null).statusCode());
+        assertEquals(404,send("GET","/attachments/"+file,"otherAdmin",null,null).statusCode());
+        call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",2,"resources",List.of("field:name")),null);
+        assertEquals(404,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
+        call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",3,"resources",List.of("progress:"+progress.path("id").asText())),null);
+        assertEquals(200,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
+        assertEquals(file,call(200,"GET",path+"/progress","colleague",null,null).get(0).path("attachments").get(0).path("id").asText());
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",4,"resources",List.of()),null);
+        assertEquals(404,send("GET","/attachments/"+file,"employee",null,null).statusCode());
+        call(404,"POST",path+"/progress","employee",body,"with-file");
+        call(404,"PUT","/profiles/me","employee",Map.of("version",1,"avatarAttachmentId",file),null);
+        call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",5,"resources",List.of("field:name")),null);
+        assertEquals(404,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
+        db.update("UPDATE attachments SET expires_at=now()-interval '1 minute' WHERE id=?",file);
+        new StorageCleanup(db,objectStorage,transactionManager,true).tick();
+        assertEquals("READY",db.one("SELECT storage_state FROM attachments WHERE id=?",file).get("storage_state"));
+        db.update("UPDATE attachments SET expires_at=NULL WHERE id=?",file);
+        assertEquals(200,send("GET","/attachments/"+file,"admin",null,null).statusCode());
+    }
+
+    @Test void creatingEntryWithSameKeyDoesNotDuplicateAfterRetry() throws Exception {
+        String id=create().path("id").asText(),path="/customers/"+id+"/entries";
+        var body=Map.of("title","喜好","content","安静座位","version",0);
+        var first=call(201,"POST",path,"admin",body,"entry-create");
+        assertEquals(first,call(201,"POST",path,"admin",body,"entry-create"));
+        call(409,"POST",path,"admin",Map.of("title","喜好","content","不同资料","version",0),"entry-create");
+        assertEquals(1,db.count("SELECT count(*) FROM customer_entries WHERE company_id=? AND customer_id=?",company,id));
+        assertEquals(2,call(200,"GET","/customers/"+id,"admin",null,null).path("customer").path("version").asInt());
+    }
+
+    @Test void entryVersionAndConcurrentGrantCommandsDoNotOverwriteEachOther() throws Exception {
+        String id=create().path("id").asText(),path="/customers/"+id;
+        var entry=call(201,"POST",path+"/entries","admin",Map.of("title","关系","content","家庭信息","version",0),null);
+        var change=Map.of("title","关系","content","修订内容","version",1);
+        call(200,"PUT",path+"/entries/"+entry.path("id").asText(),"admin",change,null);
+        call(409,"PUT",path+"/entries/"+entry.path("id").asText(),"admin",change,null);
+        var gate=new CyclicBarrier(2);
+        Callable<Integer> first=()->{gate.await();return send("PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",3,"resources",List.of("field:name")),null).statusCode();};
+        Callable<Integer> second=()->{gate.await();return send("PUT",path+"/grants/"+uid("colleague"),"secondFounder",Map.of("version",3,"resources",List.of("field:phone")),null).statusCode();};
+        try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            var f=pool.submit(first);var s=pool.submit(second);
+            assertEquals(Set.of(200,409),Set.of(f.get(20,TimeUnit.SECONDS),s.get(20,TimeUnit.SECONDS)));
+        }
+        assertEquals(1,call(200,"GET",path+"/grants","admin",null,null).size());
+        assertEquals(4,call(200,"GET",path,"admin",null,null).path("customer").path("version").asInt());
+    }
+
+    @Test void sharesOnlySelectedResourcesAndRevokesAccessIncludingRetries() throws Exception {
+        String id=create().path("id").asText(),path="/customers/"+id;
+        call(404,"GET",path,"employee",null,null);
+        call(404,"GET",path,"actualAdmin",null,null);
+        call(403,"PUT",path,"employee",Map.of(),null);
+        var entry=call(201,"POST",path+"/entries","admin",Map.of("title","喜好","content","喜欢茶","version",0),null);
+        String resource="entry:"+entry.path("id").asText();
+        var share=Map.of("version",2,"resources",List.of("field:name",resource));
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",share,null);
+        call(409,"PUT",path+"/grants/"+uid("employee"),"admin",share,null);
+        var detail=call(200,"GET",path,"employee",null,null);
+        assertEquals(Set.of("id","name"),json.convertValue(detail.path("customer"),Map.class).keySet());
+        assertFalse(detail.has("membership"));assertFalse(detail.has("benefits"));
+        assertEquals(1,detail.path("entries").size());
+        assertEquals(0,call(200,"GET","/customers?search=13800000000","employee",null,null).path("total").asInt());
+        assertEquals(1,call(200,"GET","/customers","employee",null,null).path("total").asInt());
+        call(403,"GET","/customers/external/mall-1","employee",null,null);
+        call(403,"GET",path+"/benefits","employee",null,null);
+        call(403,"GET",path+"/grants","employee",null,null);
+        call(201,"POST",path+"/entries","secondFounder",Map.of("title","住址","content","未分享地址","version",0),null);
+        assertEquals(1,call(200,"GET",path,"employee",null,null).path("entries").size());
+        assertEquals(2,call(200,"GET",path,"secondFounder",null,null).path("entries").size());
+        var follow=call(201,"POST",path+"/progress","employee",Map.of("stage","接待","note","已接待"),"follow");
+        assertEquals(follow,call(201,"POST",path+"/progress","employee",Map.of("stage","接待","note","已接待"),"follow"));
+        call(409,"POST",path+"/progress","employee",Map.of("stage","不同"),"follow");
+        call(400,"POST",path+"/progress","employee",Map.of("stage","接待"),null);
+        call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",4,"resources",List.of("field:name")),null);
+        assertEquals(0,call(200,"GET",path+"/progress","colleague",null,null).size());
+        call(400,"PUT",path+"/grants/"+uid("pending"),"admin",Map.of("version",5,"resources",List.of("field:name")),null);
+        call(400,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",5,"resources",List.of("entry:missing")),null);
+        call(400,"PUT",path+"/grants/"+uid("otherAdmin"),"admin",Map.of("version",5,"resources",List.of("field:name")),null);
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",5,"resources",List.of()),null);
+        call(404,"GET",path,"employee",null,null);
+        call(404,"POST",path+"/progress","employee",Map.of("stage","接待","note","已接待"),"follow");
+        assertEquals(0,call(200,"GET","/customers","employee",null,null).path("total").asInt());
+        assertEquals(1,db.count("SELECT count(*) FROM customer_progress WHERE company_id=? AND customer_id=?",company,id));
+    }
+}

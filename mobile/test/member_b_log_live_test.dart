@@ -1,3 +1,4 @@
+import 'support/test_fonts.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -23,8 +24,8 @@ void main() {
     (t) async {
       HttpOverrides.global = null;
       for (final entry in {
-        'Roboto': 'assets/fonts/GenSenRoundedTW-B.ttf',
-        'TuantuanDisplay': 'assets/fonts/GenSenRoundedTW-B.ttf',
+        'Roboto': optionalDisplayFontPath() ?? '',
+        'TuantuanDisplay': optionalDisplayFontPath() ?? '',
         'MaterialIcons': materialIconsFontPath,
       }.entries) {
         await (FontLoader(entry.key)..addFont(

@@ -1,6 +1,6 @@
 package cn.workpanel.module.aiwork;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -8,7 +8,7 @@ import javax.sql.DataSource;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties={"app.jobs-enabled=false","app.memory-extract-enabled=false","app.ai-work-enabled=false"})
+@SpringBootTest(properties={"app.jobs-enabled=false","app.memory-extract-enabled=false","app.ai-workbench-enabled=false"})
 class WorkMigrationTest {
     @Autowired DataSource source;@Autowired Db db;
     private void fixture(String schema,String sql) throws Exception{try(var connection=source.getConnection();var statement=connection.createStatement()){String previous=connection.getSchema();try{connection.setSchema(schema);statement.execute(sql);}finally{connection.setSchema(previous);}}}

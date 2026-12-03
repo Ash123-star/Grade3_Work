@@ -1,7 +1,12 @@
 package cn.workpanel.module.task;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Db;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Db;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;

@@ -727,7 +727,7 @@ void main() {
     t,
   ) async {
     for (final (family, path) in [
-      ('Roboto', 'C:/Windows/Fonts/msyh.ttc'),
+      ('Roboto', systemUiFontPath),
       ('MaterialIcons', materialIconsFontPath),
     ]) {
       await (FontLoader(family)..addFont(

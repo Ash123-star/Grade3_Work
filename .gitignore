@@ -5,11 +5,20 @@ deploy/backend/.env.merged
 server/.data/
 docs/openapi.generated.json
 deploy/.env
-deploy/postgresql/.env
 deploy/redis/.env
 deploy/dist/
 deploy/backend/backups/
 .agents/skills/project-development-gate/SKILL.md
+
+# Terraform 状态与敏感变量
+infra/terraform/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/terraform.tfvars
+**/*.auto.tfvars
+**/.terraform.tfstate.lock.info
+crash.log
+crash.*.log
 
 # 本地对话产出，不上传 GitHub
 output/

@@ -1,7 +1,10 @@
 package cn.workpanel.module.review.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.contract.ActorContext;
+import cn.workpanel.shared.api.ActorContext;
 import cn.workpanel.module.review.api.ReviewApi;
 import cn.workpanel.shared.application.CurrentActors;
 import org.springframework.stereotype.Service;

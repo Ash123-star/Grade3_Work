@@ -1,6 +1,8 @@
-# PostgreSQL、Redis 与 Neo4j 部署
+# PostgreSQL、Redis 与 Neo4j 运行说明
 
-## 运行
+> **现状说明**：历史独立的 `deploy/postgresql/`、`deploy/compose.yaml`、`scripts/start-data.ps1`、`scripts/verify-data*.ps1`、`scripts/build-data-packages.ps1` 与 `scripts/data-integrity.sql` 已随仓库清理移除。当前后端运行时数据库统一以 `server/src/main/resources/db/migration/` 的 Flyway 迁移为唯一基线，容器部署使用 `deploy/backend/compose.yaml`（配合 `scripts/start-backend.ps1`），集成测试与联合镜像使用 `deploy/runtime/`（PostgreSQL 16 + Redis 7 + Neo4j 5.26 + Java 21）与 `deploy/redis/`。下方原独立数据包说明仅作历史参考。
+
+## 历史运行说明（已移除入口）
 
 需要 Docker Desktop（Linux 容器、Compose v2）和 PowerShell 5.1+。在仓库根目录运行：
 

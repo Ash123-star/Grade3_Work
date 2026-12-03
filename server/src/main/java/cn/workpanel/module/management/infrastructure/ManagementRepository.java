@@ -1,7 +1,7 @@
 package cn.workpanel.module.management.infrastructure;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Db;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Db;
 import org.springframework.stereotype.Repository;
 import java.util.*;
 

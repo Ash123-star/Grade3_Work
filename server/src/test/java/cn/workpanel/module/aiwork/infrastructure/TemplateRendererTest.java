@@ -1,6 +1,6 @@
 package cn.workpanel.module.aiwork.infrastructure;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;

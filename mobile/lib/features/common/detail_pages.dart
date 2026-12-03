@@ -1,30 +1,28 @@
-import '../../shared/diary_task_links.dart';
-import 'package:pandora_mobile/shared/curated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/diary_task_links.dart';
+import 'package:pandora_mobile/shared/assets/curated_assets.dart';
 import 'dart:async';
 import 'package:pandora_mobile/data/models/task_display.dart';
 import 'package:pandora_mobile/data/models/record_display.dart';
 import 'package:pandora_mobile/data/models/review_display.dart';
-import 'package:pandora_mobile/shared/public_comments.dart';
+import 'package:pandora_mobile/shared/widgets/public_comments.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/theme/sunshine_palette.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cute_ui/cute_ui.dart'
-    hide EmptyIllustration, ErrorPanel, LoadingSkeleton;
+import 'package:pandora_mobile/shared/widgets/cute_components.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/core/config.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/log_edit_window.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'catalog.dart';
 import 'form_page.dart';
-import '../dashboard/diary_composer_sheet.dart';
-import '../../shared/generated_assets.dart';
-import '../../shared/notification_preview.dart';
+import 'package:pandora_mobile/features/logs/diary_composer_sheet.dart';
+import 'package:pandora_mobile/shared/widgets/notification_preview.dart';
 
 String _reviewMetadata(Record record) => [
   '${record.fields['reviewState'] ?? '审核状态未提供'}',
@@ -726,8 +724,6 @@ class _ListPageState extends ConsumerState<ListPage> {
     return PaperSurface(
       onTap: onTap,
       color: SunshinePalette.surface,
-      texture: TuantuanAssets.textures['warmSparkle'],
-      cornerDecoration: TuantuanAssets.cardCorners['warm'],
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1042,11 +1038,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   Widget section(String title, dynamic value) => Padding(
     padding: const EdgeInsets.only(top: 14),
     child: PaperSurface(
-      skin:
-          TuantuanAssets.detailSections[title.contains('私人') ? 'warm' : 'blue'],
       color: SunshinePalette.surface,
-      texture: TuantuanAssets.textures['paper'],
-      cornerDecoration: TuantuanAssets.cardCorners['mint'],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1346,11 +1338,14 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             } else if (resource == 'reviews') {
               final self = item.ownerId == user.id;
               final pending = f['reviewState'] == '待审';
+              final offline = f['reviewKind'] == 'OFFLINE_DELIVERY';
+              final unassigned =
+                  f['reviewerConfigured'] == false || f['reviewerId'] == null;
               final creating =
                   f['reviewKind'] == 'TASK_CREATE' || f['baseVersion'] == 0;
               final assigned = f['reviewerId'] == user.id;
               if (!self && pending && assigned) {
-                bottom = button('通过申请', () => action(item, 'approve'));
+                bottom = button(f['approval_mode']=='TASK_RECIPIENT' ? '接受这项任务' : '通过申请', () => action(item, 'approve'));
               }
               children.addAll([
                 PaperSurface(
@@ -1432,7 +1427,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                       const SizedBox(height: 12),
                       Text(
                         switch (f['reviewState']) {
-                          '待审' => creating ? '审核通过后创建记录' : '审核通过后生效，审核前保留原内容',
+                          '待审' => f['approval_mode']=='TASK_RECIPIENT' ? '等待接收人确认，任务尚未生效' : creating ? '审核通过后创建记录' : '审核通过后生效，审核前保留原内容',
                           '已通过' => '申请已通过，以上为本次申请获批时的内容',
                           '已驳回' => '申请已驳回，以上内容未生效',
                           '已失效' => f['approvalMode'] == 'FOUNDER_PEER' ? '旧创始人互审申请已作废，请重新提交；以上内容未生效' : '申请已失效，以上内容不再等待审核',
@@ -1449,8 +1444,10 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                 SectionHeader(reviewModeTitle(f['approvalMode'])),
                 if (pending)
                   Text(
-                    f['reviewerConfigured'] == false || f['reviewerId'] == null
-                        ? reviewUnassignedText(f['approvalMode'])
+                    unassigned
+                        ? offline
+                              ? '暂无符合条件的直属管理员，申请保持待审'
+                              : reviewUnassignedText(f['approvalMode'])
                         : '审核人 ${displayPersonName(f['reviewerName'])}',
                     style: const TextStyle(color: CuteTokens.muted),
                   )
@@ -1458,6 +1455,15 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   Text(
                     '审核人 ${displayPersonName(f['reviewerName'])}',
                     style: const TextStyle(color: CuteTokens.muted),
+                  ),
+                if (offline && self && pending && unassigned)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: busy ? null : () => action(item, 'reroute'),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('重新分配审核人'),
+                    ),
                   ),
                 if (self &&
                     pending &&
@@ -1835,7 +1841,6 @@ class OwnPrivateNote extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 16),
       child: PaperSurface(
         color: SunnyPalette.orange,
-        cornerDecoration: TuantuanAssets.cardCorners['warm'],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

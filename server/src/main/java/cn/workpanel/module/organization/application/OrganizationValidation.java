@@ -1,6 +1,6 @@
 package cn.workpanel.module.organization.application;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import cn.workpanel.module.organization.domain.OrganizationPolicy;
 import cn.workpanel.module.organization.infrastructure.OrganizationRepository;
 import org.springframework.stereotype.Component;

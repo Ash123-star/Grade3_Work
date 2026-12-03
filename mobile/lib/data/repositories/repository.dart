@@ -349,6 +349,7 @@ class HttpRepository implements Repository {
     'organization' ||
     'organization/admin' ||
     'organization/dispatch-people' => '/organization/people',
+    'organization/task-proposal-people' => '/organization/task-proposal-people',
     'audit' => '/organization/audit',
     'analytics' => '/analytics',
     'ai-maps' => '/ai-maps',
@@ -1157,6 +1158,7 @@ class HttpRepository implements Repository {
         receiveTimeout: movement ? const Duration(seconds: 15) : null,
         headers: {
           'Idempotency-Key': ?idempotencyKey,
+          if (taskProposalsEnabled && path=='/tasks') 'Task-Dispatch-Policy':'recipient-confirmation-v1',
           'If-Schedule-Constraints-Match': ?scheduleRevision,
         },
       ),

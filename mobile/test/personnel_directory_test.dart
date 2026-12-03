@@ -5,11 +5,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 import 'package:pandora_mobile/features/common/form_page.dart';
-import 'package:pandora_mobile/features/dashboard/personnel_page.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
-import 'package:pandora_mobile/shared/organization_directory.dart';
+import 'package:pandora_mobile/features/profile/personnel_page.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
+import 'package:pandora_mobile/shared/pickers/organization_directory.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'support/local_test_state.dart';
 

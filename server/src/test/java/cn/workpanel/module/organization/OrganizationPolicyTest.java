@@ -1,6 +1,6 @@
 package cn.workpanel.module.organization;
 
-import cn.workpanel.ApiError;
+import cn.workpanel.core.ApiError;
 import cn.workpanel.module.organization.domain.OrganizationPolicy;
 import org.junit.jupiter.api.Test;
 import java.util.*;

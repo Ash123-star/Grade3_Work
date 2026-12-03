@@ -1,7 +1,14 @@
 package cn.workpanel.module.ai.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.module.task.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;

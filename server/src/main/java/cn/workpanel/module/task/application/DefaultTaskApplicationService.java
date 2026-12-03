@@ -1,8 +1,15 @@
 package cn.workpanel.module.task.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.contract.ActorContext;
-import cn.workpanel.module.task.*;
+import cn.workpanel.shared.api.ActorContext;
+import cn.workpanel.module.task.api.TaskApi;
 import cn.workpanel.module.review.application.ReviewApplicationService;
 import cn.workpanel.shared.application.CurrentActors;
 import org.springframework.stereotype.Service;
@@ -11,7 +18,7 @@ import java.util.*;
 
 /** AI 等跨模块调用的实际任务应用适配，始终复用普通任务校验并加入调用方事务。 */
 @Service
-public class DefaultTaskApplicationService implements TaskApplicationService {
+public class DefaultTaskApplicationService implements TaskApi {
     private final TaskMovementApplication movements;
     private final CurrentActors actors;
     private final Db db;

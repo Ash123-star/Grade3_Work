@@ -1,22 +1,24 @@
 package cn.workpanel.module.attachment.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.contract.ActorContext;
-import cn.workpanel.module.attachment.api.AttachmentApi;
+import cn.workpanel.shared.api.ActorContext;
 import cn.workpanel.module.procedure.api.ProcedureAccess;
 import cn.workpanel.shared.application.CurrentActors;
 import cn.workpanel.shared.application.AiFilePolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
-import java.security.MessageDigest;
 import java.util.*;
 
 /** 私有上传、正式用途绑定和受保护读取；管理角色不获得私人材料读取特权。 */
 @Service
-public class AttachmentApplicationService implements AttachmentApi {
+public class AttachmentApplicationService {
     private final cn.workpanel.module.organization.application.HrAccess hr; private final Db db;private final Business business;private final CurrentActors actors;private final ProcedureAccess procedures;private final BinaryFiles files;private final GeneratedSourcePolicy generatedPolicy;
-    public AttachmentApplicationService(cn.workpanel.module.organization.application.HrAccess hr,Db db,Business business,CurrentActors actors,ProcedureAccess procedures,BinaryFiles files,GeneratedSourcePolicy generatedPolicy){this.hr=hr;this.db=db;this.business=business;this.actors=actors;this.procedures=procedures;this.files=files;this.generatedPolicy=generatedPolicy;}
+    private final cn.workpanel.module.customer.api.CustomerProgressFileAccess customerFiles;
+    public AttachmentApplicationService(cn.workpanel.module.organization.application.HrAccess hr,Db db,Business business,CurrentActors actors,ProcedureAccess procedures,BinaryFiles files,GeneratedSourcePolicy generatedPolicy,cn.workpanel.module.customer.api.CustomerProgressFileAccess customerFiles){this.hr=hr;this.db=db;this.business=business;this.actors=actors;this.procedures=procedures;this.files=files;this.generatedPolicy=generatedPolicy;this.customerFiles=customerFiles;}
     public Map<String,Object> upload(ActorContext context,Object source){
         return upload(context,source,"");
     }
@@ -36,6 +38,8 @@ public class AttachmentApplicationService implements AttachmentApi {
     public Map<String,Object> read(Actor actor,String id){var f=metadata(actor,id);byte[] bytes=files.bytes(f);metadata(actor,id);f.put("data",bytes);return f;}
     public Map<String,Object> metadata(Actor actor,String id){
         Actor a=actors.fresh(actor);var f=db.one("SELECT * FROM attachments WHERE company_id=? AND id=? AND storage_state='READY' AND (expires_at IS NULL OR expires_at>now())",a.company(),id);
+        // 客户跟进权限优先于上传者特权；读取前后均由 read() 重新执行。
+        if(customerFiles.bound(a.company(),id)){customerFiles.requireRead(a,id);return f;}
         if(f.get("task_id")==null&&db.count("SELECT count(*) FROM attachment_bindings WHERE company_id=? AND attachment_id=? AND resource_type='WORK'",a.company(),id)>0
             &&db.count("SELECT count(*) FROM attachment_bindings b JOIN ai_work_items w ON w.company_id=b.company_id AND w.id=b.resource_id WHERE b.company_id=? AND b.attachment_id=? AND b.resource_type='WORK' AND w.deleted_at IS NULL",a.company(),id)==0
             &&db.count("SELECT count(*) FROM attachment_bindings WHERE company_id=? AND attachment_id=? AND resource_type IN ('PROCEDURE','DELIVERY')",a.company(),id)==0
@@ -56,12 +60,12 @@ public class AttachmentApplicationService implements AttachmentApi {
         }
         if(!visible){if(f.get("task_id")!=null)business.task(a,Db.str(f,"task_id"),false);throw ApiError.forbidden();}generatedPolicy.attachment(a,id);return f;
     }
-    public Map<String,Object> owned(Actor a,String id){if(hr.isContract(id))throw ApiError.forbidden();var f=metadata(a,id);if(!a.id().equals(f.get("owner_id")))throw ApiError.forbidden();return read(a,id);}
+    public Map<String,Object> owned(Actor a,String id){if(hr.isContract(id)||customerFiles.bound(a.company(),id))throw ApiError.forbidden();var f=metadata(a,id);if(!a.id().equals(f.get("owner_id")))throw ApiError.forbidden();return read(a,id);}
     public List<Map<String,Object>> intake(Actor a,List<String> ids){
         if(ids.size()>AiFilePolicy.FILES)throw ApiError.bad("FILE_LIMIT","一次最多添加 5 份材料");long total=0;var files=new ArrayList<Map<String,Object>>();
         for(String id:ids){var f=owned(a,id);byte[] bytes=(byte[])f.get("data");AiFilePolicy.validate(Db.str(f,"filename"),bytes);total+=bytes.length;files.add(f);}
         if(total>AiFilePolicy.TOTAL_BYTES)throw ApiError.bad("FILE_LIMIT","材料总大小不能超过 30MB");return files;
     }
-    @Transactional public void bind(Actor a,String attachment,String type,String id){db.one("SELECT id FROM attachments WHERE company_id=? AND id=? AND storage_state='READY' AND (expires_at IS NULL OR expires_at>now()) AND NOT EXISTS(SELECT 1 FROM generated_files g WHERE g.attachment_id=attachments.id) FOR UPDATE",a.company(),attachment);var f=metadata(a,attachment);if(hr.isContract(attachment))throw ApiError.forbidden();if(!a.id().equals(f.get("owner_id")))throw ApiError.forbidden();db.update("INSERT INTO attachment_bindings(company_id,attachment_id,resource_type,resource_id) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",a.company(),attachment,type,id);}
-    public static String hash(byte[] bytes){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}catch(Exception e){throw new IllegalStateException(e);}}
+    @Transactional public void bind(Actor a,String attachment,String type,String id){db.one("SELECT id FROM attachments WHERE company_id=? AND id=? AND storage_state='READY' AND (expires_at IS NULL OR expires_at>now()) AND NOT EXISTS(SELECT 1 FROM generated_files g WHERE g.attachment_id=attachments.id) FOR UPDATE",a.company(),attachment);if(customerFiles.bound(a.company(),attachment))throw new ApiError(409,"ATTACHMENT_BOUND","附件已关联客户跟进");var f=metadata(a,attachment);if(hr.isContract(attachment))throw ApiError.forbidden();if(!a.id().equals(f.get("owner_id")))throw ApiError.forbidden();db.update("INSERT INTO attachment_bindings(company_id,attachment_id,resource_type,resource_id) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",a.company(),attachment,type,id);}
+    public static String hash(byte[] bytes){return Db.hash(bytes);}
 }

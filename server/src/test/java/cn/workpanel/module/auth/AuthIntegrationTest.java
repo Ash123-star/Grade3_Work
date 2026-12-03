@@ -1,6 +1,6 @@
 package cn.workpanel.module.auth;
 
-import cn.workpanel.Db;
+import cn.workpanel.core.Db;
 import cn.workpanel.module.auth.infrastructure.AuthRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

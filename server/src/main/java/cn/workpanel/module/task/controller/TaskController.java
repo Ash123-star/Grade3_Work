@@ -1,4 +1,11 @@
 package cn.workpanel.module.task.controller;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.review.application.ReviewApplicationService;
@@ -13,20 +20,28 @@ import java.util.*;
 /** 任务接口。列表用正式phase展示只读完成情况，派发请求不接受状态，详情events保留流转留痕。 */
 public class TaskController {
     final cn.workpanel.module.task.application.TaskMovementApplication movements;
-    final cn.workpanel.module.task.TaskPinService pins;
-    final Business business; final Db db; final ReviewApplicationService reviews; final cn.workpanel.module.task.TaskLifecycleService lifecycle; final cn.workpanel.module.task.TaskRevisionService revisions; final cn.workpanel.module.task.TaskQueryService queries;
-    public TaskController(Business business, Db db, ReviewApplicationService reviews, cn.workpanel.module.task.TaskLifecycleService lifecycle, cn.workpanel.module.task.TaskRevisionService revisions, cn.workpanel.module.task.TaskQueryService queries, cn.workpanel.module.task.application.TaskMovementApplication movements,cn.workpanel.module.task.TaskPinService pins) { this.pins=pins; this.movements=movements; this.business=business; this.db=db; this.reviews=reviews; this.lifecycle=lifecycle; this.revisions=revisions; this.queries=queries; }
+    final cn.workpanel.module.task.application.TaskPinService pins;
+    public final Db db; final ReviewApplicationService reviews; final cn.workpanel.module.task.application.TaskLifecycleService lifecycle; final cn.workpanel.module.task.application.TaskRevisionService revisions; final cn.workpanel.module.task.application.TaskQueryService queries;
+    public TaskController(Db db, ReviewApplicationService reviews, cn.workpanel.module.task.application.TaskLifecycleService lifecycle, cn.workpanel.module.task.application.TaskRevisionService revisions, cn.workpanel.module.task.application.TaskQueryService queries, cn.workpanel.module.task.application.TaskMovementApplication movements,cn.workpanel.module.task.application.TaskPinService pins) { this.pins=pins; this.movements=movements; this.db=db; this.reviews=reviews; this.lifecycle=lifecycle; this.revisions=revisions; this.queries=queries; }
     /** 分页查询范围内任务。支持 search、participantId、date、period、cursor、limit；越权参与人筛选返回 403。 */
     @io.swagger.v3.oas.annotations.Operation(summary="范围内任务列表",description="date/period 和 from/to 均按任务区间相交。新 from/to 为带时区 [from,to)，最多 62 日，COALESCE(start_at,deadline)<to AND deadline>=from。不得混用 date/period；ownerId 为 participantId 兼容别名，两者不同返回 400；参与人须经授权。范围响应含 snapshotToken、scheduleConstraints，后页须原 token；变化 409 CALENDAR_SNAPSHOT_CHANGED，超过 5000 条 422 CALENDAR_RANGE_TOO_DENSE；末页 nextCursor 为 null。列表phase为正式流转只读值，dispatchAt为真实派发时间；capabilities.reschedule只表示当前部署及角色动作能力。")
     @GetMapping public Map<String,Object> list(HttpServletRequest r,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="30") int limit,@RequestParam(defaultValue="") String search,@RequestParam(required=false) String participantId,@RequestParam(required=false) String date,@RequestParam(required=false) String period,
             @RequestParam(required=false) String from,@RequestParam(required=false) String to,@RequestParam(required=false) String snapshotToken,@RequestParam(required=false) String ownerId) {
         String canonical=text(participantId),alias=text(ownerId);
         if(canonical!=null&&alias!=null&&!canonical.equals(alias)) throw ApiError.bad("INVALID_PARTICIPANT_FILTER","ownerId 与 participantId 必须相同");
-        return queries.list(Actor.current(r),new cn.workpanel.module.task.TaskQueryService.Query(cursor,limit,search,canonical!=null?canonical:alias,text(date),text(period),text(from),text(to),text(snapshotToken),null));
+        return queries.list(Actor.current(r),new cn.workpanel.module.task.application.TaskQueryService.Query(cursor,limit,search,canonical!=null?canonical:alias,text(date),text(period),text(from),text(to),text(snapshotToken),null));
     }
-    /** 旧内部调用签名保留；非 HTTP 路由，兼容既有分析导出适配。 */
-    public Map<String,Object> list(HttpServletRequest r,int cursor,int limit,String search,String participantId,String date,String period) {
-        return queries.list(Actor.current(r),new cn.workpanel.module.task.TaskQueryService.Query(cursor,limit,search,participantId,date,period));
+
+    /**
+     * 高密度月视图按业务日聚合摘要接口：避免万级任务全量下发，返回每日任务总数、溢出数及前 previewLimit 条预览。
+     * 只读 GET，严格沿用 GET /api/tasks 相同组织范围与参与人授权规则。
+     */
+    @io.swagger.v3.oas.annotations.Operation(summary="日历高密度按天聚合摘要",description="按 Asia/Shanghai 业务日聚合 [from,to) 内授权任务（最多 62 日），支持万级任务场景下返回每日 count、overflow 及最多 10 条预览；无 5000 条密度拦截。")
+    @GetMapping("/calendar-summary") public Map<String,Object> calendarSummary(HttpServletRequest r,@RequestParam String from,@RequestParam String to,@RequestParam(defaultValue="") String search,
+            @RequestParam(required=false) String participantId,@RequestParam(required=false) String ownerId,@RequestParam(defaultValue="4") int previewLimit) {
+        String canonical=text(participantId),alias=text(ownerId);
+        if(canonical!=null&&alias!=null&&!canonical.equals(alias)) throw ApiError.bad("INVALID_PARTICIPANT_FILTER","ownerId 与 participantId 必须相同");
+        return queries.calendarSummary(Actor.current(r),from,to,search,canonical!=null?canonical:alias,previewLimit);
     }
 
     /**
@@ -82,7 +97,7 @@ public class TaskController {
     /** 提交已发布任务的通用修订。需 version 和 reason；参与人、标签和时间在审核通过后统一生效。 */
     @PostMapping("/{id}/revisions") @Transactional
     public Map<String,Object> revision(HttpServletRequest r,@PathVariable String id,@RequestBody Map<String,Object> b) {
-        Db.fields(b,"version","reason","candidate"); Actor a=Actor.current(r); a.requireDispatch(); var t=cn.workpanel.module.task.TaskAccess.readable(db,a,id,true); if(!a.id().equals(t.get("issuer_id"))&&!a.admin()) throw ApiError.forbidden(); if(Set.of("ARCHIVED","WITHDRAWN").contains(t.get("phase"))) throw ApiError.conflict();
+        Db.fields(b,"version","reason","candidate"); Actor a=Actor.current(r); a.requireDispatch(); var t=cn.workpanel.module.task.domain.TaskAccess.readable(db,a,id,true); if(!a.id().equals(t.get("issuer_id"))&&!a.admin()) throw ApiError.forbidden(); if(Set.of("ARCHIVED","WITHDRAWN").contains(t.get("phase"))) throw ApiError.conflict();
         if(!(b.get("candidate") instanceof Map<?,?>)) throw ApiError.bad("INVALID_CANDIDATE","candidate 必须为对象"); var c=revisions.validateGeneric(db,a,t,db.read(db.write(b.get("candidate"))));
         return reviews.create(a,"TASK",id,Db.version(b),db.read(t.get("body")),c,Db.required(b,"reason"));
     }

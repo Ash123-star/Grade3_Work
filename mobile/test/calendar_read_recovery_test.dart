@@ -8,7 +8,7 @@ import 'package:pandora_mobile/core/state/calendar_month_retention.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/repositories/calendar_tasks.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 import 'package:pandora_mobile/features/calendar/calendar_content.dart';
 import 'package:pandora_mobile/features/calendar/calendar_interaction.dart';
 import 'package:pandora_mobile/features/calendar/calendar_read_status.dart';

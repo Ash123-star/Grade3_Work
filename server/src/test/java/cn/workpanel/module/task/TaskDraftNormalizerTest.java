@@ -1,7 +1,12 @@
 package cn.workpanel.module.task;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.application.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
-import cn.workpanel.ApiError;
-import cn.workpanel.Db;
+import cn.workpanel.core.ApiError;
+import cn.workpanel.core.Db;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import java.util.*;

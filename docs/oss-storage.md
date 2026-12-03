@@ -11,16 +11,18 @@ RAM用户只授予Bucket的 `workpanel/*` 对象读写删除权限；用于迁�
 ## 存储与实际调用
 
 - 头像、任务附件、交付、AI材料、制度流程原文件均经attachment的存储端口读写。新文件正文只在OSS，元数据在数据库。
-- CSV导出和模板预填产物先写OSS并读回；接口仍返回原二进制响应。`GET /api/generated-files/{id}`支持24小时内再次读取，每次核对本人身份及来源权限/版本；配置 `GENERATED_FILE_HOURS` 支持1–168小时。附件兼容下载入口也执行同一来源检查。
-- 图片、SVG、纹理、字体、许可证发布为不可变manifest。除 `mobile/assets` 外，还从实际Flutter构建清单纳入依赖包OpenMoji图片、Material/Forui图标字体、Inter字体及依赖许可证。Flutter `DefaultAssetBundle`接管 `assets/`、`packages/`、`fonts/` 资源，FontLoader按完整字体清单注册远程字体，先校验缓存/远程文件，失败才回退安装副本；Web加载同清单的标题字体。原生桌面图标和系统启动画面必须保留安装副本，同时发布OSS副本；JS/CSS、着色器、包内HTML执行入口仍按应用发布。
-- 业务文件使用 `workpanel/business/{companyId}/{id}`；静态文件使用 `workpanel/static/{release}/{hash}/{logicalPath}`。客户端仅知道公开逻辑路径，不能传任意OSS Key。
+- 既有统计CSV导出和模板预填产物先写OSS并读回；接口仍返回原二进制响应。`GET /api/generated-files/{id}`支持24小时内再次读取，每次核对本人身份及来源权限/版本；配置 `GENERATED_FILE_HOURS` 支持1–168小时。附件兼容下载入口也执行同一来源检查。
+- 图片、字体、许可证发布为不可变 manifest。项目运行时大体积素材源文件（`assets/fonts/GenSenRoundedTW-B.ttf`、`assets/generated_ui/sunshine/*`、`assets/icon_desktop.png`）已全部迁出 Git 并存放在私有 OSS 前缀 `workpanel/asset-sources/`；文档截图、原始 PRD 与归档素材存放在 `workpanel/repo-archive/`；仓库本地仅保留 Android 原生启动图标/启动页 XML、`mobile/assets/licenses/` 许可证文件、`server/src/main/resources/identity/county-codes.txt` 与 `web/public/commerce-import-example.json`。
+- Flutter 通过 `DefaultAssetBundle`（`OssAssetBundle`）与 `OssAssetImage` 接管 `assets/`、`fonts/` 资源，并在 `loadDisplayFont()` 中自动从远程清单加载 `TuantuanDisplay`（`assets/fonts/GenSenRoundedTW-B.ttf`），离线或测试环境缺失时平滑回退系统字体/图标；Web 仅在 `/legacy` 旧 AI 工作台按需加载标题字体（默认管理后台不再拉取 16MB 字体）。`forui`/`flutter_svg`/`cute_ui` 与未引用素材已从客户端移除。
+- 业务文件使用 `workpanel/business/{companyId}/{id}`；静态发布使用 `workpanel/static/{release}/{hash}/{logicalPath}`；源素材与文档归档分别使用 `workpanel/asset-sources/` 与 `workpanel/repo-archive/`。客户端仅知道公开逻辑路径，不能传任意 OSS Key。
 
 ## 运维工具
 
 先完成后端构建并启动新版本，Flyway执行新增V33；不能直接在未升级数据库上调用发布/迁移命令。线上已存在V22–V30，不能占用这些编号，也不能用旧分支应用覆盖线上新功能；上线前须将本次变更整合到实际部署基线并验证。工具读取指定环境文件，不启动业务定时任务，不输出密钥。输出报告保存在Git忽略的 `output/oss`。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/prepare-oss-assets.ps1 -Flutter D:/flutter/bin/flutter.bat
+# 如本地尚未同步源素材，可先附加 -SyncFromOss 从 oss://panduola-work/workpanel/asset-sources/ 拉取至 output/oss/asset-sources/
+powershell -ExecutionPolicy Bypass -File scripts/prepare-oss-assets.ps1 -Flutter D:/flutter/bin/flutter.bat -SyncFromOss
 powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command inventory -Release release-20261111
 powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command probe
 powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command publish -Release release-20261111 -Apply
@@ -28,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command migr
 powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command migrate -Apply
 ```
 
-先按项目Flutter SDK解析依赖，再执行 `prepare-oss-assets`，从真实构建的FontManifest及包素材准备忽略目录 `output/oss/flutter-assets`；缺少该目录时仓库盘点/发布拒绝继续，避免漏发依赖图标/字体。部署时将此目录和应用素材作为同批发布输入传入服务器，不能只复制Java JAR。`inventory`完整盘点素材及SHA-256、数量、总大小；`publish`不带Apply仅预览，不发布。任何文件上传/读回失败均不切换当前版本；同版本内容不允许覆盖。旧版manifest继续可读。
+先按项目Flutter SDK解析依赖，再执行 `prepare-oss-assets`（首次需加 `-SyncFromOss` 拉取 OSS 源素材至 Git 忽略目录 `output/oss/asset-sources/`），从真实构建的 FontManifest 及包素材准备忽略目录 `output/oss/flutter-assets`；后端 `AssetPublisher` 自动合并 `output/oss/asset-sources/assets`（优先）与 `mobile/assets` 进行盘点与发布。缺少 `output/oss/flutter-assets` 时仓库盘点/发布拒绝继续，避免漏发依赖图标/字体。部署时将此目录和源素材作为同批发布输入传入服务器，不能只复制Java JAR。`inventory`完整盘点素材及SHA-256、数量、总大小；`publish`不带Apply仅预览，不发布。任何文件上传/读回失败均不切换当前版本；同版本内容不允许覆盖。旧版manifest继续可读。
 
 迁移前备份PostgreSQL，并保留原件清单。`migrate`支持分批和重复执行：历史ID及引用不变，先记录意图并上传/读回校验，再以行版本切换provider；失败仍可读数据库原件。已清理和过期文件跳过；迁移成功仍暂保留数据库原件，不将有副本误报为“新文件正文存数据库”。
 
@@ -41,6 +43,8 @@ powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command purg
 回滚优先保留兼容OSS的后端并切换静态版本指针。要回到仅支持bytea的旧应用，须先停写，执行 `restore -BackupFile <已验证备份> -Apply` 将OSS原件校验恢复到数据库，再部署旧应用；禁止直接删除OSS对象或回滚已发布Flyway文件。
 
 ## 故障恢复与清理
+
+客户基础资料及商城订单的即时Excel/CSV清单、空白客户导入模板不建立历史产物，直接通过授权接口返回且no-store，不提供`generated-files` ID。此范围与统计CSV/制度模板预填不同，详见 [产品需求文档 7.5/7.8 节](../方案.md#75-web-端客户管理工作台crm-console详细需求)；如要增加再次下载历史，须同步扩展GeneratedFiles来源授权和过期策略。
 
 上传先提交PENDING意图，上传/数据库READY提交失败时不报告成功；超时PENDING对象进入持久化删除任务。清理与绑定均锁附件行，DELETING不接受新绑定。删除网络调用在事务外执行，失败保留任务并退避，完成后才标DELETED。私人AI原件继续遵循既有30/90天保留规则，正式任务/交付/制度/头像仍引用时保留。生成文件默认24小时过期；未绑定OSS上传超过一天进入清理。
 

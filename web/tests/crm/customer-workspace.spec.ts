@@ -1,0 +1,279 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const customer = { id: 'customer-1', name: '山茶文化', kind: 'ENTERPRISE', phone: '13812345678', wechat: 'old-wx', version: 4,
+  contacts: [{ id: 'contact-1', name: '梁女士', decisionRole: 'DECISION_MAKER', isPrimary: true, email: 'contact@example.com' }],
+};
+const entry = { id: 'entry-1', title: '沟通偏好', content: '上午联系', version: 1 };
+const review = {
+  id: 'review-1', target_id: customer.id, reason: '客户确认换号', applicant_id: 'employee',
+  applicant_name: '员工甲', reviewer_id: 'manager', status: 'PENDING', expected_version: 4,
+  candidate: { changes: { wechat: 'new-wx' } }, before_value: { changes: { wechat: 'old-wx' } },
+  display_references: { customers: { [customer.id]: '客户 #customer-1' } }, steps: [],
+};
+
+async function fixture(page: Page, identity: 'founder' | 'employee' | 'manager', mustChange = false) {
+  const requests: { url: URL; method: string; body?: any }[] = [];
+  const user = { id: identity, name: '测试账号', role: identity === 'founder' ? 'FOUNDER' : 'EMPLOYEE', status: 'ACTIVE', must_change_password: mustChange };
+  const projected = identity === 'founder' ? customer : { id: customer.id, name: customer.name, wechat: customer.wechat };
+  let granted: string[] = [], reviewStatus = 'PENDING', progress: object[] = [], entries = [entry];
+  await page.route('**/api/**', async route => {
+    const request = route.request(), url = new URL(request.url()), method = request.method();
+    const body = request.headers()['content-type']?.includes('application/json') ? request.postDataJSON() : undefined;
+    requests.push({ url, method, body });
+    const respond = (json: unknown, status = 200) => route.fulfill({ json, status });
+    if (url.pathname === '/api/auth/login') return respond({ token: 'crm-test', user });
+    if (url.pathname === '/api/auth/me') return respond(user);
+    if (request.headers().authorization !== 'Bearer crm-test') return respond({}, 401);
+    if (url.pathname === '/api/organization/people') return respond({ items: [{ id: 'employee', name: '员工甲', status: 'ACTIVE' }], total: 1 });
+    if (url.pathname === '/api/customers') {
+      if (method === 'POST') return body.confirmDuplicate ? respond(customer, 201) : respond({ code: 'CUSTOMER_POSSIBLE_DUPLICATE', message: '疑似重复客户' }, 409);
+      return respond({ items: [projected], total: 21, nextCursor: Number(url.searchParams.get('cursor')) ? null : '20' });
+    }
+    if (url.pathname.endsWith('/export')) return route.fulfill({ contentType: 'text/csv', body: '客户名称\n山茶文化' });
+    if (url.pathname.endsWith('/imports/template')) return route.fulfill({ contentType: 'application/octet-stream', body: 'template' });
+    if (url.pathname.endsWith('/imports/preview')) return respond({
+      id: 'preview', filename: 'customers.csv', invalid: 1,
+      rows: [{ row: 2, status: 'READY', body: { name: customer.name } }, { row: 3, status: 'INVALID', message: '名称不能为空' }],
+    });
+    if (url.pathname.endsWith('/imports/preview/confirm')) return respond({ imported: 1, duplicate: 0, invalid: 1 });
+    if (url.pathname === `/api/customers/${customer.id}`) return respond({
+      customer: projected, entries, progress, expectedVersion: 4, editableFields: ['wechat'],
+    });
+    if (url.pathname.endsWith('/entries') && method === 'POST') {
+      entries = [...entries, { id: 'new-entry', version: 1, ...body }];
+      return respond(entries.at(-1), 201);
+    }
+    if (url.pathname.endsWith('/grants')) return respond(granted.map(resource => ({ resource, recipientId: 'employee', recipientName: '员工甲', recipientStatus: 'ACTIVE' })));
+    if (url.pathname.endsWith('/grants/employee')) { granted = body.resources; return respond({ ok: true }); }
+    if (url.pathname.endsWith('/progress')) { progress = [{ ...body, id: 'progress-1' }]; return respond({ id: 'progress-1' }, 201); }
+    if (url.pathname.endsWith('/change-requests')) return respond({ reviewId: review.id }, 202);
+    if (url.pathname === '/api/reviews') return respond({ items: [{ ...review, status: reviewStatus }], total: 1 });
+    if (url.pathname.endsWith('/decision')) { reviewStatus = body.approve ? 'APPROVED' : 'REJECTED'; return respond({}); }
+    if (url.pathname === `/api/reviews/${review.id}`) return respond({ ...review, status: reviewStatus });
+    return respond({}, 404);
+  });
+  return requests;
+}
+
+async function logIn(page: Page, path = '/crm', account = 'fixture.account', password = 'Fixture-password') {
+  await page.goto(path);
+  await page.getByLabel('账号', { exact: true }).fill(account);
+  await page.getByLabel('密码', { exact: true }).fill(password);
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+}
+
+test('创始人确认疑似重复建档，并可逐项授权和撤回', async ({ page }) => {
+  const calls = await fixture(page, 'founder'); await logIn(page);
+  await page.getByRole('button', { name: '新建客户' }).click();
+  await page.getByLabel('客户名称', { exact: true }).fill(customer.name);
+  await page.getByRole('button', { name: '保存客户' }).click();
+  await expect(page.getByRole('link', { name: /查看已有客户/ })).toBeVisible();
+  await page.getByRole('button', { name: '确认仍新建' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(customer.name);
+  await page.getByRole('link', { name: '补充条目' }).click();
+  await page.getByRole('button', { name: '新增条目' }).click();
+  await page.getByLabel('标题').fill('服务偏好');
+  await page.getByLabel('内容').fill('预约前电话确认');
+  await page.getByRole('button', { name: '保存条目' }).click();
+  await expect(page.getByText('预约前电话确认')).toBeVisible();
+  await page.getByRole('link', { name: '逐项授权' }).click();
+  await page.getByLabel('选择人员').selectOption('employee');
+  await page.getByRole('button', { name: '基础联络预设' }).click();
+  await page.getByRole('checkbox', { name: entry.title }).check();
+  await page.getByRole('button', { name: '保存授权' }).click();
+  await page.getByRole('button', { name: '员工甲' }).click();
+  await page.getByRole('button', { name: '撤销全部授权' }).click();
+  await expect.poll(() => calls.filter(r => r.url.pathname.endsWith('/grants/employee')).map(r => r.body.resources)).toEqual([
+    ['field:name', 'field:phone', 'field:email', 'entry:entry-1'], [],
+  ]);
+});
+
+test('客户表格预检、确认和当前筛选导出', async ({ page }) => {
+  const calls = await fixture(page, 'founder'); await logIn(page, '/crm/import');
+  const template = page.waitForEvent('download');
+  await page.getByRole('button', { name: '下载标准模板' }).click();
+  expect((await template).suggestedFilename()).toBe('客户导入模板.xlsx');
+  await page.getByLabel('客户表格').setInputFiles({
+    name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from('客户名称\n山茶文化'),
+  });
+  await expect(page.getByRole('cell', { name: '可导入', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '无效', exact: true })).toBeVisible();
+  await expect(page.getByText('名称不能为空')).toBeVisible();
+  await expect(page.getByRole('button', { name: '确认导入' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: '跳过无效行仅导入可用行' }).check();
+  await page.getByRole('button', { name: '确认导入' }).click();
+  await expect(page.getByRole('status')).toContainText('已导入 1 位');
+  await page.getByRole('link', { name: '客户目录' }).click();
+  await page.getByLabel('关键词').fill('山茶');
+  await page.getByRole('button', { name: '查询' }).click();
+  await page.getByLabel('导出格式').selectOption('csv');
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出当前筛选' }).click();
+  expect((await exported).suggestedFilename()).toBe('客户资料.csv');
+  expect(calls.find(r => r.url.pathname.endsWith('/export'))?.url.searchParams.get('search')).toBe('山茶');
+});
+
+test('目录翻页与详情返回保留已应用筛选', async ({ page }) => {
+  const calls = await fixture(page, 'founder'); await logIn(page, '/crm?search=山茶');
+  await expect(page.getByLabel('等级')).toBeHidden();
+  await page.getByText('更多筛选', { exact: true }).click();
+  await page.getByLabel('等级').selectOption('GOLD');
+  await page.getByRole('button', { name: '查询' }).click();
+  await page.getByLabel('关键词').fill('未提交');
+  await page.getByRole('button', { name: '下一页' }).click();
+  await expect(page.getByLabel('关键词')).toHaveValue('山茶');
+  await expect.poll(() => calls.some(({url}) => url.pathname === '/api/customers'
+    && url.searchParams.get('cursor') === '20' && url.searchParams.get('search') === '山茶'
+    && url.searchParams.get('tier') === 'GOLD')).toBe(true);
+  await page.getByRole('link', { name: /山茶文化/ }).click();
+  await expect(page.getByRole('heading', { name: /梁女士.*主联系人.*决策人/ })).toBeVisible();
+  await page.getByRole('link', { name: '跟进记录' }).click();
+  await page.getByRole('link', { name: '返回目录' }).click();
+  await expect(page.getByLabel('关键词')).toHaveValue('山茶');
+  await expect(page.getByLabel('等级')).toHaveValue('GOLD');
+  await expect(page.getByRole('button', { name: '上一页' })).toBeVisible();
+});
+
+test('客户资料抽屉实时检查格式并聚焦首个无效字段', async ({ page }) => {
+  const calls = await fixture(page, 'founder'); await logIn(page);
+  await page.getByRole('button', { name: '新建客户' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建客户' });
+  await dialog.getByLabel('联系电话').fill('123');
+  await expect(dialog.getByLabel('联系电话')).toHaveJSProperty('validationMessage', '请输入有效的电话');
+  await dialog.getByRole('button', { name: '保存客户' }).click();
+  await expect(dialog.getByLabel('客户名称')).toBeFocused();
+  await dialog.getByLabel('客户名称').fill(customer.name);
+  await dialog.getByRole('button', { name: '保存客户' }).click();
+  await expect(dialog.getByLabel('联系电话')).toBeFocused();
+  expect(calls.filter(r => r.url.pathname === '/api/customers' && r.method === 'POST')).toHaveLength(0);
+  page.once('dialog', d => d.dismiss());
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  page.once('dialog', d => d.accept());
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test('员工仅见授权字段，记录跟进与提交最小修改', async ({ page }) => {
+  const calls = await fixture(page, 'employee'); await logIn(page, `/crm/customers/${customer.id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(customer.name);
+  await expect(page.getByText(customer.phone)).toHaveCount(0);
+  await expect(page.getByText('contact@example.com')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '编辑资料' })).toHaveCount(0);
+  await page.getByRole('button', { name: '提交信息修改申请' }).click();
+  await page.getByLabel('微信号').fill('new-wx');
+  await page.getByLabel('修改理由').fill(review.reason);
+  await page.getByRole('button', { name: '提交审核' }).click();
+  await expect(page.getByText('申请已提交，正式资料尚未改变')).toBeVisible();
+  expect(calls.find(r => r.url.pathname.endsWith('/change-requests'))?.body.changes).toEqual({ wechat: 'new-wx' });
+  await page.getByRole('link', { name: '跟进记录' }).click();
+  await page.getByLabel('跟进方式').selectOption('PHONE');
+  await page.getByLabel('阶段').fill('服务回访');
+  await page.getByLabel('跟进内容').fill('已回访');
+  await page.getByRole('button', { name: '保存跟进' }).click();
+  await expect(page.getByText('已回访')).toBeVisible();
+  expect(calls.find(r => r.url.pathname.endsWith('/progress'))?.body.followUpType).toBe('PHONE');
+});
+
+test('直属上级只看审核差异，驳回须填原因', async ({ page }) => {
+  const calls = await fixture(page, 'manager'); await logIn(page, '/crm/reviews');
+  await page.getByRole('button', { name: /客户确认换号/ }).click();
+  await expect(page.getByText('old-wx')).toBeVisible();
+  await expect(page.getByText('new-wx')).toBeVisible();
+  await expect(page.getByText(customer.name)).toHaveCount(0);
+  await expect(page.getByText(customer.phone)).toHaveCount(0);
+  await page.getByRole('button', { name: '驳回', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('驳回须填写原因');
+  await page.getByLabel('审核意见').fill('请核对号码');
+  await page.getByRole('button', { name: '驳回', exact: true }).click();
+  await expect(page.getByRole('button', { name: /已驳回/ })).toBeVisible();
+  expect(calls.find(r => r.url.pathname.endsWith('/decision'))?.body).toMatchObject({ approve: false, expectedVersion: 4, reason: '请核对号码' });
+});
+
+test('首次改密前不读取客户资料', async ({ page }) => {
+  const calls = await fixture(page, 'employee', true); await logIn(page);
+  await expect(page.getByRole('heading', { name: '修改初始密码' })).toBeVisible();
+  expect(calls.filter(r => r.url.pathname.startsWith('/api/customers'))).toEqual([]);
+});
+
+for (const width of [390, 320]) test(`${width}px 目录和客户详情无横向溢出`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 850 });
+  await fixture(page, 'founder'); await logIn(page);
+  const fit = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.getByRole('heading', { name: '客户目录' })).toBeVisible();
+  await page.getByLabel('关键词').fill('山茶');
+  await page.getByRole('button', { name: '查询' }).click();
+  await fit();
+  await expect(page.getByRole('link', { name: /山茶文化/ })).toBeInViewport();
+  await page.screenshot({ path: `../output/crm-evidence/目录-${width}.png`, fullPage: true });
+  await page.getByRole('link', { name: /山茶文化/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(customer.name);
+  await fit();
+  await page.screenshot({ path: `../output/crm-evidence/详情-${width}.png`, fullPage: true });
+});
+
+test('真实 HTTP 员工提审、直属上级批准和档案回读 @crm-live', async ({ page }) => {
+  const founder = process.env.CRM_E2E_FOUNDER;
+  const employee = process.env.CRM_E2E_EMPLOYEE;
+  const manager = process.env.CRM_E2E_MANAGER;
+  const password = process.env.COMMERCE_E2E_PASSWORD;
+  const localTarget = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.VITE_API_TARGET ?? '');
+  test.skip(!founder || !employee || !manager || !password || !localTarget, '需要隔离本地 API 的三种 CRM 角色账号');
+
+  const suffix = Date.now().toString();
+  const name = 'CRM 联调客户 ' + suffix;
+  const oldWechat = 'before-' + suffix;
+  const newWechat = 'after-' + suffix;
+  const reason = '客户确认更新微信 ' + suffix;
+  const hiddenPhone = '13812345678';
+  const signIn = async (account: string, path = '/crm') => {
+    if (page.url() !== 'about:blank') {
+      await page.getByRole('button', { name: '退出登录', exact: true }).click();
+    }
+    await logIn(page, path, account, password!);
+  };
+
+  await signIn(founder!);
+  await page.getByRole('button', { name: '新建客户' }).click();
+  await page.getByLabel('客户名称', { exact: true }).fill(name);
+  await page.getByLabel('联系电话', { exact: true }).fill(hiddenPhone);
+  await page.getByLabel('微信号', { exact: true }).fill(oldWechat);
+  await page.getByRole('button', { name: '保存客户' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+  const detail = new URL(page.url()).pathname;
+  await page.getByRole('link', { name: '逐项授权' }).click();
+  await page.getByLabel('选择人员').selectOption('phase2-employee');
+  await page.getByRole('checkbox', { name: '客户名称', exact: true }).check();
+  await page.getByRole('checkbox', { name: '微信号', exact: true }).check();
+  const granted = page.waitForResponse(r => r.url().includes('/grants/') && r.request().method() === 'PUT');
+  await page.getByRole('button', { name: '保存授权' }).click();
+  expect((await granted).ok()).toBe(true);
+
+  await signIn(employee!, detail);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+  await expect(page.getByText(hiddenPhone)).toHaveCount(0);
+  await page.getByRole('button', { name: '提交信息修改申请' }).click();
+  await page.getByLabel('微信号').fill(newWechat);
+  await page.getByLabel('修改理由').fill(reason);
+  await page.getByRole('button', { name: '提交审核' }).click();
+  await expect(page.getByText('申请已提交，正式资料尚未改变')).toBeVisible();
+  await expect(page.getByText(oldWechat, { exact: true })).toBeVisible();
+
+  await signIn(manager!, '/crm/reviews');
+  await page.getByRole('button', { name: new RegExp(reason) }).click();
+  await expect(page.getByText(oldWechat, { exact: true })).toBeVisible();
+  await expect(page.getByText(newWechat, { exact: true })).toBeVisible();
+  await expect(page.getByText(name)).toHaveCount(0);
+  await expect(page.getByText(hiddenPhone)).toHaveCount(0);
+  const approved = page.waitForResponse(r => r.url().endsWith('/decision') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: '通过并更新客户' }).click();
+  expect((await approved).ok()).toBe(true);
+  await expect(page.getByRole('button', { name: new RegExp(reason) })).toHaveCount(0);
+
+  await signIn(employee!, detail);
+  await expect(page.getByText(newWechat, { exact: true })).toBeVisible();
+  await expect(page.getByText(oldWechat, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(hiddenPhone)).toHaveCount(0);
+  await page.getByRole('link', { name: '修改申请' }).click();
+  await expect(page.getByRole('button', { name: new RegExp(reason + '.*已通过') })).toBeVisible();
+});

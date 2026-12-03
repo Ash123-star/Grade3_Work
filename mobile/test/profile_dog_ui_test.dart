@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/app.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/features/dashboard/task_management_table.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/features/tasks/task_management_table.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'support/local_test_state.dart';
 
 void main() {

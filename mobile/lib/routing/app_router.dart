@@ -1,3 +1,5 @@
+import '../features/crm/crm_live_workspace.dart' show MyOfflineActivitiesPage;
+import '../features/crm/crm_workspace.dart';
 import '../core/push/push_controller.dart';
 import '../features/settings/push_settings_page.dart';
 import 'package:pandora_mobile/routing/branch_pager.dart';
@@ -15,19 +17,19 @@ import 'package:pandora_mobile/features/common/catalog.dart';
 import 'package:pandora_mobile/features/common/demo_pages.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
-import 'package:pandora_mobile/shared/home_paper_navigation.dart';
-import 'package:pandora_mobile/features/dashboard/member_workspace.dart';
-import 'package:pandora_mobile/features/dashboard/personnel_page.dart';
-import 'package:pandora_mobile/features/dashboard/task_management_page.dart'
+import 'package:pandora_mobile/shared/navigation/home_paper_navigation.dart';
+import 'package:pandora_mobile/features/profile/member_workspace.dart';
+import 'package:pandora_mobile/features/profile/personnel_page.dart';
+import 'package:pandora_mobile/features/tasks/received_tasks_page.dart'
     show ReceivedTasksPage;
-import 'package:pandora_mobile/features/dashboard/task_management_table.dart';
-import 'package:pandora_mobile/features/dashboard/own_profile_page.dart';
-import 'package:pandora_mobile/features/dashboard/diary_composer_sheet.dart';
+import 'package:pandora_mobile/features/tasks/task_management_table.dart';
+import 'package:pandora_mobile/features/profile/own_profile_page.dart';
+import 'package:pandora_mobile/features/logs/diary_composer_sheet.dart';
 import 'package:pandora_mobile/core/state/session_lifecycle.dart';
 import 'package:pandora_mobile/core/config.dart';
-import 'package:pandora_mobile/features/dashboard/management_page.dart';
-import 'package:pandora_mobile/features/dashboard/server_analytics_page.dart';
-import 'package:pandora_mobile/shared/attachment_widgets.dart';
+import 'package:pandora_mobile/features/management/management_page.dart';
+import 'package:pandora_mobile/features/management/server_analytics_page.dart';
+import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'package:pandora_mobile/features/ai_map/ai_job_pages.dart';
 import 'package:pandora_mobile/features/ai_map/ai_map_tools.dart';
 import 'package:pandora_mobile/features/ai_map/long_term_memory_page.dart'
@@ -76,6 +78,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
+      GoRoute(
+        path: '/crm/customers',
+        builder: (_, _) => const CrmWorkspacePage(),
+      ),
+      GoRoute(
+        path: '/me/activities',
+        builder: (_, _) => const MyOfflineActivitiesPage(),
+      ),
       GoRoute(path: '/me/notifications', builder: (_, _) => const PushSettingsPage()),
       GoRoute(path: '/membership-result/:id', builder: (_, s) => MembershipResultPage(s.pathParameters['id']!)),
       GoRoute(

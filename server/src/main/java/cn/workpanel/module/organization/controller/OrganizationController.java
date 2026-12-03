@@ -1,7 +1,7 @@
 package cn.workpanel.module.organization.controller;
 
-import cn.workpanel.Actor;
-import cn.workpanel.Db;
+import cn.workpanel.core.Actor;
+import cn.workpanel.core.Db;
 import cn.workpanel.module.organization.application.OrganizationApplicationService;
 import cn.workpanel.module.organization.application.OrganizationValidation;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,6 +36,12 @@ public class OrganizationController {
             @RequestParam(defaultValue = "false") boolean dispatch, @RequestParam(defaultValue = "0") int cursor, @RequestParam(defaultValue = "30") int limit) {
         return service.people(Actor.current(request), search, dispatch, cursor, limit);
     }
+    /** v1 opt-in task picker: active company members only; paginated minimal work identity, no personal or activity data.
+     * Read only; invalid pagination 400, inactive actor 403, disabled policy 409. */
+    @GetMapping("/task-proposal-people") public Map<String,Object> proposalPeople(HttpServletRequest request,
+        @RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="30") int limit) {
+        return service.proposalPeople(Actor.current(request),search,cursor,limit);
+    }
     /** ACTIVE 非复核人申请公司复核职责：version/reason；已具备409、无效400；当前直属上级批准，员工角色不改变；此职责不授予多级审核权限。 */
     @PostMapping("/reviewer-application") public Map<String, Object> reviewer(HttpServletRequest request, @RequestBody Map<String, Object> body) { return service.reviewer(Actor.current(request), body); }
     /** 管理员申请人员变更：version/reason及组织/角色/状态字段；非法400、范围外404；审核通过前旧值有效，最终版本冲突409。
@@ -47,6 +53,4 @@ public class OrganizationController {
     @GetMapping("/audit") public Map<String, Object> audit(HttpServletRequest request, @RequestParam(defaultValue = "0") int cursor, @RequestParam(defaultValue = "30") int limit) { return service.audit(Actor.current(request), cursor, limit); }
     /** ADMIN只读任务审计：可选taskId及cursor/limit；返回items/total/nextCursor，范围外ID返回空。非法分页400、非管理员403；无版本/幂等键，保留历史前后值。 */
     @GetMapping("/task-audit") public Map<String,Object> taskAudit(HttpServletRequest request,@RequestParam(required=false) String taskId,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="30") int limit) { return service.taskAudit(Actor.current(request),taskId,cursor,limit); }
-    /** 兼容旧审核应用调用点；组织验证统一由应用验证器维护。 */
-    public static void validateUser(Db db, String company, String id, Map<String, Object> candidate) { OrganizationValidation.validateUser(db, company, id, candidate); }
 }

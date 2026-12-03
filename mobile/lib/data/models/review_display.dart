@@ -2,6 +2,12 @@ import 'models.dart';
 
 const _labels = <String, String>{
   'title': '标题',
+  'action': '申请操作',
+  'customerName': '客户',
+  'businessDate': '业务日期',
+  'kind': '类型',
+  'activityStatus': '活动状态',
+  'deliveryStatus': '服务交付',
   'name': '名称',
   'content': '内容',
   'text': '说明',
@@ -68,9 +74,54 @@ const _enums = <String, String>{
   'ACCEPTED': '已验收',
   'ARCHIVED': '已归档',
   'WITHDRAWN': '已撤回',
+  'EDIT': '修改资料',
+  'END_ACTIVITY': '结束活动',
+  'CONFIRM_DELIVERY': '确认交付',
+  'PERFORMANCE': '赛演',
+  'PRIVATE_BANQUET': '私宴',
+  'COMPANY_VISIT': '企业参访',
+  'SALON': '沙龙',
+  'SCHEDULED': '待结束',
+  'ENDED': '已结束',
+  'DELIVERED': '已交付',
 };
 
 String reviewSnapshotText(Object? snapshot, Object? references) {
+  if (snapshot is Map &&
+      const {
+        'PROFILE',
+        'ENTRY_CREATE',
+        'ENTRY_UPDATE',
+      }.contains(snapshot['changeType']) &&
+      snapshot['changes'] is Map) {
+    const labels = {
+      'name': '客户名称',
+      'gender': '性别',
+      'birthDate': '生日',
+      'phone': '电话',
+      'email': '邮箱',
+      'wechat': '微信号',
+      'address': '地址',
+      'creditCode': '信用代码',
+      'industry': '行业',
+      'companyScale': '企业规模',
+      'website': '网站',
+      'companyProfile': '企业简介',
+      'source': '客户来源',
+      'tier': '客户等级',
+      'lifecycleStage': '生命周期',
+      'tags': '标签',
+      'note': '备注',
+      'contacts': '联系人',
+      'title': '条目名称',
+      'content': '条目内容',
+    };
+    final changes = (snapshot['changes'] as Map).entries
+        .where((e) => labels.containsKey(e.key))
+        .map((e) => '${labels[e.key]}：${_customerChangeValue(e.key, e.value)}')
+        .join('\n');
+    return changes.isEmpty ? '无内容' : changes;
+  }
   if (snapshot == null) return '无内容';
   if (snapshot is! Map) return '$snapshot'.trim().isEmpty ? '无内容' : '$snapshot';
   if (snapshot.isEmpty) return '无内容';
@@ -93,6 +144,12 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
       'issuer_id',
       'deleted',
       'deleted_at',
+      'customerId',
+      'customerStatus',
+      'ownerName',
+      'participantDetails',
+      'endedAt',
+      'deliveredAt',
     ].contains(key)) {
       continue;
     }
@@ -148,6 +205,15 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
                 .join('\n');
     } else if (value == null || '$value'.trim().isEmpty) {
       display = '未设置';
+    } else if (key == 'deliveryStatus' && value == 'PENDING') {
+      display = '待交付';
+    } else if ([
+      'action',
+      'kind',
+      'activityStatus',
+      'deliveryStatus',
+    ].contains(key)) {
+      display = _enums['$value'] ?? '$value';
     } else if (['urgency', 'phase', 'status', 'role'].contains(key)) {
       display = _enums['$value'] ?? '状态暂不可用';
     } else {
@@ -157,6 +223,65 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
   }
   if (other) lines.add('其他设置：已记录变更');
   return lines.isEmpty ? '无内容' : lines.join('\n');
+}
+
+String _customerChangeValue(Object? key, Object? value) {
+  const values = {
+    'MICRO': '微型',
+    'SMALL': '小型',
+    'MEDIUM': '中型',
+    'LARGE': '大型',
+    'MALL': '商城',
+    'PARTNER_REFERRAL': '伙伴推荐',
+    'OTHER': '其他',
+    'STANDARD': '标准',
+    'SILVER': '银卡',
+    'GOLD': '金卡',
+    'BLACK_VIP': '黑卡',
+    'STRATEGIC': '战略',
+    'LEAD': '线索',
+    'PROSPECT': '潜在客户',
+    'ACTIVE_CUSTOMER': '活跃客户',
+    'AT_RISK': '流失风险',
+    'DECISION_MAKER': '决策人',
+    'INFLUENCER': '影响人',
+    'PROCUREMENT': '采购',
+    'FINANCE': '财务',
+  };
+  if (key == 'contacts' && value is List) {
+    const labels = {
+      'name': '姓名',
+      'role': '职务',
+      'phone': '电话',
+      'email': '邮箱',
+      'wechat': '微信号',
+      'decisionRole': '决策角色',
+      'isPrimary': '主联系人',
+      'note': '备注',
+    };
+    return value
+        .whereType<Map>()
+        .map(
+          (contact) => [
+            for (final f in labels.entries)
+              if (contact[f.key] != null && contact[f.key] != '')
+                '${f.value}：${contact[f.key] is bool ? (contact[f.key] == true ? '是' : '否') : _customerChangeValue(f.key, contact[f.key])}',
+          ].join(' · '),
+        )
+        .where((text) => text.isNotEmpty)
+        .join('\n');
+  }
+  if (value is List) return value.whereType<String>().join('、');
+  if (value is! String || value.isEmpty) return '未填写';
+  return const {
+        'companyScale',
+        'source',
+        'tier',
+        'lifecycleStage',
+        'decisionRole',
+      }.contains(key)
+      ? values[value] ?? _enums[value] ?? '未指定'
+      : value;
 }
 
 /// 审核模式对应的区块标题；未知或历史模式按直属上级展示。

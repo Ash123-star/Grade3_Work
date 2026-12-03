@@ -1,7 +1,13 @@
 package cn.workpanel.module.task.application;
+import cn.workpanel.core.*;
+import cn.workpanel.module.memory.application.*;
+import cn.workpanel.module.memory.infrastructure.*;
+import cn.workpanel.module.task.controller.*;
+import cn.workpanel.module.task.domain.*;
+import cn.workpanel.module.task.dto.*;
+import cn.workpanel.module.task.infrastructure.*;
 
 import cn.workpanel.*;
-import cn.workpanel.module.task.*;
 import cn.workpanel.module.review.application.ReviewApplicationService;
 import cn.workpanel.shared.application.CurrentActors;
 import org.springframework.stereotype.Service;
@@ -66,5 +72,5 @@ public class TaskMovementApplication {
         return review;
     }
     /** 算法 v1 必须保留供跨部署重放；JSON 数组避免分隔符碰撞。 */
-    String hashV1(String id,int version,int days,String reason,String revision) { return Db.hash(db.write(List.of(id,version,days,reason,revision))); }
+    public String hashV1(String id,int version,int days,String reason,String revision) { return Db.hash(db.write(List.of(id,version,days,reason,revision))); }
 }

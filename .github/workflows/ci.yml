@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'codex/**', 'feature/**', 'fix/**']
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -12,12 +12,47 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  web-build:
-    name: Web build
+  openspec-and-terraform:
+    name: OpenSpec & Terraform
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check core project structure & validate OpenSpec
+        shell: bash
+        run: |
+          test -f openspec/config.yaml
+          test -d openspec/changes
+          test -f AGENTS.md
+          npx --yes @fission-ai/openspec@1.5.0 validate --all --strict
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.11.4'
+          terraform_wrapper: false
+
+      - name: Terraform format and validate
+        shell: bash
+        run: |
+          terraform -chdir=infra/terraform fmt -check -recursive
+          terraform -chdir=infra/terraform init -backend=false -input=false
+          terraform -chdir=infra/terraform validate
+
+  web-ci:
+    name: Web Build & E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -38,12 +73,98 @@ jobs:
       - name: Type-check and build
         run: npm run build
 
-  backend-build:
-    name: Backend package
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Run Admin Console E2E
+        run: npm run test:e2e
+
+      - name: Run CRM E2E
+        run: npm run test:e2e:crm
+
+      - name: Run Legacy Web E2E
+        run: npm run test:e2e:legacy
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-failures-${{ github.run_id }}
+          path: output/web-e2e
+          if-no-files-found: ignore
+          retention-days: 7
+
+  backend-ci:
+    name: Backend Test & Package
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: workpanel_test
+          POSTGRES_USER: workpanel
+          POSTGRES_PASSWORD: workpanel_ci_test_password_2026
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U workpanel -d workpanel_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      neo4j:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/workpanel_ci_test_password_2026
+          NEO4J_server_memory_heap_initial__size: 256m
+          NEO4J_server_memory_heap_max__size: 512m
+          NEO4J_server_memory_pagecache_size: 128m
+        ports:
+          - 7687:7687
+          - 7474:7474
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Wait for Neo4j and start Redis with password
+        shell: bash
+        run: |
+          docker run -d --name ci-redis \
+            -p 127.0.0.1:6379:6379 \
+            redis:7 redis-server --requirepass workpanel_ci_test_password_2026
+          for i in $(seq 1 30); do
+            if docker exec ci-redis redis-cli -a workpanel_ci_test_password_2026 ping 2>/dev/null | grep -q PONG; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec ci-redis redis-cli -a workpanel_ci_test_password_2026 ping | grep -q PONG
+
+          for i in $(seq 1 60); do
+            reply="$(curl -sS --max-time 3 -u neo4j:workpanel_ci_test_password_2026 \
+              -H 'Content-Type: application/json' \
+              -d '{"statements":[{"statement":"RETURN 1"}]}' \
+              http://127.0.0.1:7474/db/neo4j/tx/commit || true)"
+            if [[ "$reply" == *'"errors":[]'* ]]; then
+              echo "Neo4j is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Neo4j did not become ready" >&2
+          exit 1
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -52,51 +173,145 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Compile and package
-        run: mvn -B -f server/pom.xml -DskipTests package
+      - name: Run unit/integration tests and package JAR
+        shell: bash
+        env:
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/workpanel_test
+          DB_USER: workpanel
+          DB_PASSWORD: workpanel_ci_test_password_2026
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: '6379'
+          REDIS_PASSWORD: workpanel_ci_test_password_2026
+          NEO4J_URI: bolt://127.0.0.1:7687
+          NEO4J_PASSWORD: workpanel_ci_test_password_2026
+          MAVEN_OPTS: '-Xms128m -Xmx768m -XX:MaxMetaspaceSize=256m'
+        run: mvn -B -f server/pom.xml clean verify
 
-  openspec:
-    name: OpenSpec structure
+      - name: Upload Surefire reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-surefire-reports-${{ github.run_id }}
+          path: server/target/surefire-reports
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean up Redis container
+        if: always()
+        shell: bash
+        run: docker rm -fv ci-redis || true
+
+  mobile-ci:
+    name: Mobile Analyze & Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Check required OpenSpec files
+      - name: Install SQLite and CJK test fonts
         shell: bash
         run: |
-          test -f openspec/config.yaml
-          test -d openspec/changes
-          test -f AGENTS.md
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev fonts-wqy-zenhei fonts-dejavu-core
 
-  deploy:
-    name: Deploy backend
-    needs: [web-build, backend-build, openspec]
-    # Production currently runs systemd; Compose deployment requires an explicit opt-in.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.DEPLOYMENT_MODE == 'compose'
+      - name: Set up Flutter 3.38.7
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.7'
+          channel: stable
+          cache: true
+
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      - name: Cache sqlite3 native hook asset
+        uses: actions/cache@v4
+        with:
+          path: mobile/.dart_tool/hooks_runner/shared/sqlite3
+          key: sqlite3-linux-x64-${{ hashFiles('mobile/pubspec.lock') }}
+
+      - name: Pre-fetch verified sqlite3 Linux library (avoids unauthenticated hook flakes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="b17729184e5a2818055ecbddd5ed6642521bfe6e56aafa472330e483c0e2e0d2"
+          dest=".dart_tool/hooks_runner/shared/sqlite3/build/download-${expected:0:8}/libsqlite3.so"
+          if [[ -f "$dest" ]] && echo "${expected}  ${dest}" | sha256sum -c --status; then
+            echo "Verified sqlite3 native library already cached."
+            exit 0
+          fi
+          mkdir -p "$(dirname "$dest")"
+          curl --fail --silent --show-error --location --retry 5 --retry-delay 3 \
+            -o "${dest}.tmp" \
+            "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.5.1/libsqlite3.x64.linux.so"
+          echo "${expected}  ${dest}.tmp" | sha256sum -c -
+          mv "${dest}.tmp" "$dest"
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Run Flutter HTTP and Mock regression suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          http_tests=(
+            "test/calendar_notification_refresh_test.dart"
+            "test/recent_logs_acceptance_test.dart"
+            "test/ai_map_ui_test.dart"
+            "test/ai_workbench_test.dart"
+            "test/member_workspace_contract_test.dart"
+            "test/attachment_assignment_http_test.dart"
+            "test/read_http_contract_test.dart"
+            "test/task_label_selector_test.dart"
+            "test/holiday_http_test.dart"
+            "test/notification_page_http_test.dart"
+            "test/live_notifications_contract_test.dart"
+            "test/push_notifications_test.dart"
+            "test/crm_release_entry_test.dart"
+          )
+
+          echo "=== Running Flutter HTTP tests (USE_MOCK=false) ==="
+          flutter test --no-pub --dart-define=USE_MOCK=false "${http_tests[@]}" --reporter compact
+
+          mock_tests=()
+          for f in test/*_test.dart; do
+            is_http=0
+            for h in "${http_tests[@]}"; do
+              if [[ "$f" == "$h" && "$f" != "test/live_notifications_contract_test.dart" ]]; then
+                is_http=1
+                break
+              fi
+            done
+            if [[ "$is_http" -eq 0 ]]; then
+              mock_tests+=("$f")
+            fi
+          done
+
+          echo "=== Running Flutter Mock tests (USE_MOCK=true) ==="
+          flutter test --no-pub --dart-define=USE_MOCK=true "${mock_tests[@]}" --reporter compact
+
+  ci-gate:
+    name: CI Gate
+    needs: [openspec-and-terraform, web-ci, backend-ci, mobile-ci]
+    if: always()
     runs-on: ubuntu-latest
-    environment: production
     steps:
-      - name: Configure SSH
+      - name: Verify all CI jobs succeeded
         shell: bash
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
-          test -n "$DEPLOY_HOST"
-          test -n "$DEPLOY_SSH_KEY"
-          install -d -m 700 "$HOME/.ssh"
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
-          chmod 600 "$HOME/.ssh/deploy_key"
-          ssh-keyscan -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts"
-
-      - name: Deploy with Docker Compose
-        shell: bash
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
-        run: |
-          test -n "$DEPLOY_USER"
-          remote_path="${DEPLOY_PATH:-\$HOME/Grade3_Work}"
-          ssh -i "$HOME/.ssh/deploy_key" "$DEPLOY_USER@$DEPLOY_HOST" "set -e; cd $remote_path; git fetch origin main; git checkout main; git pull --ff-only origin main; docker compose --env-file deploy/backend/.env -f deploy/backend/compose.yaml --profile https up -d --build --wait --wait-timeout 300"
+          if [[ "${{ needs.openspec-and-terraform.result }}" != "success" ]] ||
+             [[ "${{ needs.web-ci.result }}" != "success" ]] ||
+             [[ "${{ needs.backend-ci.result }}" != "success" ]] ||
+             [[ "${{ needs.mobile-ci.result }}" != "success" ]]; then
+            echo "One or more CI jobs failed:"
+            echo "  openspec-and-terraform: ${{ needs.openspec-and-terraform.result }}"
+            echo "  web-ci:                 ${{ needs.web-ci.result }}"
+            echo "  backend-ci:             ${{ needs.backend-ci.result }}"
+            echo "  mobile-ci:              ${{ needs.mobile-ci.result }}"
+            exit 1
+          fi
+          echo "All CI gates passed."

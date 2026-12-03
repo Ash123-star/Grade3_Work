@@ -328,7 +328,7 @@ void main() {
     'actual hierarchical graph renders at360dp text1.5 with complete list',
     (t) async {
       for (final (family, path) in [
-        ('Roboto', 'C:/Windows/Fonts/msyh.ttc'),
+        ('Roboto', systemUiFontPath),
         ('MaterialIcons', materialIconsFontPath),
       ]) {
         await (FontLoader(family)..addFont(

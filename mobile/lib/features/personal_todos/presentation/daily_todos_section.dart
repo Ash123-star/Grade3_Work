@@ -1,5 +1,5 @@
 import '../../../core/state/providers.dart';
-import '../../../shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/calendar/civil_date.dart';

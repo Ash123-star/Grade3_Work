@@ -10,14 +10,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pandora_mobile/app.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 
 // Actual Flutter rendering with isolated reference fixture data. No prototype SVG used.
 void main() {
   testWidgets('render sixteen reference screens with Chinese system font', (
     tester,
   ) async {
-    final font = File('C:/Windows/Fonts/msyh.ttc');
+    final font = File(systemUiFontPath);
     if (!font.existsSync()) {
       fail('Screenshot evidence needs a readable CJK font.');
     }

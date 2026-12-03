@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pandora_mobile/app.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 import 'package:pandora_mobile/features/calendar/calendar_content.dart';
 import 'package:pandora_mobile/features/calendar/calendar_interaction.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
@@ -66,7 +66,7 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({});
     for (final (family, path) in [
-      ('Roboto', 'C:/Windows/Fonts/msyh.ttc'),
+      ('Roboto', systemUiFontPath),
       ('MaterialIcons', materialIconsFontPath),
     ]) {
       await (FontLoader(family)..addFont(
@@ -224,7 +224,7 @@ void main() {
         ..addFont(
           Future.value(
             ByteData.sublistView(
-              File('C:/Windows/Fonts/msyh.ttc').readAsBytesSync(),
+              File(systemUiFontPath).readAsBytesSync(),
             ),
           ),
         );

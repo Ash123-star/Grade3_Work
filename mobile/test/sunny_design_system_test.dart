@@ -1,23 +1,19 @@
-import 'support/flutter_sdk_assets.dart';
-import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 import 'package:pandora_mobile/features/calendar/calendar_content.dart';
 import 'support/local_test_state.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
-import 'package:pandora_mobile/shared/sunny_button.dart';
-import 'package:pandora_mobile/shared/sunny_widgets.dart';
-import 'package:pandora_mobile/shared/paper_layout.dart';
-import 'package:pandora_mobile/shared/page_states.dart';
-import 'package:pandora_mobile/shared/generated_assets.dart';
+import 'package:pandora_mobile/shared/widgets/sunny_button.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/widgets/page_states.dart';
+import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/shared/widgets.dart' show notice;
-import 'package:pandora_mobile/shared/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
 
 Widget host(Widget child, {bool reduceMotion = false, double scale = 1}) =>
@@ -177,7 +173,7 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(DogPose), findsNothing);
+    expect(find.byType(SunshineMascot), findsNothing);
     expect(find.text('无权访问'), findsOneWidget);
   });
 
@@ -197,14 +193,13 @@ void main() {
     await t.pump();
     expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
     expect(find.text('草稿已加密保存到此设备'), findsOneWidget);
-    expect(find.byType(TuantuanSkin), findsNothing);
     notice(context, '修订已提交，等待复核');
     await t.pump();
     expect(find.byIcon(Icons.info_outline_rounded), findsOneWidget);
     expect(find.byIcon(Icons.check_circle_outline_rounded), findsNothing);
     expect(find.text('修订已提交，等待复核'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
-    expect(find.byType(DogPose), findsNothing);
+    expect(find.byType(SunshineMascot), findsNothing);
     final box = t.getRect(find.byKey(const ValueKey('app-bottom-notice')));
     expect(box.bottom, greaterThan(500));
     expect(box.height, lessThanOrEqualTo(80));
@@ -283,168 +278,9 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(TuantuanSkin), findsNothing);
       expect(find.text('plain'), findsOneWidget);
       expect(find.text('illustrated'), findsOneWidget);
       expect(find.byType(Material), findsWidgets);
     },
   );
-
-  testWidgets('render component states and all six original poses', (t) async {
-    final font = FontLoader('Roboto')
-      ..addFont(
-        Future.value(
-          ByteData.sublistView(
-            File('C:/Windows/Fonts/msyh.ttc').readAsBytesSync(),
-          ),
-        ),
-      );
-    final icons = FontLoader('MaterialIcons')
-      ..addFont(
-        Future.value(
-          ByteData.sublistView(File(materialIconsFontPath).readAsBytesSync()),
-        ),
-      );
-    await font.load();
-    await icons.load();
-    t.view.physicalSize = const Size(390, 844);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final boundary = GlobalKey();
-    Future<void> capture(String name) async {
-      final render =
-          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      await t.runAsync(() async {
-        final bitmap = await render.toImage(pixelRatio: 1);
-        final bytes = await bitmap.toByteData(format: ui.ImageByteFormat.png);
-        final output = File('../output/flutter-evidence/$name.png');
-        output.parent.createSync(recursive: true);
-        output.writeAsBytesSync(bytes!.buffer.asUint8List());
-        bitmap.dispose();
-      });
-    }
-
-    for (final scale in [1.0, 1.5]) {
-      await t.pumpWidget(
-        host(
-          RepaintBoundary(
-            key: boundary,
-            child: ColoredBox(
-              color: SunnyPalette.paper,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      '阳光纸张 · 动漫橙',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    for (final pair in [
-                      [
-                        BuddyPose.welcome,
-                        BuddyPose.writing,
-                        BuddyPose.explaining,
-                      ],
-                      [BuddyPose.success, BuddyPose.empty, BuddyPose.retry],
-                    ])
-                      Row(
-                        children: [
-                          for (final pose in pair)
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  WorkBuddy(size: 48, pose: pose),
-                                  Text(
-                                    pose.name,
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    const SizedBox(height: 16),
-                    SunnyPrimaryButton(
-                      onPressed: () {},
-                      child: const Text('提交日志'),
-                    ),
-                    const SizedBox(height: 12),
-                    const SunnyPrimaryButton(
-                      onPressed: null,
-                      child: Text('无派发权限'),
-                    ),
-                    const SizedBox(height: 12),
-                    SunnyPrimaryButton(
-                      onPressed: () {},
-                      loading: true,
-                      child: const Text('保存建议草稿'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          scale: scale,
-        ),
-      );
-      await t.pump();
-      expect(t.takeException(), isNull);
-      await capture(
-        scale == 1 ? '41-sunny-component-states' : '42-sunny-states-large-text',
-      );
-    }
-    await t.pumpWidget(
-      host(
-        RepaintBoundary(
-          key: boundary,
-          child: ColoredBox(
-            color: SunnyPalette.paper,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SunnyWelcome(
-                    title: '先核对来源',
-                    subtitle: '建议需人工确认',
-                    pose: BuddyPose.explaining,
-                  ),
-                  const SizedBox(height: 16),
-                  const TextField(
-                    decoration: InputDecoration(
-                      labelText: '今日工作',
-                      errorText: '请填写今日工作',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  PillTabs(
-                    labels: const ['日', '周', '月'],
-                    selected: 1,
-                    onChanged: (_) {},
-                  ),
-                  const SizedBox(height: 16),
-                  const PaperSurface(child: Text('候选已提交 · 等待独立复核')),
-                  const SizedBox(height: 16),
-                  const ErrorPanel('提交失败，内容仍在编辑器中'),
-                ],
-              ),
-            ),
-          ),
-        ),
-        scale: 1.5,
-      ),
-    );
-    await t.pump();
-    expect(t.takeException(), isNull);
-    await capture('43-sunny-field-and-state');
-    await t.pumpWidget(const SizedBox.shrink());
-  });
 }

@@ -1,8 +1,8 @@
 import 'package:pandora_mobile/core/errors/api_failure.dart';
-import 'package:pandora_mobile/data/repositories/mock_repository.dart';
+import 'package:pandora_mobile/mock/mock_repository.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pandora_mobile/data/models/identity_card.dart';
+import 'package:pandora_mobile/mock/identity_card.dart';
 
 void main() {
   test('mock profile derives age, masks ID and rejects age writes', () async {
