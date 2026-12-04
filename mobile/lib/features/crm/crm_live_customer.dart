@@ -20,6 +20,11 @@ String _shown(CrmRow row, String key, [String fallback = '未填写']) {
   return value.isEmpty ? fallback : value;
 }
 
+Widget _contactLine(String label, String value) => Padding(
+  padding: const EdgeInsets.only(top: 8),
+  child: crmText('$label：$value', 14),
+);
+
 String _businessDay(Object? value) {
   final date = DateTime.tryParse('${value ?? ''}');
   if (date == null) return '未记录';
@@ -279,8 +284,58 @@ class _CustomerState extends State<_Customer> {
   Widget archive(CrmRow row, CrmRow data) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (row['kind'] != 'INDIVIDUAL' && row.containsKey('contacts')) ...[
+        crmSection('企业联系人'),
+        if (crmRows(row['contacts']).isEmpty) crmHint('暂无可见的企业联系人'),
+        for (final primary in [true, false])
+          for (final (index, contact) in crmRows(row['contacts']).indexed)
+            if ((contact['isPrimary'] == true) == primary) ...[
+              CrmSurface(
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          crmText(_shown(contact, 'name'), 18, bold: true),
+                          if (primary) crmStatusPill('主联系人', accent: true),
+                          if (contact['decisionRole'] != null)
+                            crmStatusPill(
+                              _contactFields
+                                      .firstWhere(
+                                        (f) => f.key == 'decisionRole',
+                                      )
+                                      .choices[contact['decisionRole']] ??
+                                  '未指定',
+                            ),
+                        ],
+                      ),
+                      _contactLine('职务', _shown(contact, 'role')),
+                      _contactLine('电话', _shown(contact, 'phone')),
+                      _contactLine('邮箱', _shown(contact, 'email')),
+                      if (contact['wechat'] != null)
+                        _contactLine('微信', _shown(contact, 'wechat')),
+                      if (contact['note'] != null)
+                        _contactLine('备注', _shown(contact, 'note')),
+                      if (!widget.scope.founder && row['status'] != 'ARCHIVED')
+                        CrmButton(
+                          '申请修改此联系人',
+                          () => requestContact(data, index),
+                          plain: true,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              crmGap,
+            ],
+      ],
       crmSection(
-        '客户资料',
+        row['kind'] == 'ENTERPRISE' ? '企业资料' : '客户资料',
         action: widget.scope.founder
             ? CrmButton('编辑档案', () => edit(row), plain: true)
             : (data['editableFields'] as List? ?? []).any(
@@ -293,18 +348,18 @@ class _CustomerState extends State<_Customer> {
               )
             : null,
       ),
-      if ([
-        'ownerName',
-        'phone',
-        'email',
-        'externalId',
-        'note',
-      ].any(row.containsKey))
+      if (['phone', 'email', 'externalId', 'note'].any(row.containsKey))
         crmFields([
-          if (row.containsKey('ownerName'))
-            ('业务负责人', _shown(row, 'ownerName', '未分配')),
-          if (row.containsKey('phone')) ('联系电话', _shown(row, 'phone')),
-          if (row.containsKey('email')) ('联系邮箱', _shown(row, 'email')),
+          if (row.containsKey('phone'))
+            (
+              row['kind'] == 'ENTERPRISE' ? '企业联系电话' : '联系电话',
+              _shown(row, 'phone'),
+            ),
+          if (row.containsKey('email'))
+            (
+              row['kind'] == 'ENTERPRISE' ? '企业联系邮箱' : '联系邮箱',
+              _shown(row, 'email'),
+            ),
           if (row.containsKey('externalId'))
             ('商城外部 ID', _shown(row, 'externalId', '未设置')),
           if (row.containsKey('note')) ('备注', _shown(row, 'note', '无')),
@@ -328,41 +383,9 @@ class _CustomerState extends State<_Customer> {
                 _formText(row[f.key]).isNotEmpty)
               (f.label, f.choices[row[f.key]] ?? _formText(row[f.key])),
         ]),
-      if (row.containsKey('contacts')) ...[
-        crmSection('企业联系人'),
-        if (crmRows(row['contacts']).isEmpty) crmHint('暂无联系人'),
-        for (final contact in crmRows(row['contacts']))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: crmFields([
-              ('姓名', crmValue(contact, 'name')),
-              ('职务', _shown(contact, 'role')),
-              ('电话', _shown(contact, 'phone')),
-              ('邮箱', _shown(contact, 'email')),
-              if (contact['wechat'] != null) ('微信', _shown(contact, 'wechat')),
-              if (contact['decisionRole'] != null)
-                (
-                  '决策角色',
-                  _contactFields
-                          .firstWhere((f) => f.key == 'decisionRole')
-                          .choices[contact['decisionRole']] ??
-                      '未指定',
-                ),
-              if (contact['isPrimary'] == true) ('主联系人', '是'),
-              if (contact['note'] != null) ('备注', _shown(contact, 'note')),
-            ]),
-          ),
-        if (!widget.scope.founder && row['status'] != 'ARCHIVED')
-          Wrap(
-            children: [
-              for (final (index, contact) in crmRows(row['contacts']).indexed)
-                CrmButton(
-                  '申请修改联系人 ${_shown(contact, 'name')}',
-                  () => requestContact(data, index),
-                  plain: true,
-                ),
-            ],
-          ),
+      if (row.containsKey('ownerName')) ...[
+        crmSection('我方跟进信息'),
+        crmFields([('我方跟进负责人', _shown(row, 'ownerName', '未分配'))]),
       ],
       crmSection(
         '补充资料',

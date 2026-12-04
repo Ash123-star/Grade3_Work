@@ -587,8 +587,8 @@ class _ProfileFormState extends State<_ProfileForm> {
               if (field.key == 'creditCode') crmSection('企业信息'),
               _field(field, text[field.key]!, !busy),
             ],
-            crmSection('业务负责人'),
-            CrmButton(ownerName ?? '选择业务负责人', busy ? null : pickOwner),
+            crmSection('我方跟进负责人'),
+            CrmButton(ownerName ?? '选择我方跟进负责人', busy ? null : pickOwner),
             if (ownerId != null)
               CrmButton(
                 '清除负责人',

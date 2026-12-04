@@ -1,6 +1,6 @@
 import {orderStatuses} from '../commerce/api';
 export type CustomerType='INDIVIDUAL'|'ENTERPRISE';
-export const labels:Record<string,string>={kind:'客户类型',name:'客户名称',gender:'性别',birthDate:'生日',phone:'联系电话',email:'联系邮箱',wechat:'微信号',address:'地址',creditCode:'信用代码',industry:'行业',companyScale:'企业规模',website:'网站',companyProfile:'企业简介',source:'来源',tier:'等级',lifecycleStage:'生命周期',tags:'标签',externalId:'商城外部编号',note:'备注',ownerName:'主跟进人',ownerId:'负责人',contacts:'企业联系人',lastFollowUpAt:'最近跟进时间',status:'状态',title:'标题',content:'内容'};
+export const labels:Record<string,string>={kind:'客户类型',name:'客户名称',gender:'性别',birthDate:'生日',phone:'联系电话',email:'联系邮箱',wechat:'微信号',address:'地址',creditCode:'信用代码',industry:'行业',companyScale:'企业规模',website:'网站',companyProfile:'企业简介',source:'来源',tier:'等级',lifecycleStage:'生命周期',tags:'标签',externalId:'商城外部编号',note:'备注',ownerName:'我方跟进负责人',ownerId:'我方跟进负责人',contacts:'企业联系人',lastFollowUpAt:'最近跟进时间',status:'状态',title:'标题',content:'内容'};
 export const options:Record<string,Record<string,string>>={
   kind:{INDIVIDUAL:'个人客户',ENTERPRISE:'企业客户'},status:{ACTIVE:'有效',ARCHIVED:'归档'},gender:{男:'男',女:'女'},
   companyScale:{MICRO:'微型',SMALL:'小型',MEDIUM:'中型',LARGE:'大型'},source:{MALL:'商城',PERFORMANCE:'赛演',PRIVATE_BANQUET:'私宴',COMPANY_VISIT:'参访',SALON:'沙龙',PARTNER_REFERRAL:'伙伴推荐',OTHER:'其他'},

@@ -12,7 +12,7 @@ const groups=[
  ['基础身份与联系',['kind','name','gender','birthDate','phone','email','wechat','address']],
  ['商业属性',['source','tier','lifecycleStage','tags','externalId','status','note']],
  ['企业资料',['creditCode','industry','companyScale','website','companyProfile','contacts']],
- ['主跟进人',['ownerId']],
+ ['我方跟进负责人',['ownerId']],
 ] as const;
 const visibleGroups=computed(()=>groups.map(([title,keys])=>({title,keys:keys.filter(k=>fields.value.includes(k))})).filter(g=>g.keys.length));
 const limits:Record<string,number>={name:200,phone:32,email:200,wechat:64,address:255,creditCode:18,industry:64,website:255,companyProfile:1000,externalId:200,note:2000};

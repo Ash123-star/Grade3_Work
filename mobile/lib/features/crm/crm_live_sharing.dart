@@ -8,7 +8,7 @@ const _shareFields = {
   'externalId': '商城外部编号',
   'note': '备注',
   'status': '客户状态',
-  'ownerName': '业务负责人',
+  'ownerName': '我方跟进负责人',
   'ownerId': '负责人关联信息',
   'contacts': '企业联系人',
   'gender': '性别',

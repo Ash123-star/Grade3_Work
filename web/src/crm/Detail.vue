@@ -14,7 +14,19 @@ const tabs:Record<string,string>={profile:'档案与联系人',entries:'补充�
 const tab=String(route.query.tab||'profile'),data=ref<Row>(),editing=ref(false),entry=ref<Row>(),reason=ref(''),notice=ref('');
 const stage=ref(''),note=ref(''),method=ref('OTHER'),next=ref(''),uploads=ref<{file:File;id?:string}[]>([]),uploaded=ref(0);
 const rows=ref<Row[]>([]),offset=ref(0),total=ref(0),active=computed(()=>data.value?.customer.status!=='ARCHIVED');
-const profileFields=computed(()=>Object.entries(data.value?.customer??{}).filter(([field])=>labels[field]&&field!=='contacts'));
+const contacts=computed<Row[]>(()=>[...(data.value?.customer.contacts??[])].sort((a,b)=>Number(b.isPrimary===true)-Number(a.isPrimary===true)));
+const profileGroups=computed(()=>{
+ const customer=data.value?.customer??{},enterprise=customer.kind==='ENTERPRISE';
+ const groups=[
+  {title:enterprise?'企业资料':'个人资料',fields:enterprise?['industry','companyScale','creditCode','website','address','companyProfile']:['gender','birthDate','address']},
+  {title:enterprise?'企业联系渠道':'客户联系渠道',fields:['phone','email','wechat']},
+  {title:'合作信息',fields:['source','externalId','tags','note']},
+  {title:'我方跟进信息',fields:['ownerName','lastFollowUpAt']},
+ ];
+ return groups.map(group=>({...group,fields:group.fields.filter(field=>Object.prototype.hasOwnProperty.call(customer,field))})).filter(group=>group.fields.length);
+});
+const longFields=new Set(['companyProfile','note','address','tags']);
+function profileLabel(field:string){return data.value?.customer.kind==='ENTERPRISE'&&['phone','email'].includes(field)?'企业'+labels[field]:labels[field]}
 const directoryQuery=Object.fromEntries(directoryKeys.filter(k=>typeof route.query[k]==='string').map(k=>[k,route.query[k]]));
 const contactLabels={role:'职务',phone:'电话',email:'邮箱',wechat:'微信号',note:'备注'};
 let key=commandKey();
@@ -33,14 +45,14 @@ function progress(){void run(async()=>{uploaded.value=0;for(const u of uploads.v
  await call(base+'/progress',body,'POST',key(body));key=commandKey();uploads.value=[];stage.value='';note.value='';next.value='';notice.value='跟进已记录';await load()})}
 function attachment(f:Row){void run(async()=>{try{await download('/attachments/'+encodeURIComponent(f.id),f.filename)}catch(e){if(e instanceof RequestError&&e.status===404)await load();throw e}})}
 </script>
-<template><RouterLink :to="{path:'/crm',query:directoryQuery}">返回目录</RouterLink><p v-if="error" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
-<template v-if="data"><header><h1>{{data.customer.name||'客户 #'+id}}</h1><div class="crm-actions"><span v-for="k in ['kind','tier','lifecycleStage','lastFollowUpAt'].filter(k=>data!.customer[k])" :key="k">{{show(k,data.customer[k])}}</span></div></header>
-<nav class="crm-actions workspace-nav"><RouterLink v-for="(label,k) in tabs" :key="k" :aria-current="k===tab?'page':undefined" :to="{path:route.path,query:{...directoryQuery,tab:k}}">{{label}}</RouterLink></nav>
-<section v-if="tab==='profile'"><dl class="crm-facts"><template v-for="[field,value] in profileFields" :key="field"><div><dt>{{labels[field]}}</dt><dd>{{show(field,value)}}</dd></div></template></dl>
-<section v-if="data.customer.kind!=='INDIVIDUAL'&&Array.isArray(data.customer.contacts)"><h2>企业联系人</h2><p v-if="!data.customer.contacts.length">暂无可见联系人</p>
-<article v-for="contact in data.customer.contacts" :key="contact.id" class="crm-contact"><h3>{{contact.name}} <span v-if="contact.isPrimary" class="crm-status">主联系人</span><span v-if="contact.decisionRole" class="crm-status">{{show('decisionRole',contact.decisionRole)}}</span></h3>
-<dl class="crm-facts"><template v-for="(label,field) in contactLabels" :key="field"><div v-if="contact[field]"><dt>{{label}}</dt><dd>{{contact[field]}}</dd></div></template></dl></article></section>
-<button v-if="founder||(active&&data.editableFields?.length)" @click="editing=true">{{founder?'编辑资料':'提交信息修改申请'}}</button>
+<template><div class="crm-detail"><RouterLink class="detail-back" :to="{path:'/crm',query:directoryQuery}">‹ 返回客户目录</RouterLink><p v-if="error" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
+<template v-if="data"><header class="detail-header"><div><h1>{{data.customer.name||'客户 #'+id}}</h1><div class="detail-badges"><span v-for="k in ['kind','tier','lifecycleStage','status'].filter(k=>data!.customer[k])" :key="k">{{show(k,data.customer[k])}}</span></div></div><button v-if="tab==='profile'&&(founder||(active&&data.editableFields?.length))" class="crm-button-primary" @click="editing=true">{{founder?'编辑资料':'提交信息修改申请'}}</button></header>
+<nav class="crm-actions workspace-nav detail-tabs" aria-label="客户业务分区"><RouterLink v-for="(label,k) in tabs" :key="k" :aria-current="k===tab?'page':undefined" :to="{path:route.path,query:{...directoryQuery,tab:k}}">{{label}}</RouterLink></nav>
+<section v-if="tab==='profile'" class="detail-profile">
+<section v-if="data.customer.kind!=='INDIVIDUAL'&&Array.isArray(data.customer.contacts)" class="detail-contacts"><div class="detail-section-heading"><h2>企业联系人</h2><span>客户方对接人员</span></div><p v-if="!data.customer.contacts.length" class="detail-empty">暂无可见联系人</p>
+<div class="detail-contact-grid"><article v-for="contact in contacts" :key="contact.id" class="detail-contact" :class="{'is-primary':contact.isPrimary}"><div class="detail-contact-heading"><h3>{{contact.name}}</h3><span v-if="contact.isPrimary" class="detail-tag">主联系人</span><span v-if="contact.decisionRole" class="detail-tag">{{show('decisionRole',contact.decisionRole)}}</span></div>
+<dl class="detail-facts"><template v-for="(label,field) in contactLabels" :key="field"><div v-if="contact[field]" :class="{'detail-wide':field==='note'}"><dt>{{label}}</dt><dd>{{contact[field]}}</dd></div></template></dl></article></div></section>
+<div class="detail-panels"><section v-for="group in profileGroups" :key="group.title" class="detail-panel"><h2>{{group.title}}</h2><dl class="detail-facts"><div v-for="field in group.fields" :key="field" :class="{'detail-wide':longFields.has(field)}"><dt>{{profileLabel(field)}}</dt><dd v-if="field==='tags'&&Array.isArray(data.customer[field])" class="detail-tags"><span v-for="tag in data.customer[field]" :key="tag" class="detail-tag">{{tag}}</span><span v-if="!data.customer[field].length">未填写</span></dd><dd v-else>{{show(field,data.customer[field])}}</dd></div></dl></section></div>
 <ProfileEditor v-if="editing" :profile="data.customer" :version="data.expectedVersion" :editable="founder?undefined:data.editableFields" @saved="saved" @close="editing=false"/></section>
 <section v-else-if="tab==='entries'"><h2>补充条目</h2><p v-if="!data.entries.length">暂无可见条目</p><article v-for="e in data.entries" :key="e.id"><h3>{{e.title}}</h3><p>{{e.content}}</p><button v-if="active" @click="entry={...e};reason=''">{{founder?'编辑条目':'申请修改条目'}}</button></article><button v-if="active" @click="entry={title:'',content:''};reason=''">{{founder?'新增条目':'提议新增补充条目'}}</button>
 <form v-if="entry" @submit.prevent="saveEntry"><label>标题<input v-model.trim="entry.title" required maxlength="100"></label><label>内容<textarea v-model.trim="entry.content" required maxlength="4000"/></label><label v-if="!founder">修改理由<textarea required v-model.trim="reason"/></label><button :disabled="busy">{{founder?'保存条目':'提交审核'}}</button><button type="button" @click="entry=undefined">取消</button></form></section>
@@ -52,4 +64,33 @@ function attachment(f:Row){void run(async()=>{try{await download('/attachments/'
 <table v-if="tab==='orders'&&rows.length"><thead><tr><th>订单号</th><th>状态</th><th>原始订单金额（非实收）</th><th>下单时间</th><th>导入批次 / 行号</th></tr></thead><tbody><tr v-for="r in rows" :key="r.externalOrderId"><td>{{r.externalOrderId}}</td><td>{{show('orderStatus',r.status)}}</td><td>{{r.amount}} {{r.currency}}</td><td>{{show('orderedAt',r.orderedAt)}}</td><td>{{r.importId}} / {{r.sourceRow}}</td></tr></tbody></table>
 <template v-if="tab==='deliveries'"><details v-for="r in rows" :key="r.id"><summary>{{r.title}} · {{r.businessDate}}</summary><p>{{r.ownerName}} · {{(r.participantDetails||[]).map((v:Row)=>v.name).join('、')}} · {{show('activityStatus',r.activityStatus)}} / {{show('deliveryStatus',r.deliveryStatus)}}</p></details></template>
 <button v-if="offset" @click="run(()=>page(offset-20))">上一页</button><button v-if="offset+20<total" @click="run(()=>page(offset+20))">下一页</button></template>
-<Reviews v-else-if="tab==='reviews'" :customer="id"/></template></template>
+<Reviews v-else-if="tab==='reviews'" :customer="id"/></template></div></template>
+<style scoped>
+.crm-detail{max-width:1180px;margin-inline:auto;min-width:0}
+.detail-back{display:inline-block;margin-bottom:18px;font-size:14px;text-decoration:none}
+.detail-header{display:flex;justify-content:space-between;align-items:center;gap:24px;margin-bottom:22px}
+.detail-header h1{font-size:28px;line-height:1.4;margin:0 0 12px;overflow-wrap:anywhere}
+.detail-header button{flex-shrink:0}
+.detail-badges,.detail-tags,.detail-contact-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.detail-badges span,.detail-tag{display:inline-flex;background:#edf3ef;color:#416457;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:500;line-height:1.6}
+.detail-tabs{flex-wrap:nowrap;overflow-x:auto;gap:8px;margin-bottom:24px;padding:0 0 12px}
+.detail-tabs a{white-space:nowrap;text-decoration:none;font-size:14px;min-height:44px;display:flex;align-items:center}
+.detail-profile{display:grid;gap:24px}
+.detail-section-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:12px;margin-bottom:14px}
+.detail-section-heading h2,.detail-panel h2{font-size:17px;margin:0}
+.detail-section-heading>span{color:#76847c;font-size:13px}
+.detail-contact-grid,.detail-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.detail-contact,.detail-panel{min-width:0;background:#fff;border:1px solid #dfe6df;border-radius:14px;padding:22px}
+.detail-contact.is-primary{border-top:3px solid #28775f;padding-top:20px}
+.detail-contact-heading h3{font-size:19px;line-height:1.5;margin:0 4px 0 0}
+.detail-contact-heading{margin-bottom:18px}
+.detail-panel h2{padding-bottom:14px;border-bottom:1px solid #edf0eb;margin-bottom:18px}
+.detail-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 24px;margin:0}
+.detail-facts>div{min-width:0}
+.detail-facts dt{font-size:12px;color:#75827a;margin-bottom:6px}
+.detail-facts dd{margin:0;font-size:14px;font-weight:400;color:#293d35;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}
+.detail-facts .detail-wide{grid-column:1/-1}
+.detail-empty{margin:0;padding:24px;background:#fff;border:1px dashed #dfe6df;border-radius:14px;color:#75827a;font-size:14px}
+@media(max-width:1000px){.detail-contact-grid,.detail-panels{grid-template-columns:1fr}.detail-header h1{font-size:24px}}
+@media(max-width:600px){.detail-header{align-items:flex-start;flex-direction:column;gap:14px}.detail-contact,.detail-panel{padding:18px}.detail-contact.is-primary{padding-top:16px}.detail-facts{grid-template-columns:1fr}.detail-tabs{max-width:100%}}
+</style>
