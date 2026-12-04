@@ -191,7 +191,7 @@ class DeliveryIntegrationTest {
         assertEquals(0, call(200, "GET", "/reviews", "reviewer", null, null).path("total").asInt());
         decide(403, review, "reviewer", true, 1, "");
         var reroute = call(200, "POST", "/reviews/" + review + "/reroute", "applicant", null, null);
-        assertFalse(reroute.path("reviewer_configured").asBoolean());
+        assertEquals(uid("founder"),reroute.path("reviewer_id").asText());
         assertEquals(1, detail(id).path("version").asInt());
         db.update("UPDATE users SET role='ADMIN' WHERE id=?", uid("reviewer"));
         call(200, "POST", "/reviews/" + review + "/reroute", "applicant", null, null);
@@ -250,17 +250,90 @@ class DeliveryIntegrationTest {
         assertEquals(2, detail(id).path("version").asInt());
     }
 
-    @Test void founderHasReadOnlyAccessAndEmployeesReadOnlyOwnParticipatedDeliveries() throws Exception {
-        String customer = customer("applicant");
-        String id = call(201, "POST", DELIVERIES, "applicant", record(customer), "role-read").path("id").asText();
+    JsonNode activityPreview(String csv, String who) throws Exception {
+        String boundary="activity-import";
+        var upload=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/offline-activities/imports/preview"))
+            .header("Authorization","Bearer "+tokens.get(who)).header("Content-Type","multipart/form-data; boundary="+boundary)
+            .POST(HttpRequest.BodyPublishers.ofString("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"activities.csv\"\r\n\r\n"+csv+"\r\n--"+boundary+"--\r\n")).build();
+        var response=http.send(upload,HttpResponse.BodyHandlers.ofString());assertEquals(200,response.statusCode(),response.body());
+        return json.readTree(response.body());
+    }
 
-        // Founder can read company deliveries, employees, and detail, but cannot create or mutate
+    @Test void activityReplayReturnsOriginalReceiptAndAllDuplicateFileCreatesNoBatch() throws Exception {
+        String csv="活动编码,业务类型,活动名称,活动日期,地点,说明\nREPLAY,沙龙,冬季沙龙,2026-12-04,上海,\nBAD,私宴,坏日期,2026-02-31,,";
+        var preview=activityPreview(csv,"applicant");
+        assertFalse(preview.path("replayed").asBoolean());
+        var receipt=call(200,"POST","/offline-activities/imports/"+preview.path("id").asText()+"/confirm","applicant",Map.of("skipInvalid",true),"import");
+        var replay=activityPreview(csv,"reviewer");
+        assertTrue(replay.path("replayed").asBoolean());
+        assertEquals(receipt.path("importId"),replay.path("importId"));
+        assertEquals(1,replay.path("applied").asInt());
+        assertEquals(1,replay.path("skipped").asInt());
+        var confirmed=call(200,"POST","/offline-activities/imports/"+replay.path("id").asText()+"/confirm","reviewer",Map.of("skipInvalid",true),"replay");
+        assertEquals(receipt.path("importId"),confirmed.path("importId"));
+        assertTrue(confirmed.path("replayed").asBoolean());
+
+        // A new file hash containing only existing activities must roll back its empty batch.
+        var duplicates=activityPreview(csv.substring(0,csv.indexOf("\nBAD"))+"\n","applicant");
+        assertFalse(duplicates.path("replayed").asBoolean());
+        assertFalse(duplicates.has("importId"));
+        assertEquals(0,duplicates.path("ready").asInt());
+        call(400,"POST","/offline-activities/imports/"+duplicates.path("id").asText()+"/confirm","applicant",Map.of("skipInvalid",true),"duplicates");
+        assertEquals(1,db.count("SELECT count(*) FROM offline_activity_imports WHERE company_id=?",company));
+        assertEquals(1,db.count("SELECT count(*) FROM offline_activities WHERE company_id=?",company));
+
+        var otherPreview=activityPreview(csv,"outsider");
+        assertFalse(otherPreview.path("replayed").asBoolean());
+        assertFalse(otherPreview.has("importId"));
+        assertEquals(1,otherPreview.path("ready").asInt());
+        db.update("UPDATE offline_activities SET status='ARCHIVED' WHERE company_id=?",company);
+        assertEquals(receipt.path("importId"),activityPreview(csv,"applicant").path("importId"));
+        assertEquals(1,db.count("SELECT count(*) FROM offline_activities WHERE company_id=?",company));
+    }
+
+    @Test void importedActivityIsScopedVersionedAndSnapshottedAtRegistration()throws Exception{
+        String base="/offline-activities";
+        String csv="活动编码,业务类型,活动名称,活动日期,地点,说明\nA,沙龙,冬季沙龙,2026-12-04,上海,\nB,私宴,坏日期,2026-02-31,,";
+        var preview=activityPreview(csv,"applicant");assertEquals(1,preview.path("ready").asInt());assertEquals(1,preview.path("invalid").asInt());
+        String confirm=base+"/imports/"+preview.path("id").asText()+"/confirm";
+        call(403,"POST",confirm,"founder",Map.of("skipInvalid",true),"no");
+        call(404,"POST",confirm,"reviewer",Map.of("skipInvalid",true),"other");
+        call(400,"POST",confirm,"applicant",Map.of("skipInvalid",false),"strict");
+        var receipt=call(200,"POST",confirm,"applicant",Map.of("skipInvalid",true),"save");
+        assertEquals(receipt,call(200,"POST",confirm,"applicant",Map.of("skipInvalid",true),"save"));
+        var page=call(200,"GET",base+"?kind=SALON","founder",null,null);
+        assertEquals(1,page.path("total").asInt());String activity=page.at("/items/0/id").asText();
+        call(403,"GET",base,"participant",null,null);
+        assertEquals(0,call(200,"GET",base,"otherFounder",null,null).path("total").asInt());
+        var draft=record(customer("applicant"));draft.put("activityId",activity);
+        String delivery=call(201,"POST",DELIVERIES,"founder",draft,"activity-delivery").path("id").asText();
+        assertEquals("冬季沙龙",detail(delivery).path("title").asText());
+        var archive=Map.of("status","ARCHIVED","reason","取消后续登记","version",1);
+        call(403,"PUT",base+"/"+activity,"founder",archive,"no");
+        call(200,"PUT",base+"/"+activity,"applicant",archive,"archive");
+        call(409,"PUT",base+"/"+activity,"applicant",archive,"stale");
+        call(404,"POST",DELIVERIES,"founder",draft,"archived");
+        assertEquals(delivery,call(201,"POST",DELIVERIES,"founder",draft,"activity-delivery").path("id").asText());
+        assertEquals(activity,detail(delivery).path("activityId").asText());
+        assertEquals("SCHEDULED",detail(delivery).path("activityStatus").asText());
+    }
+    @Test void independentFounderApprovesAndEmployeesReadOnlyOwnParticipatedDeliveries() throws Exception {
+        String customer = customer("applicant");
+        String id = call(201, "POST", DELIVERIES, "founder", record(customer), "role-read").path("id").asText();
+
         assertEquals(1, call(200, "GET", DELIVERIES + "?customerId=" + customer, "founder", null, null).path("total").asInt());
         assertEquals(1, call(200, "GET", DELIVERIES + "?employeeId=" + uid("owner"), "founder", null, null).path("total").asInt());
         assertEquals(id, call(200, "GET", DELIVERIES + "/" + id, "founder", null, null).path("id").asText());
         assertTrue(call(200, "GET", DELIVERIES + "/employees", "founder", null, null).path("total").asInt() >= 1);
-        call(403, "POST", DELIVERIES, "founder", record(customer), "founder-create");
-        call(403, "POST", DELIVERIES + "/" + id + "/changes", "founder", command("END_ACTIVITY", 1), "founder-change");
+        db.update("UPDATE users SET role='FOUNDER' WHERE id=?",uid("reviewer"));
+        String review=call(202,"POST",DELIVERIES+"/"+id+"/changes","founder",command("END_ACTIVITY",1),"founder-change").path("reviewId").asText();
+        assertEquals("SCHEDULED",detail(id).path("activityStatus").asText());
+        decide(403,review,"founder",true,1,"");
+        decide(404,review,"otherFounder",true,1,"");
+        decide(403,review,"applicant",true,1,"");
+        decide(200,review,"reviewer",true,1,"");
+        assertEquals("ENDED",detail(id).path("activityStatus").asText());
+        assertEquals("PENDING",detail(id).path("deliveryStatus").asText());
         call(404, "GET", DELIVERIES + "/" + id, "otherFounder", null, null);
 
         // Participating employees can read their own list and participated detail, but cannot browse customers or others

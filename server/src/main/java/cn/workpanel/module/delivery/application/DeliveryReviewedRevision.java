@@ -30,7 +30,7 @@ public class DeliveryReviewedRevision implements ReviewedRevisionApplication {
         Actor approver = ReviewActors.actor(approverContext);
         if (!applicant.company().equals(approver.company()) || applicant.id().equals(approver.id())) throw ApiError.forbidden();
         for (Actor actor : List.of(applicant, approver).stream().sorted(Comparator.comparing(Actor::id)).toList()) {
-            DeliveryPolicy.requireAdmin(repo.actor(actor, true));
+            DeliveryPolicy.requireCompanyReader(repo.actor(actor, true));
         }
         var current = repo.get(applicant, id, true);
         if (!Objects.equals(version, current.get("version"))) throw ApiError.conflict();

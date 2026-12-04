@@ -50,7 +50,7 @@ P0：系统 SHALL 允许有效管理员以当前订单筛选导出Excel/CSV，�
 
 ### Requirement: 订单表格预检和确认
 
-P0 / #107。商城工作台 SHALL 为在职已改密管理员提供 XLSX 模板，接受 XLSX 或 UTF-8 CSV（1 MiB、500 行），并保留 JSON 快照入口。表格预检 MUST 不修改订单，返回 `READY`、`UNCHANGED`、`STALE`、`CONFLICT`、`INVALID` 逐行定位，源更新时间省略时使用本次预检时间作为快照版本。
+P0 / #107。商城工作台 SHALL 为在职已改密管理员提供 XLSX 模板，接受 XLSX 或 UTF-8 CSV（1 MiB、500 行），Web 仅提供表格入口，既有 JSON 快照 API MUST 保留兼容。表格预检 MUST 不修改订单，返回 `READY`、`UNCHANGED`、`STALE`、`CONFLICT`、`INVALID` 逐行定位，源更新时间省略时使用本次预检时间作为快照版本。
 
 #### Scenario: 确认和追溯
 - **WHEN** 上传者确认未过期预检并提交幂等键
@@ -107,3 +107,16 @@ P0 / #107。商城工作台 SHALL 为在职已改密管理员提供 XLSX 模板�
 #### Scenario: 中文展示与原编号回查
 - **WHEN** 管理员浏览商城订单和会员
 - **THEN** 系统 SHALL 使用中文字段、日期提示和币种名称。演示编号用可读标签展示，原编号可展开以便查询与核对
+
+
+### Requirement: 表格会员引用占位与文件重放
+
+P0 / #130。表格确认时，系统 SHALL 为未登记的本公司会员引用建立 reference_only 占位，不授予有效会员权益；预检 MUST 不写正式订单。同文件再次上传 SHALL 返回原批次回执并禁止重复确认写入。
+
+#### Scenario: 未登记会员的有效订单
+- **WHEN** 管理员确认包含新会员引用的有效订单表格
+- **THEN** 系统 SHALL 原子创建订单及本公司会员占位，会员有效权益状态保持未确认。
+
+#### Scenario: 同文件重放
+- **WHEN** 管理员再次上传已确认的相同文件
+- **THEN** 系统 SHALL 标记 replayed 并返回已有批次，不重复创建订单。

@@ -15,8 +15,6 @@ function load(){return run(async()=>{page.value=await call('/customers?'+query({
     <label>客户类型<select v-model="filters.kind"><option value="">全部</option><option v-for="(s,v) in options.kind" :value="v">{{s}}</option></select></label>
     <button class="crm-button-primary">查询</button>
   </div>
-  <details :open="advancedKeys.some(key=>applied[key])">
-    <summary>更多筛选</summary>
     <div class="crm-grid">
       <label v-for="k in ['tier','source','lifecycleStage','status']" :key="k">{{labels[k]}}<select v-model="filters[k]"><option value="">全部</option><option v-for="(s,v) in options[k]" :value="v">{{s}}</option></select></label>
       <label>标签<input v-model.trim="filters.tag"></label>
@@ -24,7 +22,6 @@ function load(){return run(async()=>{page.value=await call('/customers?'+query({
       <label>排序<select v-model="filters.sort"><option value="">默认</option><option value="updatedAt">最近更新</option><option value="lastFollowUpAt">最近跟进</option></select></label>
       <PeoplePicker v-if="founder&&filters.ownerId!==undefined" v-model="filters.ownerId"/>
     </div>
-  </details>
 </form>
 <div class="crm-actions crm-directory-actions"><button v-if="founder" @click="editor=true">新建客户</button><label>导出格式<select v-model="format"><option value="xlsx">Excel</option><option value="csv">CSV</option></select></label><button :disabled="busy" @click="run(()=>download('/customers/export?'+query({...applied,format}),'客户资料.'+format))">导出当前筛选</button></div>
 <ProfileEditor v-if="editor&&founder" @close="editor=false" @saved="r=>router.push(detail(r.id))"/>

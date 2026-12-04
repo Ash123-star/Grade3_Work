@@ -38,7 +38,11 @@ public final class SpreadsheetFiles {
                 var all=new ArrayList<List<String>>();all.add(headers);all.addAll(rows);
                 for(int r=0;r<all.size();r++) {
                     var row=sheet.createRow(r);
-                    for(int c=0;c<all.get(r).size();c++) row.createCell(c,CellType.STRING).setCellValue(all.get(r).get(c));
+                    for(int c=0;c<all.get(r).size();c++) {
+                        var cell=row.createCell(c,CellType.STRING);
+                        cell.setCellStyle(style);
+                        cell.setCellValue(all.get(r).get(c));
+                    }
                 }
                 sheet.createFreezePane(0,1);workbook.write(bytes);
                 return new File(name+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",bytes.toByteArray());

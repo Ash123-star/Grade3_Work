@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Essential event selection
-Should，范围为必要任务/截止/审批/入职事件；系统 SHALL 使用阿里云移动推送，非短信。仅生效的新派发/转派、关键变更、撤回、成果退回、截止/逾期、本人待审批/改派/驳回和本人入职审核结果允许入队，普通审批通过、评论、日志、AI MUST NOT 推送。
+Should，范围为必要任务/截止/审批/入职事件；系统 SHALL 使用阿里云移动推送，非短信。仅生效的新派发/转派、关键变更、撤回、成果退回、截止/逾期、本人待审批/改派、本人申请通过或驳回和本人入职审核结果允许入队。推送 MUST NOT 包含申请正文或理由；评论、日志、AI MUST NOT 推送。
 
 #### Scenario: Relevant business event
 - **WHEN** 业务事务成功且事件在白名单内

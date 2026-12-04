@@ -8,7 +8,9 @@ async function fixture(page: Page, options: { role?: string; createError?: boole
     const request = route.request(), path = new URL(request.url()).pathname;
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data });
     if (path === '/api/auth/login') return json({ token: 'fixture-token', user: { ...admin, role: options.role || 'ADMIN' } });
-    if (path === '/api/auth/me') return json({ ...admin, must_change_password: options.mustChange || false });
+    if (path === '/api/auth/me') return json({ ...admin, role: options.role || 'ADMIN', must_change_password: options.mustChange || false });
+    if (path === '/api/hr/me') return json({admin:false,manage:false});
+    if (path === '/api/customers') return json({items:[],total:0});
     if (path === '/api/auth/logout' || path === '/api/auth/password') return json({ ok: true });
     if (options.expired && path.includes('/employees')) return route.fulfill({ status: 403, contentType: 'text/plain', body: 'Forbidden' });
     if (path.endsWith('/departments')) return json([{ id: 'product', name: '产品部' }, { id: 'engineering', name: '技术部' }]);
@@ -30,13 +32,13 @@ async function fixture(page: Page, options: { role?: string; createError?: boole
   await page.goto('/');
   return commands;
 }
-async function login(page: Page) { await page.getByLabel('管理员账号').fill('admin.test'); await page.getByLabel('登录密码').fill('Test-password-2026'); await page.getByRole('button', { name: '登录后台' }).click(); }
+async function login(page: Page) { await page.getByLabel('账号', { exact: true }).fill('admin.test'); await page.getByLabel('登录密码').fill('Test-password-2026'); await page.getByRole('button', { name: '登录' }).click(); }
 async function fillEmployee(page: Page) {
   await page.getByRole('button', { name: '录入员工并开通账号' }).click();
   await page.getByLabel('员工姓名').fill('新同事'); await page.getByLabel('登录账号').fill('new.employee');
   await page.getByLabel('手机号', { exact: true }).fill('13812345678'); await page.getByLabel('初始密码').fill('Initial-password-2026'); await page.getByLabel('所属部门').selectOption('product');
   await page.getByLabel('性别').selectOption('女'); await page.getByLabel('身份证号').fill('11010519491231002X');
-  await expect(page.getByLabel('年龄')).toHaveValue('76');
+  await expect(page.getByLabel('年龄')).toHaveValue(String(new Date().getFullYear() - 1949 - (new Date().getMonth() === 11 && new Date().getDate() === 31 ? 0 : 1)));
   await page.getByLabel('所属组').selectOption('team'); await page.getByLabel('直接上级').selectOption('admin');
 }
 test('管理员进入简易目录，窄屏无页面横向溢出', async ({ page }, info) => {
@@ -45,7 +47,7 @@ test('管理员进入简易目录，窄屏无页面横向溢出', async ({ page 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `../output/admin-console/${info.project.name}-employees.png`, fullPage: true });
 });
-test('员工和创始人不能登录后台', async ({ page }) => { await fixture(page, { role: 'FOUNDER' }); await login(page); await expect(page.getByRole('alert')).toContainText('仅供管理员'); await expect(page.getByText('陈小雨')).toHaveCount(0); });
+test('员工和创始人不能登录后台', async ({ page }) => { await fixture(page, { role: 'FOUNDER' }); await login(page); await expect(page).toHaveURL(/\/crm$/); await expect(page.getByRole('heading',{name:'客户目录'})).toBeVisible(); await expect(page.getByText('陈小雨')).toHaveCount(0); });
 test('创建账号仅发送员工必填资料并清除密码', async ({ page }) => {
   const commands = await fixture(page); await login(page); await fillEmployee(page); await page.getByRole('button', { name: '开通员工账号', exact: true }).click();
   await expect(page.locator('.alert.success')).toContainText('已开通'); expect(commands[0]).toMatchObject({ teamId: 'team', managerId: 'admin' }); expect(commands[0].role).toBeUndefined(); expect(commands[0].companyId).toBeUndefined();
@@ -56,7 +58,7 @@ test('重复账号保留表单且不自动重试', async ({ page }) => {
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('已被使用'); await expect(page.getByLabel('登录账号')).toHaveValue('new.employee'); expect(commands).toHaveLength(1);
 });
 test('事项文本转义，管理员保存后立即生效', async ({ page }, info) => {
-  const commands = await fixture(page); await login(page); await page.getByRole('button', { name: '公司重要事项', exact: true }).click();
+  const commands = await fixture(page); await login(page); await page.getByRole('link', { name: '公司重要事项', exact: true }).click();
   await expect(page.getByText('<img src=x onerror=alert(1)>', { exact: true })).toBeVisible(); await expect(page.locator('tbody img')).toHaveCount(0);
   await page.getByRole('button', { name: '编辑事项' }).click(); await page.getByLabel('事项名称').fill('更新后的重点'); await page.getByLabel('修改原因').fill('本周计划调整');
   await page.screenshot({ path: `../output/admin-console/${info.project.name}-priority.png`, fullPage: true });
@@ -75,7 +77,7 @@ test('待确认员工启用时需补齐组和直属上级', async ({ page }) => 
   expect(commands[0]).toMatchObject({ status: 'ACTIVE', teamId: 'team', managerId: 'admin' });
 });
 test('本人申请无自审按钮，无审核人明确提示', async ({ page }) => {
-  await fixture(page); await login(page); await page.getByRole('button', { name: '申请与审核', exact: true }).click(); await page.getByRole('button', { name: '查看详情' }).click();
+  await fixture(page); await login(page); await page.getByRole('link', { name: '申请与审核', exact: true }).click(); await page.getByRole('button', { name: '查看详情' }).click();
   await expect(page.getByRole('dialog')).toContainText('尚未分配有效审核人'); await expect(page.getByRole('button', { name: '通过审核' })).toHaveCount(0);
 });
 test('直属上级仅显示同部门管理角色，切换部门清空选择', async ({ page }) => {
@@ -88,19 +90,19 @@ test('直属上级仅显示同部门管理角色，切换部门清空选择', as
   await expect(page.getByLabel('直接上级').locator('option')).toHaveCount(2);
 });
 test('申请与审核只显示当前有效待办，旧版本申请不占列表', async ({ page }) => {
-  await fixture(page, { staleReview: true }); await login(page); await page.getByRole('button', { name: '申请与审核', exact: true }).click();
+  await fixture(page, { staleReview: true }); await login(page); await page.getByRole('link', { name: '申请与审核', exact: true }).click();
   await expect(page.getByRole('heading', { name: '暂无待审申请' })).toBeVisible();
 });
 test('修改记录显示管理员直接生效的操作与脱敏详情', async ({ page }) => {
-  await fixture(page); await login(page); await page.getByRole('button', { name: '修改记录', exact: true }).click();
+  await fixture(page); await login(page); await page.getByRole('link', { name: '修改记录', exact: true }).click();
   await expect(page.getByText('修改员工资料')).toBeVisible();
   await page.getByRole('button', { name: '查看详情' }).click();
   await expect(page.getByRole('dialog')).toContainText('身份证号已更新');
   await expect(page.getByRole('dialog')).not.toContainText('11010519491231002X');
 });
-test('非JSON失权错误清空后台', async ({ page }) => { await fixture(page, { expired: true }); await login(page); await expect(page.getByLabel('管理员账号')).toBeVisible(); await expect(page.getByRole('alert')).toContainText('403'); expect(await page.evaluate(() => sessionStorage.getItem('workpanel-token'))).toBeNull(); });
+test('非JSON权限错误不泄露数据且保留有效登录', async ({ page }) => { await fixture(page, { expired: true }); await login(page); await expect(page.getByRole('alert')).toContainText('403'); await expect(page.getByText('陈小雨')).toHaveCount(0); expect(await page.evaluate(() => sessionStorage.getItem('workpanel-token'))).toBe('fixture-token'); });
 test('空目录与首次改密入口', async ({ page }) => { await fixture(page, { empty: true }); await login(page); await expect(page.getByRole('heading', { name: '暂无记录' })).toBeVisible(); });
-test('首次登录必须改密后重新登录', async ({ page }) => { await fixture(page, { mustChange: true }); await login(page); await expect(page.getByRole('heading', { name: '设置新的登录密码' })).toBeVisible(); await expect(page.getByRole('navigation')).toHaveCount(0); await page.getByLabel('原密码').fill('Old-password-2026'); await page.getByLabel('新密码').fill('New-password-2026'); await page.getByRole('button', { name: '修改并重新登录' }).click(); await expect(page.locator('.alert.success')).toContainText('请使用新密码登录'); });
+test('首次登录必须改密后重新登录', async ({ page }) => { await fixture(page, { mustChange: true }); await login(page); await expect(page.getByRole('heading', { name: '设置新的登录密码' })).toBeVisible(); await expect(page.getByRole('navigation')).toHaveCount(0); await page.getByLabel('原密码').fill('Old-password-2026'); await page.getByLabel('新密码').fill('New-password-2026'); await page.getByRole('button', { name: '修改并重新登录' }).click(); await expect(page.getByRole('alert')).toContainText('密码已更新，请重新登录'); });
 
 test('三项重复分别标记字段，修改后保留其他资料', async ({page})=>{
   const commands=await fixture(page,{createError:true});await login(page);await fillEmployee(page);
@@ -153,15 +155,15 @@ test('粘贴身份证首尾空格及小写末位仍能预览周岁并提交规�
   await expect(page.locator('.alert.success')).toContainText('已开通');expect(commands[0].idCardNumber).toBe('11010519491231002X');
 });
 
-test('CRM 深链要求独立登录，既有管理员入口不变', async ({ page }) => {
+test('CRM 深链复用统一登录，认证前不读取客户', async ({ page }) => {
   const crmRequests: string[] = [];
   await page.route('**/api/**', route => {
     if (new URL(route.request().url()).pathname.startsWith('/api/customers')) crmRequests.push(route.request().url());
     return route.fulfill({ status: 404 });
   });
   await page.goto('/crm/customers/closed-example');
-  await expect(page.getByRole('heading', { name: '登录客户工作台' })).toBeVisible();
-  await page.getByRole('link', { name: '返回管理员后台入口' }).click();
-  await expect(page.getByLabel('管理员账号')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录潘多拉工作台' })).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  await expect(page.getByLabel('账号', { exact: true })).toBeVisible();
   expect(crmRequests).toEqual([]);
 });

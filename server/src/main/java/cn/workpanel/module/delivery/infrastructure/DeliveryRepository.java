@@ -11,7 +11,7 @@ import java.util.*;
 @Repository
 public class DeliveryRepository {
     private static final String SELECT = """
-            SELECT d.id,d.kind,d.title,d.customer_id AS "customerId",c.name AS "customerName",c.status AS "customerStatus",
+            SELECT d.id,d.kind,d.title,d.activity_id AS "activityId",d.customer_id AS "customerId",c.name AS "customerName",c.status AS "customerStatus",
                 d.owner_id AS "ownerId",u.name AS "ownerName",d.business_date::text AS "businessDate",
                 d.activity_status AS "activityStatus",d.delivery_status AS "deliveryStatus",
                 d.version,d.ended_at AS "endedAt",d.delivered_at AS "deliveredAt",
@@ -101,15 +101,18 @@ public class DeliveryRepository {
     public Optional<Map<String, Object>> pending(Actor a, String id) {
         return db.rows("""
                 SELECT r.id,r.applicant_id AS "applicantId",r.candidate->>'action' AS action,
-                    (u.status='ACTIVE' AND u.role='ADMIN' AND NOT u.must_change_password) AS eligible
+                    (u.status='ACTIVE' AND u.role IN ('ADMIN','FOUNDER') AND NOT u.must_change_password) AS eligible
                 FROM review_requests r JOIN users u ON u.company_id=r.company_id AND u.id=r.applicant_id
                 WHERE r.company_id=? AND r.target_id=? AND r.kind='OFFLINE_DELIVERY' AND r.status='PENDING'
                 """, a.company(), id).stream().findFirst();
     }
 
-    public void insert(Actor a, String id, String customerId, Draft draft) {
-        db.update("INSERT INTO offline_deliveries(id,company_id,customer_id,owner_id,kind,title,business_date) VALUES (?,?,?,?,?,?,?::date)",
-                id, a.company(), customerId, draft.ownerId(), draft.kind(), draft.title(), draft.businessDate());
+    public Map<String,Object> activeActivity(Actor a,String id){
+        return db.one("SELECT kind,title,business_date::text AS \"businessDate\" FROM offline_activities WHERE company_id=? AND id=? AND status='ACTIVE' FOR SHARE",a.company(),id);
+    }
+    public void insert(Actor a, String id, String customerId, Draft draft,String activity) {
+        db.update("INSERT INTO offline_deliveries(id,company_id,customer_id,owner_id,kind,title,business_date,activity_id) VALUES (?,?,?,?,?,?,?::date,?)",
+                id, a.company(), customerId, draft.ownerId(), draft.kind(), draft.title(), draft.businessDate(),activity);
         replaceParticipants(a, id, draft);
     }
 

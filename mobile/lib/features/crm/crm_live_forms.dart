@@ -9,12 +9,14 @@ class _ValueField {
     this.date = false,
     this.multiline = false,
     this.choices = const {},
+    this.suggestions = const [],
     this.maximum,
   });
   final String key, label;
   final int limit;
   final bool required, date, multiline;
   final Map<String, String> choices;
+  final List<String> suggestions;
   final int? maximum;
 }
 
@@ -66,7 +68,7 @@ const _profileFields = [
       'ARCHIVED': '归档',
     },
   ),
-  _ValueField('tags', '标签（逗号分隔）', 640),
+  _ValueField('tags', '标签', 640),
   _ValueField('creditCode', '信用代码', 18),
   _ValueField('industry', '所属行业', 64),
   _ValueField(
@@ -133,6 +135,10 @@ String? _checkValue(_ValueField field, String text) {
         date.toIso8601String().split('T').first != value) {
       return '请输入有效日期（YYYY-MM-DD）';
     }
+    if (field.key == 'birthDate' &&
+        value.compareTo(_businessDay(DateTime.now())) > 0) {
+      return '生日不能晚于今天';
+    }
   }
   if (field.maximum case final max?) {
     final number = int.tryParse(value);
@@ -148,7 +154,7 @@ Widget _field(
 ) => Padding(
   padding: const EdgeInsets.only(bottom: 12),
   child: field.choices.isNotEmpty
-      ? DropdownButtonFormField<String>(
+      ? PremiumDropdownField<String>(
           key: ValueKey('${field.key}:${controller.text}'),
           initialValue: field.choices.containsKey(controller.text)
               ? controller.text
@@ -160,34 +166,154 @@ Widget _field(
           ],
           decoration: InputDecoration(labelText: field.label),
           isExpanded: true,
+          sheetTitle: field.label,
+          validator: (value) => _checkValue(field, value ?? ''),
           onChanged: enabled ? (v) => controller.text = v ?? '' : null,
         )
-      : TextFormField(
-          controller: controller,
-          enabled: enabled,
-          maxLength: field.limit,
-          minLines: field.multiline ? 3 : 1,
-          maxLines: field.multiline ? 5 : 1,
-          keyboardType: field.date
-              ? TextInputType.datetime
-              : field.maximum != null
-              ? TextInputType.number
-              : field.key == 'email'
-              ? TextInputType.emailAddress
-              : field.key == 'phone'
-              ? TextInputType.phone
-              : field.multiline
-              ? TextInputType.multiline
-              : TextInputType.text,
-          validator: (value) => _checkValue(field, value ?? ''),
-          decoration: InputDecoration(
-            labelText: field.label,
-            hintText: field.date ? 'YYYY-MM-DD' : null,
-            counterText: '',
-            border: const OutlineInputBorder(),
+      : field.key == 'tags'
+      ? _TagField(controller, enabled)
+      : Builder(
+          builder: (context) => TextFormField(
+            controller: controller,
+            enabled: enabled,
+            maxLength: field.limit,
+            minLines: field.multiline ? 3 : 1,
+            maxLines: field.multiline ? 5 : 1,
+            readOnly: field.date,
+            onTap: !field.date || !enabled
+                ? null
+                : () async {
+                    final selected = await showPremiumDatePicker(
+                      context,
+                      initial: DateTime.tryParse(controller.text),
+                      firstDate: DateTime(1900),
+                      lastDate: field.key == 'birthDate'
+                          ? DateTime.parse(_businessDay(DateTime.now()))
+                          : DateTime(2100, 12, 31),
+                      title: '选择${field.label}',
+                    );
+                    if (selected != null && context.mounted) {
+                      controller.text = selected
+                          .toIso8601String()
+                          .split('T')
+                          .first;
+                    }
+                  },
+            keyboardType: field.maximum != null
+                ? TextInputType.number
+                : field.key == 'email'
+                ? TextInputType.emailAddress
+                : field.key == 'phone'
+                ? TextInputType.phone
+                : field.multiline
+                ? TextInputType.multiline
+                : TextInputType.text,
+            validator: (value) => _checkValue(field, value ?? ''),
+            decoration: InputDecoration(
+              labelText: field.label,
+              suffixIcon: !field.date
+                  ? null
+                  : ValueListenableBuilder(
+                      valueListenable: controller,
+                      builder: (_, value, _) =>
+                          !field.required && value.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: '清除${field.label}',
+                              onPressed: enabled ? controller.clear : null,
+                              icon: const Icon(Icons.clear),
+                            )
+                          : const Icon(Icons.calendar_today_outlined),
+                    ),
+              counterText: '',
+              border: const OutlineInputBorder(),
+            ),
           ),
         ),
 );
+
+const _commonCustomerTags = ['重点客户', '待跟进', '活动意向', '已到访'];
+
+class _TagField extends StatelessWidget {
+  const _TagField(this.controller, this.enabled);
+  final TextEditingController controller;
+  final bool enabled;
+
+  void change(String tag, bool enabled) {
+    final tags = _tags(controller.text).toSet();
+    if (enabled && tags.length < 20) {
+      tags.add(tag);
+    } else if (!enabled) {
+      tags.remove(tag);
+    }
+    controller.text = tags.join('、');
+  }
+
+  Future<void> add(BuildContext context) async {
+    var value = '';
+    final tag = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('新增标签'),
+        content: TextField(
+          autofocus: true,
+          maxLength: 30,
+          decoration: const InputDecoration(labelText: '标签名称'),
+          onChanged: (text) => value = text.trim(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, value),
+            child: const Text('添加'),
+          ),
+        ],
+      ),
+    );
+    if (context.mounted &&
+        tag != null &&
+        tag.isNotEmpty &&
+        !RegExp('[、,，]').hasMatch(tag)) {
+      change(tag, true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: controller,
+    builder: (_, value, _) {
+      final tags = _tags(value.text).toSet();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          crmSmall('标签'),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final tag in {..._commonCustomerTags, ...tags})
+                FilterChip(
+                  label: Text(tag),
+                  selected: tags.contains(tag),
+                  onSelected:
+                      enabled && (tags.length < 20 || tags.contains(tag))
+                      ? (selected) => change(tag, selected)
+                      : null,
+                ),
+              if (enabled && tags.length < 20)
+                ActionChip(
+                  avatar: const Icon(Icons.add, size: 16),
+                  label: const Text('新增标签'),
+                  onPressed: () => add(context),
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
 
 Future<bool> _confirmClose(
   BuildContext context,
@@ -461,8 +587,8 @@ class _ProfileFormState extends State<_ProfileForm> {
               if (field.key == 'creditCode') crmSection('企业信息'),
               _field(field, text[field.key]!, !busy),
             ],
-            crmSection('业务负责人'),
-            CrmButton(ownerName ?? '选择业务负责人', busy ? null : pickOwner),
+            crmSection('我方跟进负责人'),
+            CrmButton(ownerName ?? '选择我方跟进负责人', busy ? null : pickOwner),
             if (ownerId != null)
               CrmButton(
                 '清除负责人',
@@ -511,6 +637,7 @@ class _ValueForm extends StatefulWidget {
     this.submitLabel = '保存',
     this.dateRange,
     this.onConflict,
+    this.inSheet = false,
   });
   final String title, submitLabel;
   final List<_ValueField> fields;
@@ -518,6 +645,7 @@ class _ValueForm extends StatefulWidget {
   final (String, String)? dateRange;
   final Future<void> Function(CrmRow, String) submit;
   final VoidCallback? onConflict;
+  final bool inSheet;
   @override
   State<_ValueForm> createState() => _ValueFormState();
 }
@@ -602,52 +730,79 @@ class _ValueFormState extends State<_ValueForm> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: false,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) close();
-    },
-    child: CrmFrame(
-      title: widget.title,
-      subtitle: '客户手帐',
-      back: close,
-      dock: SizedBox(
-        width: double.infinity,
-        child: CrmButton(
-          busy ? '处理中…' : widget.submitLabel,
-          busy || stale ? null : save,
-          primary: true,
-        ),
+  Widget build(BuildContext context) {
+    final actions = SizedBox(
+      width: double.infinity,
+      child: CrmButton(
+        busy ? '处理中…' : widget.submitLabel,
+        busy || stale ? null : save,
+        primary: true,
       ),
-      body: Form(
-        key: form,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (error != null) ...[crmHint(error!, error: true), crmGap],
-            for (final field in widget.fields)
-              if (field.choices.isEmpty || field.choices.length > 3)
-                _field(field, text[field.key]!, !busy)
-              else ...[
-                crmSection(field.label),
-                CrmSegments(
-                  field.choices.values.toList(),
-                  field.choices.keys.toList().indexOf(text[field.key]!.text),
-                  (index) {
-                    if (!busy) {
-                      setState(
-                        () => text[field.key]!.text = field.choices.keys
-                            .elementAt(index),
-                      );
-                    }
-                  },
+    );
+    final body = Form(
+      key: form,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (error != null) ...[crmHint(error!, error: true), crmGap],
+          for (final field in widget.fields)
+            if (field.choices.isEmpty || field.choices.length > 3) ...[
+              _field(field, text[field.key]!, !busy),
+              if (field.suggestions.isNotEmpty) ...[
+                ValueListenableBuilder(
+                  valueListenable: text[field.key]!,
+                  builder: (_, value, _) => Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final level in field.suggestions)
+                        ChoiceChip(
+                          label: Text(level),
+                          selected: value.text == level,
+                          onSelected: busy
+                              ? null
+                              : (selected) => text[field.key]!.text = selected
+                                    ? level
+                                    : '',
+                        ),
+                    ],
+                  ),
                 ),
                 crmGap,
               ],
-          ],
-        ),
+            ] else ...[
+              crmSection(field.label),
+              CrmSegments(
+                field.choices.values.toList(),
+                field.choices.keys.toList().indexOf(text[field.key]!.text),
+                (index) {
+                  if (!busy) {
+                    setState(
+                      () => text[field.key]!.text = field.choices.keys
+                          .elementAt(index),
+                    );
+                  }
+                },
+              ),
+              crmGap,
+            ],
+        ],
       ),
-    ),
-  );
+    );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) close();
+      },
+      child: widget.inSheet
+          ? CrmSheetBody(widget.title, body, close: close, actions: actions)
+          : CrmFrame(
+              title: widget.title,
+              subtitle: '客户手帐',
+              back: close,
+              dock: actions,
+              body: body,
+            ),
+    );
+  }
 }

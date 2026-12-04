@@ -4,6 +4,7 @@ import cn.workpanel.core.*;
 import cn.workpanel.module.commerce.domain.*;
 import cn.workpanel.module.commerce.domain.CommerceImport.*;
 import cn.workpanel.module.commerce.dto.CommerceViews.Counts;
+import cn.workpanel.module.commerce.dto.CommerceViews.ImportReceipt;
 import cn.workpanel.module.commerce.infrastructure.CommerceRepository;
 import cn.workpanel.shared.application.*;
 import org.springframework.stereotype.Service;
@@ -30,7 +31,9 @@ public class CommerceSpreadsheetService {
         if(bytes.length>CommerceImport.MAX_BYTES)throw new ApiError(413,"COMMERCE_FILE_TOO_LARGE","文件上限为1 MiB");
         if(name==null||name.isBlank()||name.length()>255)throw ApiError.bad("INVALID_IMPORT_FILE","文件名无效");
         var sheet=SpreadsheetFiles.read(name,bytes);
-        if(sheet.isEmpty()||!HEADERS.equals(sheet.getFirst())&&!KEYS.equals(sheet.getFirst()))throw ApiError.bad("INVALID_IMPORT_FILE","表头与标准订单模板不符");
+        if(sheet.isEmpty()||!validHeader(sheet.getFirst()))throw ApiError.bad("INVALID_IMPORT_FILE","表头与标准订单模板不符");
+        String hash=Db.hash(bytes);
+        var prior=repo.replay(a.company(),hash);
         String now=Instant.now().truncatedTo(ChronoUnit.MICROS).toString();
         var inputs=new ArrayList<Map<String,Object>>();
         for(int i=1;i<sheet.size();i++){
@@ -45,12 +48,47 @@ public class CommerceSpreadsheetService {
                     values.put(k,LocalDateTime.parse(v.replace(' ','T')).atZone(ZoneId.of("Asia/Shanghai")).toInstant().toString());
                 }catch(DateTimeException ignored){/* Domain parser reports the field and source row. */}
             }
-            inputs.add(Map.of("row",i+1,"values",values,"extra",row.size()>KEYS.size()));
+            inputs.add(Map.of("row",i+1,"values",values,"extra",row.stream().skip(KEYS.size()).anyMatch(v->!v.isBlank())));
         }
         if(inputs.isEmpty())throw ApiError.bad("INVALID_IMPORT_FILE","没有订单数据");
         String id=Db.id();db.update("UPDATE commerce_import_previews SET rows='[]' WHERE company_id=? AND expires_at<now() AND result IS NULL AND rows<>'[]'::jsonb",a.company());
-        db.update("INSERT INTO commerce_import_previews(id,company_id,actor_id,filename,file_sha256,rows) VALUES (?,?,?,?,?,?::jsonb)",id,a.company(),a.id(),name,Db.hash(bytes),db.write(inputs));
-        var summary=process(a,inputs,null,true);summary.put("id",id);summary.put("filename",name);return summary;
+        db.update("INSERT INTO commerce_import_previews(id,company_id,actor_id,filename,file_sha256,rows) VALUES (?,?,?,?,?,?::jsonb)",id,a.company(),a.id(),name,hash,db.write(inputs));
+        var summary=prior.isEmpty()?process(a,inputs,null,true):replayPreview(a,hash,prior.get(),inputs);
+        summary.put("id",id);summary.put("filename",name);return summary;
+    }
+    private static boolean validHeader(List<String> cells){
+        int end=cells.size();
+        while(end>0&&cells.get(end-1).isBlank())end--;
+        var normalized=cells.subList(0,end).stream().map(String::strip).toList();
+        return HEADERS.equals(normalized)||KEYS.equals(normalized);
+    }
+    private Map<String,Object> replayPreview(Actor actor,String hash,ImportReceipt receipt,List<Map<String,Object>> inputs){
+        var summary=new LinkedHashMap<String,Object>();
+        var counts=receipt.orders();
+        int skipped=inputs.size()-counts.applied()-counts.unchanged()-counts.stale();
+        summary.put("ready",0);summary.put("unchanged",counts.applied()+counts.unchanged());summary.put("stale",counts.stale());
+        summary.put("replayed",true);summary.put("importId",receipt.id());summary.put("skipped",skipped);
+        // Older receipts kept only totals. Do not guess which historic rows conflicted from today's orders.
+        var history=db.rows("""
+            SELECT rows FROM commerce_import_previews WHERE company_id=? AND file_sha256=?
+            AND result->>'importId'=? AND jsonb_array_length(rows)>0 ORDER BY created_at LIMIT 1
+            """,actor.company(),hash,receipt.id());
+        var reports=new ArrayList<Map<String,Object>>();
+        int invalid=0,conflict=0;
+        if(!history.isEmpty()){
+            for(Object item:(List<?>)history.getFirst().get("rows")){
+                var report=db.read(item);
+                switch(Db.str(report,"status")){
+                    case "READY" -> report.put("status","UNCHANGED");
+                    case "CONFLICT" -> conflict++;
+                    case "INVALID" -> invalid++;
+                }
+                reports.add(report);
+            }
+        }
+        summary.put("rowDetailsAvailable",!history.isEmpty());summary.put("rows",reports);
+        summary.put("invalid",invalid);summary.put("conflict",conflict);
+        return summary;
     }
     private Map<String,Object> process(Actor a,List<Map<String,Object>> inputs,String batch,boolean skip){
         var seen=new HashSet<String>();var reports=new ArrayList<Map<String,Object>>();var counts=new LinkedHashMap<String,Object>();
@@ -62,10 +100,15 @@ public class CommerceSpreadsheetService {
             try{
                 if(Boolean.TRUE.equals(input.get("extra")))throw CommerceImportRejected.invalid("orders",n,"","列数超过模板");
                 var order=CommerceImportParser.spreadsheetOrder(values,n);var row=new Row<>(n,order);
+                String member=order.externalMemberId();
+                if(member!=null&&member.codePointCount(0,member.length())>128)throw CommerceImportRejected.invalid("orders",n,"externalMemberId","外部会员号最多128字");
                 if(!seen.add(order.externalOrderId()))throw CommerceImportRejected.invalid("orders",n,"externalOrderId","文件内订单编号重复");
                 var outcome=commerce.classify(a.company(),row);
                 status=outcome==CommerceService.Outcome.APPLIED?"READY":outcome.name();
-                if(batch!=null&&status.equals("READY"))repo.saveOrder(a.company(),batch,row);
+                if(batch!=null&&status.equals("READY")){
+                    repo.ensureMemberReference(a.company(),batch,row);
+                    repo.saveOrder(a.company(),batch,row);
+                }
             }catch(CommerceImportRejected ex){
                 if(!skip)throw ApiError.bad("IMPORT_PROBLEMS","第"+n+"行："+ex.getMessage());
                 status=ex.status==409?"CONFLICT":"INVALID";report.put("field",ex.field);report.put("reason",ex.getMessage());
@@ -85,19 +128,22 @@ public class CommerceSpreadsheetService {
             String hash=Db.str(preview,"file_sha256"),batch=Db.id();var prior=repo.replay(a.company(),hash);
             var inputs=((List<?>)preview.get("rows")).stream().map(db::read).toList();
             Map<String,Object> result;
+            Object confirmedRows=List.of();
             if(prior.isPresent()){
                 var receipt=prior.get();var c=receipt.orders();int skipped=inputs.size()-c.applied()-c.unchanged()-c.stale();
                 if(skipped>0&&!skip)throw ApiError.bad("IMPORT_PROBLEMS","该批次含已跳过的问题行");
-                result=Map.of("importId",receipt.id(),"applied",c.applied(),"unchanged",c.unchanged(),"stale",c.stale(),"skipped",skipped);
+                result=Map.of("importId",receipt.id(),"applied",c.applied(),"unchanged",c.unchanged(),"stale",c.stale(),"skipped",skipped,"replayed",true);
             }else{
                 repo.startImport(a.company(),batch,a.id(),hash);
                 var tally=process(a,inputs,batch,skip);
                 var c=new Counts((int)tally.get("ready"),(int)tally.get("unchanged"),(int)tally.get("stale"));
+                if(c.applied()+c.unchanged()+c.stale()==0)throw ApiError.bad("NO_IMPORTABLE_ORDERS","没有可导入的订单，请修正后重试");
+                confirmedRows=tally.get("rows");
                 repo.completeImport(a.company(),batch,new Counts(0,0,0),c);
                 result=Map.of("importId",batch,"applied",c.applied(),"unchanged",c.unchanged(),"stale",c.stale(),"skipped",(int)tally.get("invalid")+(int)tally.get("conflict"));
                 db.audit(a,"COMMERCE_IMPORTED",batch,null,result,"订单表格导入");
             }
-            db.update("UPDATE commerce_import_previews SET rows='[]',result=?::jsonb WHERE company_id=? AND actor_id=? AND id=?",db.write(result),a.company(),a.id(),id);return result;
+            db.update("UPDATE commerce_import_previews SET rows=?::jsonb,result=?::jsonb WHERE company_id=? AND actor_id=? AND id=?",db.write(confirmedRows),db.write(result),a.company(),a.id(),id);return result;
         });
     }
 }

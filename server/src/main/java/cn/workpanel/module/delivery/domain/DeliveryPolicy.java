@@ -12,16 +12,8 @@ public final class DeliveryPolicy {
 
     private DeliveryPolicy() {}
 
-    public static void requireAdmin(Actor actor) {
-        if (!cn.workpanel.module.review.domain.ReviewPolicy.eligibleOfflineAdmin(actor)) throw ApiError.forbidden();
-    }
-
-    public static boolean isAdmin(Actor actor) {
-        return cn.workpanel.module.review.domain.ReviewPolicy.eligibleOfflineAdmin(actor);
-    }
-
     public static boolean isCompanyReader(Actor actor) {
-        return isAdmin(actor) || ("FOUNDER".equals(actor.role()) && "ACTIVE".equals(actor.status()) && !actor.mustChange());
+        return cn.workpanel.module.review.domain.ReviewPolicy.eligibleOfflineOperator(actor);
     }
 
     public static void requireCompanyReader(Actor actor) {
@@ -96,6 +88,8 @@ public final class DeliveryPolicy {
     }
 
     public static void validateEdit(Draft draft, Map<String, Object> current) {
+        if(current.get("activityId")!=null&&(!draft.title().equals(current.get("title"))||!draft.businessDate().equals(current.get("businessDate"))))
+            throw ApiError.bad("IMMUTABLE_ACTIVITY","已关联活动库，不能更改活动名称或日期");
         if (!draft.kind().equals(current.get("kind"))) throw ApiError.bad("IMMUTABLE_KIND", "不能更改活动类型");
         if (draft.snapshot().entrySet().stream().allMatch(e -> Objects.equals(e.getValue(), current.get(e.getKey())))) {
             throw ApiError.bad("NO_CHANGE", "没有需要提交的修改");

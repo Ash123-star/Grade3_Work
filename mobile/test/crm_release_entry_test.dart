@@ -13,6 +13,7 @@ import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
 import 'package:pandora_mobile/mock/crm_demo_store.dart';
+import 'package:pandora_mobile/features/crm/crm_live_api.dart';
 import 'package:pandora_mobile/routing/app_router.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
@@ -105,7 +106,10 @@ void main() {
     await tap('新增客户');
     await tap('企业客户');
     await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '山海工作室');
-    await tester.enterText(find.widgetWithText(TextFormField, '微信号'), 'company-wx');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '微信号'),
+      'company-wx',
+    );
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await tap('新增联系人');
@@ -158,13 +162,19 @@ void main() {
     await tap('商城订单');
     expect(find.textContaining('CNY 50.00'), findsOneWidget);
     expect(fixture.orderScopes.last['customerId'], isNotEmpty);
-    router.pop();
-    await tester.pumpAndSettle();
     await tap('档案');
     await tap('编辑档案');
     await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '拒绝保存');
     fixture.denied = true;
     await tap('保存档案');
+    expect(find.text('拒绝保存'), findsOneWidget);
+    // A denied edit keeps the draft; revocation of directory access clears it.
+    final deniedRead = expectLater(
+      container.read(liveCrmApiProvider).customers(0, '', ''),
+      throwsA(isA<Exception>()),
+    );
+    await tester.pumpAndSettle();
+    await deniedRead;
     expect(find.text('无权访问客户目录'), findsOneWidget);
     expect(find.text('CNY 50.00'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -268,19 +278,15 @@ void main() {
     await tap('业务');
     await tap('线下业务');
     await tap('登记线下业务');
-    await tester.enterText(find.widgetWithText(TextFormField, '业务标题'), '现场参访');
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '业务日期（YYYY-MM-DD）'),
-      '2026-11-26',
-    );
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pumpAndSettle();
+    await tap('选择活动');
+    await tap('现场参访');
     await tap('选择业务负责人');
     await tap('王负责人');
     await tap('登记');
     expect(fixture.create?['customerId'], 'customer');
     expect(fixture.create?['ownerId'], 'employee');
-    expect(fixture.create?['kind'], 'COMPANY_VISIT');
+    expect(fixture.create?['activityId'], 'activity');
+    expect(fixture.create?.containsKey('kind'), isFalse);
     expect(find.text('确认交付'), findsNothing);
     expect(find.text('活动待结束'), findsOneWidget);
     expect(find.text('服务待交付'), findsOneWidget);
@@ -308,7 +314,7 @@ void main() {
       180,
       scrollable: reviewScroll,
     );
-    expect(find.text('暂无符合条件的直属管理员，申请保持待审'), findsOneWidget);
+    expect(find.text('暂无符合条件的独立审核人，申请保持待审'), findsOneWidget);
     expect(find.text('重新分配审核人'), findsOneWidget);
     router.pop();
     await tester.pumpAndSettle();
@@ -335,7 +341,9 @@ void main() {
     expect(find.text('这条记录已更新，请返回详情查看最新版本。'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, '已交付给客户'), findsOneWidget);
     await capture('03-version-conflict');
-    await tap('返回详情并刷新');
+    await tap('×');
+    await tap('放弃修改');
+    await tap('刷新记录');
     await tap('确认交付');
     await tester.enterText(
       find.widgetWithText(TextFormField, '申请理由'),
@@ -355,7 +363,6 @@ void main() {
     await back();
     await tap('待交付');
     expect(fixture.filters.last['pendingOnly'], true);
-    await back();
     await back();
     await tap('员工视角');
     await tap('王负责人');
@@ -400,6 +407,10 @@ class _CustomerFixture {
     );
     switch ((req.method, req.path)) {
       case ('GET', '/customers'):
+        if (denied) {
+          fail(403, 'FORBIDDEN');
+          return;
+        }
         answer({
           'items': [?customer],
           'total': customer == null ? 0 : 1,
@@ -536,6 +547,16 @@ class _DeliveryFixture {
     void page(List<Map<String, dynamic>> items) =>
         answer({'items': items, 'total': items.length, 'nextCursor': null});
     switch (req.path) {
+      case '/offline-activities':
+        page([
+          {
+            'id': 'activity',
+            'title': '现场参访',
+            'kind': 'COMPANY_VISIT',
+            'businessDate': '2026-11-26',
+            'status': 'ACTIVE',
+          },
+        ]);
       case '/customers':
         page([
           {
