@@ -11,8 +11,8 @@ public final class ReviewPolicy {
     public static final String OFFLINE_DELIVERY = "OFFLINE_DELIVERY";
     public static boolean customerChange(Object kind){return "CUSTOMER_UPDATE".equals(kind)||"CUSTOMER_ENTRY_UPDATE".equals(kind);}
 
-    public static boolean eligibleOfflineAdmin(cn.workpanel.core.Actor actor) {
-        return actor.admin() && "ACTIVE".equals(actor.status()) && !actor.mustChange();
+    public static boolean eligibleOfflineOperator(cn.workpanel.core.Actor actor) {
+        return (actor.admin() || "FOUNDER".equals(actor.role())) && "ACTIVE".equals(actor.status()) && !actor.mustChange();
     }
 
     private ReviewPolicy() { }

@@ -108,9 +108,11 @@ class CustomerIntegrationTest {
         assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE company_id=? AND type='REVIEW_APPROVED' AND object_id=? AND recipient_id=?",company,review,uid("employee")));
     }
 
-    @Test void contactReviewOnlyReturnsChangedFieldsToManager() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={true,false})
+    void contactReviewOnlyReturnsChangedFieldsToManager(boolean individualGrant) throws Exception {
         var first=Map.of("name","Private First","role","Buyer","phone","13812345678");
-        var second=Map.of("name","Private Second","email","private@example.test","wechat","private-wechat");
+        var second=Map.<String,Object>of("name","Private Second","email","private@example.test","wechat","private-wechat","isPrimary",true);
         var created=call(201,"POST","/customers","admin",Map.of(
             "kind","ENTERPRISE","name","Review contacts","contacts",List.of(first,second)),null);
         String path="/customers/"+created.path("id").asText();
@@ -118,15 +120,19 @@ class CustomerIntegrationTest {
         String secondId=created.path("contacts").get(1).path("id").asText();
         db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
         call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,
-            "resources",List.of("field:name","field:contacts")),null);
+            "resources",List.of("field:name",individualGrant?"contact:"+firstId:"field:contacts")),null);
         call(404,"GET",path,"colleague",null,null);
         var changed=new LinkedHashMap<>(first);
         changed.put("id",firstId);
         changed.put("role","Director");
         var unchanged=new LinkedHashMap<>(second);
         unchanged.put("id",secondId);
-        var request=profileRequest(2,Map.of("contacts",List.of(changed,unchanged)));
-        var receipt=call(202,"POST",path+"/change-requests","employee",request,"contact-review");
+        if(individualGrant)call(403,"POST",path+"/change-requests","employee",
+            profileRequest(2,Map.of("contacts",List.of(Map.of("id",secondId,"role","Director")))),"hidden-contact");
+        if(individualGrant)call(400,"POST",path+"/change-requests","employee",
+            profileRequest(2,Map.of("contacts",List.of(Map.of("id",firstId,"isPrimary",true)))),"two-primary-contacts");
+        var request=profileRequest(2,Map.of("contacts",individualGrant?List.of(Map.of("id",firstId,"role","Director")):List.of(changed,unchanged)));
+        var receipt=call(202,"POST",path+"/change-requests","employee",request,"contact-review-"+firstId);
         String review="/reviews/"+receipt.path("reviewId").asText();
         var pending=call(200,"GET",review,"colleague",null,null);
         var decided=call(200,"POST",review+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
@@ -184,7 +190,7 @@ class CustomerIntegrationTest {
     }
     @Test void importPreviewConfirmReplayAndFieldScopedExport()throws Exception{
         var existing=create();
-        String file="客户名称,客户类型,联系电话,联系邮箱\n张三,个人,13800000000,\n新客户,企业,01012345678,\n,个人,,\n";
+        String file="客户名称,客户类型,联系电话,联系邮箱,客户来源,客户等级,生命周期,企业规模\n张三,个人,13800000000,,,,,\n新客户,企业,01012345678,,线上商城,金卡,线索,中型\n,个人,,,,,,\n";
         previewFile(403,"employee",file);
         var preview=previewFile(200,"admin",file);String id=preview.path("id").asText();
         assertEquals(1,preview.path("ready").asInt());assertEquals(1,preview.path("invalid").asInt());assertEquals(1,preview.path("duplicate").asInt());
@@ -205,6 +211,8 @@ class CustomerIntegrationTest {
         assertEquals(200,xlsx.statusCode());
         var rows=cn.workpanel.shared.application.SpreadsheetFiles.read("export.xlsx",xlsx.body());
         assertEquals(2,rows.size());assertEquals("01012345678",rows.get(1).get(2));
+        assertEquals("MALL",rows.get(1).get(6));assertEquals("GOLD",rows.get(1).get(7));
+        assertEquals("LEAD",rows.get(1).get(8));assertEquals("MEDIUM",rows.get(1).get(14));
     }
     @Test void importExpiryRecheckAndConcurrentConfirmation()throws Exception{
         var preview=previewFile(200,"admin","客户名称\n并发客户\n");String id=preview.path("id").asText();

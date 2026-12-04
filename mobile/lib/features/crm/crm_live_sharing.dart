@@ -417,9 +417,18 @@ class _FollowupFileViewState extends ConsumerState<_FollowupFileView> {
   bool busy = false;
   String? message;
   CancelToken? token;
+  final thumbnailToken = CancelToken();
+  bool get image => _isFollowupImage(crmValue(widget.file, 'filename'));
+  late final thumbnail = ref
+      .read(repositoryProvider)
+      .downloadAttachment(
+        crmValue(widget.file, 'id'),
+        cancelToken: thumbnailToken,
+      );
   @override
   void dispose() {
     token?.cancel();
+    thumbnailToken.cancel();
     super.dispose();
   }
 
@@ -442,6 +451,32 @@ class _FollowupFileViewState extends ConsumerState<_FollowupFileView> {
       if (!mounted ||
           cancellation.isCancelled ||
           epoch != ref.read(sessionEpochProvider)) {
+        return;
+      }
+      if (image) {
+        await showDialog<void>(
+          context: context,
+          useSafeArea: true,
+          builder: (context) => Dialog.fullscreen(
+            child: Scaffold(
+              appBar: AppBar(
+                leading: CloseButton(onPressed: () => Navigator.pop(context)),
+                title: Text(file.name),
+              ),
+              body: Center(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 5,
+                  child: Image.memory(
+                    file.bytes,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Text('无法预览此图片'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
         return;
       }
       final saved = await ref.read(attachmentSaverProvider)(
@@ -476,25 +511,54 @@ class _FollowupFileViewState extends ConsumerState<_FollowupFileView> {
       ListTile(
         contentPadding: EdgeInsets.zero,
         minVerticalPadding: 12,
-        leading: const Icon(
-          Icons.insert_drive_file_outlined,
-          color: CrmTone.accent,
-        ),
+        leading: image
+            ? SizedBox(
+                width: 46,
+                height: 46,
+                child: FutureBuilder(
+                  future: thumbnail,
+                  builder: (_, snapshot) => snapshot.hasData
+                      ? Image.memory(
+                          snapshot.requireData.bytes,
+                          fit: BoxFit.cover,
+                          cacheWidth: 128,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.image_outlined),
+                        )
+                      : const Icon(Icons.image_outlined),
+                ),
+              )
+            : const Icon(
+                Icons.insert_drive_file_outlined,
+                color: CrmTone.accent,
+              ),
         title: crmText(crmValue(widget.file, 'filename'), 14),
-        subtitle: crmSmall(busy ? '正在下载…' : '点击下载并保存'),
+        subtitle: crmSmall(
+          busy
+              ? '正在读取…'
+              : image
+              ? '图片预览'
+              : '下载并保存',
+        ),
         trailing: busy
             ? const SizedBox(
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : const Icon(Icons.download_outlined),
+            : Icon(image ? Icons.zoom_in : Icons.download_outlined),
         onTap: busy ? null : download,
       ),
       if (message != null) crmHint(message!),
     ],
   );
 }
+
+bool _isFollowupImage(String name) =>
+    RegExp(r'\.(png|jpe?g|webp|gif)$', caseSensitive: false).hasMatch(name);
+
+String _followupTime(DateTime date) =>
+    date.toIso8601String().replaceFirst('T', ' ').substring(0, 16);
 
 class _FollowupForm extends ConsumerStatefulWidget {
   const _FollowupForm(this.scope, this.customer);
@@ -517,29 +581,14 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
   String method = 'OTHER';
   DateTime? next;
   Future<void> chooseNext() async {
-    final now = DateTime.now(),
-        date = await showDatePicker(
-          context: context,
-          initialDate: next ?? DateTime.now(),
-          firstDate: DateTime(2000),
-          lastDate: DateTime(2100),
-        );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(next ?? now),
+    final value = await showPremiumDateTimePicker(
+      context,
+      initial: next,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      title: '下次跟进时间',
     );
-    if (time != null && mounted) {
-      setState(
-        () => next = DateTime(
-          date.year,
-          date.month,
-          date.day,
-          time.hour,
-          time.minute,
-        ),
-      );
-    }
+    if (value != null && mounted) setState(() => next = value);
   }
 
   final form = GlobalKey<FormState>();
@@ -578,13 +627,15 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     }
   }
 
-  Future<void> pick() async {
+  Future<void> pick({bool images = false}) async {
     setState(() {
       picking = true;
       error = null;
     });
     try {
-      final chosen = await ref.read(attachmentPickerProvider)(false);
+      final chosen = images
+          ? await pickImages()
+          : await ref.read(attachmentPickerProvider)(false);
       if (!mounted || chosen == null) return;
       if (files.length + chosen.length > 5) {
         setState(() => error = '一次最多添加5份附件，请减少选择后重试。');
@@ -603,6 +654,25 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     } finally {
       if (mounted) setState(() => picking = false);
     }
+  }
+
+  Future<List<SelectedAttachment>?> pickImages() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: true,
+      withData: true,
+    );
+    if (result == null) return null;
+    return [
+      for (final file in result.files)
+        if (file.bytes != null && _isFollowupImage(file.name))
+          SelectedAttachment(file.name, file.bytes!)
+        else
+          throw const ApiFailure(
+            FailureKind.validation,
+            '请选择 PNG、JPEG、WebP 或 GIF 图片',
+          ),
+    ];
   }
 
   Future<void> upload(_FollowupUpload file) async {
@@ -712,8 +782,9 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (error != null) ...[crmHint(error!, error: true), crmGap],
-            DropdownButtonFormField<String>(
+            PremiumDropdownField<String>(
               initialValue: method,
+              sheetTitle: '跟进方式',
               decoration: const InputDecoration(labelText: '跟进方式'),
               items: [
                 for (final m in methods.entries)
@@ -724,7 +795,7 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
                   : (v) => setState(() => method = v ?? 'OTHER'),
             ),
             CrmButton(
-              next == null ? '选择下次跟进时间' : '下次跟进：$next',
+              next == null ? '选择下次跟进时间' : '下次跟进：${_followupTime(next!)}',
               saving || denied ? null : chooseNext,
             ),
             if (next != null)
@@ -759,9 +830,22 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
             crmSection('附件（选填）'),
             crmSmall('最多5份，每份不超过10MB。上传完成后，随本次跟进一起提交。'),
             crmGap,
-            CrmButton(
-              '添加附件',
-              saving || picking || denied || files.length >= 5 ? null : pick,
+            Wrap(
+              spacing: 8,
+              children: [
+                CrmButton(
+                  '选择图片',
+                  saving || picking || denied || files.length >= 5
+                      ? null
+                      : () => pick(images: true),
+                ),
+                CrmButton(
+                  '添加附件',
+                  saving || picking || denied || files.length >= 5
+                      ? null
+                      : () => pick(),
+                ),
+              ],
             ),
             for (final file in files) ...[
               crmGap,
@@ -769,6 +853,17 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_isFollowupImage(file.file.name))
+                      SizedBox(
+                        height: 80,
+                        child: Image.memory(
+                          file.file.bytes,
+                          fit: BoxFit.contain,
+                          cacheWidth: 200,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.image_outlined),
+                        ),
+                      ),
                     crmText(safeAttachmentName(file.file.name), 14, bold: true),
                     crmSmall(
                       '${(file.file.bytes.length / 1024).toStringAsFixed(1)} KB · ${file.saved != null

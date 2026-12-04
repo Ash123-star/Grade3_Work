@@ -43,6 +43,7 @@ class _Customer extends StatefulWidget {
 
 class _CustomerState extends State<_Customer> {
   int tab = 0;
+  int businessTab = 0;
   final scroll = ScrollController();
   String get id => crmValue(widget.identity, 'id');
   late Future<CrmRow> detail = widget.scope.api.customer(id);
@@ -56,6 +57,12 @@ class _CustomerState extends State<_Customer> {
   void refresh() => setState(() {
     detail = widget.scope.api.customer(id);
   });
+
+  Future<void> refreshDetail() async {
+    refresh();
+    await detail.then<void>((_) {}, onError: (Object _) {});
+    if (mounted) widget.profileChanged();
+  }
 
   Future<void> edit(CrmRow row) async {
     final saved = await widget.scope.open<CrmRow>(
@@ -74,7 +81,12 @@ class _CustomerState extends State<_Customer> {
         title: member == null ? '绑定商城会员' : '编辑商城会员',
         fields: const [
           _ValueField('mallMemberId', '商城会员 ID', 200, required: true),
-          _ValueField('level', '会员等级', 100),
+          _ValueField(
+            'level',
+            '会员等级（可自定义）',
+            100,
+            suggestions: ['普通会员', '银卡', '金卡', '黑卡'],
+          ),
           _ValueField('joinedAt', '加入日期', 10, date: true),
           _ValueField('expiresAt', '到期日期', 10, date: true),
           _ValueField('status', '会员状态', 16, choices: _memberStates),
@@ -245,8 +257,10 @@ class _CustomerState extends State<_Customer> {
             ...(Map.of(body)..remove('reason')),
             'isPrimary': body['isPrimary'] == 'true',
           };
-          final changes = [...contacts];
-          changes[index] = updated;
+          final all = (data['editableFields'] as List? ?? []).contains(
+            'contacts',
+          );
+          final changes = all ? ([...contacts]..[index] = updated) : [updated];
           await widget.scope.api.submitCustomerChangeRequest(id, {
             'changeType': 'PROFILE',
             'expectedVersion': data['expectedVersion'],
@@ -256,7 +270,10 @@ class _CustomerState extends State<_Customer> {
         },
       ),
     );
-    if (mounted && submitted == true) refresh();
+    if (mounted && submitted == true) {
+      showAppNotice(context, '申请已提交，正式档案尚未改变。', NoticeTone.success);
+      refresh();
+    }
   }
 
   Widget archive(CrmRow row, CrmRow data) => Column(
@@ -294,12 +311,23 @@ class _CustomerState extends State<_Customer> {
         ])
       else
         crmHint('暂无其他已分享的基础资料'),
-      for (final f in _profileFields.where(
+      if (_profileFields.any(
         (f) =>
             !{'name', 'phone', 'email', 'externalId', 'note'}.contains(f.key) &&
-            row.containsKey(f.key),
+            _formText(row[f.key]).isNotEmpty,
       ))
-        crmFields([(f.label, f.choices[row[f.key]] ?? _formText(row[f.key]))]),
+        crmFields([
+          for (final f in _profileFields)
+            if (!{
+                  'name',
+                  'phone',
+                  'email',
+                  'externalId',
+                  'note',
+                }.contains(f.key) &&
+                _formText(row[f.key]).isNotEmpty)
+              (f.label, f.choices[row[f.key]] ?? _formText(row[f.key])),
+        ]),
       if (row.containsKey('contacts')) ...[
         crmSection('企业联系人'),
         if (crmRows(row['contacts']).isEmpty) crmHint('暂无联系人'),
@@ -324,8 +352,7 @@ class _CustomerState extends State<_Customer> {
               if (contact['note'] != null) ('备注', _shown(contact, 'note')),
             ]),
           ),
-        if (!widget.scope.founder &&
-            (data['editableFields'] as List? ?? []).contains('contacts'))
+        if (!widget.scope.founder && row['status'] != 'ARCHIVED')
           Wrap(
             children: [
               for (final (index, contact) in crmRows(row['contacts']).indexed)
@@ -347,8 +374,7 @@ class _CustomerState extends State<_Customer> {
                 plain: true,
               ),
       ),
-      if (crmRows(data['entries']).isEmpty)
-        crmHint(widget.scope.founder ? '暂无补充资料，可记录喜好、关系或服务偏好' : '暂无向你分享的补充资料'),
+      if (crmRows(data['entries']).isEmpty) crmHint('暂无补充资料'),
       for (final entry in crmRows(data['entries'])) ...[
         CrmSurface(
           Column(
@@ -384,6 +410,8 @@ class _CustomerState extends State<_Customer> {
   );
 
   Widget membership(CrmRow data, bool active) {
+    final writable =
+        active && (widget.scope.founder || widget.scope.administrator);
     final member = data['membership'] as CrmRow?;
     final benefits = crmRows(data['benefits']);
     final expiry = member?['expiresAt'] as String?;
@@ -398,7 +426,7 @@ class _CustomerState extends State<_Customer> {
       children: [
         crmSection(
           '商城会员',
-          action: active
+          action: writable
               ? CrmButton(
                   member == null ? '绑定会员' : '编辑会员',
                   () => memberForm(member),
@@ -418,7 +446,7 @@ class _CustomerState extends State<_Customer> {
           ]),
         crmSection(
           '客户权益',
-          action: active ? CrmButton('发放权益', grant, plain: true) : null,
+          action: writable ? CrmButton('发放权益', grant, plain: true) : null,
         ),
         if (benefits.isEmpty) crmHint('暂无权益'),
         for (final benefit in benefits)
@@ -426,10 +454,13 @@ class _CustomerState extends State<_Customer> {
             crmValue(benefit, 'name'),
             '${_benefitKinds[benefit['kind']] ?? '权益'} · ${_benefitStatus(benefit)}\n'
             '${crmValue(benefit, 'validFrom')} 至 ${crmValue(benefit, 'validTo')}',
-            () => widget.scope.open<void>(
-              context,
-              _Benefit(widget.scope, id, benefit, active),
-            ),
+            () async {
+              await widget.scope.open<void>(
+                context,
+                _Benefit(widget.scope, id, benefit, writable),
+              );
+              if (mounted) refresh();
+            },
           ),
       ],
     );
@@ -438,26 +469,16 @@ class _CustomerState extends State<_Customer> {
   Widget business(CrmRow profile, bool hasMember) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      crmSection('业务记录'),
-      if (widget.scope.administrator || widget.scope.founder)
-        _tile(
-          '线下业务',
-          widget.scope.administrator
-              ? '赛演、私宴、企业参访、沙龙与服务交付'
-              : '只读查看赛演、私宴、企业参访、沙龙与交付进度',
-          () => widget.scope.open<void>(
-            context,
-            _Records(widget.scope, profile, employee: false),
-          ),
-        ),
-      _tile(
-        '商城订单',
-        hasMember ? '按已绑定商城会员查询' : '尚未绑定商城会员',
-        () => widget.scope.open<void>(
-          context,
-          _Orders(widget.scope, id, hasMember),
-        ),
+      CrmSegments(
+        ['线下业务', '商城订单'],
+        businessTab,
+        (next) => setState(() => businessTab = next),
       ),
+      crmGap,
+      if (businessTab == 0)
+        _Records(widget.scope, profile, employee: false, embedded: true)
+      else
+        _Orders(widget.scope, id, hasMember),
     ],
   );
 
@@ -480,10 +501,9 @@ class _CustomerState extends State<_Customer> {
                 crmSmall(
                   _FollowupFormState.methods[stage['followUpType']] ?? '其他',
                 ),
-              if (stage['nextFollowUpAt'] != null)
-                crmSmall(
-                  '下次跟进：${DateTime.tryParse('${stage['nextFollowUpAt']}')?.toLocal() ?? stage['nextFollowUpAt']}',
-                ),
+              if (DateTime.tryParse('${stage['nextFollowUpAt']}')
+                  case final next?)
+                crmSmall('下次跟进：${_followupTime(next.toLocal())}'),
               if (crmValue(stage, 'note').isNotEmpty) ...[
                 crmGap,
                 SelectableText(crmValue(stage, 'note'), style: crmStyle(14)),
@@ -522,6 +542,7 @@ class _CustomerState extends State<_Customer> {
             : '仅显示已向你分享的内容',
         back: () => Navigator.of(context).pop(),
         scroll: scroll,
+        onRefresh: refreshDetail,
         dock: profile == null
             ? null
             : CrmSegments(sections, tab.clamp(0, sections.length - 1), (next) {
@@ -581,15 +602,17 @@ class _BenefitState extends State<_Benefit> {
   });
 
   Future<void> redeem() async {
-    final saved = await widget.scope.open<bool>(
+    final saved = await crmSheet<bool>(
       context,
-      _ValueForm(
+      (_) => _ValueForm(
         title: '确认核销一次',
         submitLabel: '确认核销',
+        inSheet: true,
         fields: const [_ValueField('note', '核销说明', 500, multiline: true)],
         submit: (body, key) =>
             widget.scope.api.redeem(widget.customerId, benefitId, body, key),
       ),
+      dismissible: false,
     );
     if (mounted && saved == true) refresh();
   }
@@ -658,21 +681,16 @@ class _Orders extends StatelessWidget {
   final bool hasMember;
 
   @override
-  Widget build(BuildContext context) => CrmFrame(
-    title: '商城订单',
-    subtitle: '客户业务',
-    back: () => Navigator.of(context).pop(),
-    body: _Paged(
-      load: (cursor) => scope.api.orders(customerId, cursor),
-      empty: hasMember ? '暂无已导入的商城订单' : '尚未绑定商城会员',
-      row: (row) => _tile(
-        '订单 ${crmValue(row, 'externalOrderId')}',
-        '${_businessDay(row['orderedAt'])} · ${_orderStatus(row)}\n'
-            '原始金额 ${crmValue(row, 'currency')} ${crmValue(row, 'amount')}',
-        () => scope.open<void>(
-          context,
-          _Order(scope, customerId, crmValue(row, 'externalOrderId')),
-        ),
+  Widget build(BuildContext context) => _Paged(
+    load: (cursor) => scope.api.orders(customerId, cursor),
+    empty: hasMember ? '暂无已导入的商城订单' : '尚未绑定商城会员',
+    row: (row) => _tile(
+      '订单 ${crmValue(row, 'externalOrderId')}',
+      '${_businessDay(row['orderedAt'])} · ${_orderStatus(row)}\n'
+          '原始金额 ${crmValue(row, 'currency')} ${crmValue(row, 'amount')}',
+      () => scope.open<void>(
+        context,
+        _Order(scope, customerId, crmValue(row, 'externalOrderId')),
       ),
     ),
   );
@@ -734,6 +752,11 @@ class _CustomerRequestsState extends State<_CustomerRequests> {
   Future<List<CrmRow>> load() =>
       widget.scope.api.listCustomerChangeRequests(widget.id);
   void refresh() => setState(() => rows = load());
+  Future<void> refreshRequests() async {
+    refresh();
+    await rows.then<void>((_) {}, onError: (Object _) {});
+  }
+
   Future<void> withdraw(String id) async {
     if (busy) return;
     setState(() => busy = true);
@@ -752,6 +775,7 @@ class _CustomerRequestsState extends State<_CustomerRequests> {
     title: '我的修改申请',
     subtitle: '客户资料',
     back: () => Navigator.pop(context),
+    onRefresh: refreshRequests,
     body: FutureBuilder(
       future: rows,
       builder: (context, s) {

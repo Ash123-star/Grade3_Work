@@ -62,10 +62,6 @@ class LiveCrmApi {
       }
     }
     final failure = ApiFailure.fromDio(error);
-    if (failure.kind == FailureKind.unauthorized ||
-        failure.kind == FailureKind.forbidden) {
-      _onDenied?.call();
-    }
     const fileCodes = {
       'INVALID_IMPORT_FILE',
       'INVALID_IMPORT_COLUMNS',
@@ -127,7 +123,8 @@ class LiveCrmApi {
     } on DioException catch (error) {
       if (path.startsWith('/customers/imports/')) throw _fileFailure(error);
       final failure = ApiFailure.fromDio(error);
-      if (failure.kind == FailureKind.unauthorized ||
+      if (path == '/customers' &&
+          error.requestOptions.method == 'GET' &&
           failure.kind == FailureKind.forbidden) {
         _onDenied?.call();
       }
@@ -161,6 +158,12 @@ class LiveCrmApi {
 
   Future<CrmPage> customers(int cursor, String search, String kind) =>
       _page('/customers', cursor, {'search': search, 'kind': kind});
+
+  Future<CrmPage> activities(int cursor, String search, String kind) => _page(
+    '/offline-activities',
+    cursor,
+    {'status': 'ACTIVE', 'search': search, 'kind': kind},
+  );
 
   Future<CrmPage> customersFiltered(
     int cursor,

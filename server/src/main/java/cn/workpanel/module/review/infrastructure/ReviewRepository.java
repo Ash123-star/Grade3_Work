@@ -82,11 +82,25 @@ public class ReviewRepository {
     public java.util.List<Map<String,Object>> steps(String id) { return db.rows("SELECT s.*,u.name AS reviewer_name FROM review_steps s LEFT JOIN users u ON u.id=s.reviewer_id AND u.company_id=s.company_id WHERE s.request_id=? ORDER BY s.position",id); }
     public java.util.List<Map<String,Object>> pending(String id) { return db.rows("SELECT * FROM review_steps WHERE request_id=? AND state='PENDING' ORDER BY position LIMIT 1",id); }
     private static String eligibleOfflineApplicant(String request) {
-        return "EXISTS (SELECT 1 FROM users applicant WHERE applicant.id="+request+".applicant_id AND applicant.company_id="+request+".company_id AND applicant.role='ADMIN' AND applicant.status='ACTIVE' AND NOT applicant.must_change_password)";
+        return "EXISTS (SELECT 1 FROM users applicant WHERE applicant.id="+request+".applicant_id AND applicant.company_id="+request+".company_id AND applicant.role IN ('ADMIN','FOUNDER') AND applicant.status='ACTIVE' AND NOT applicant.must_change_password)";
+    }
+    private static String offlineSelection(String request) {
+        return """
+            (SELECT op.id FROM users op
+             WHERE op.company_id=%1$s.company_id AND op.id<>%1$s.applicant_id
+               AND op.role IN ('ADMIN','FOUNDER') AND op.status='ACTIVE' AND NOT op.must_change_password
+             ORDER BY EXISTS(SELECT 1 FROM reporting_relations rel WHERE rel.company_id=op.company_id
+               AND rel.employee_id=%1$s.applicant_id AND rel.manager_id=op.id) DESC,
+               (op.role='FOUNDER') DESC, op.id LIMIT 1)
+            """.formatted(request);
+    }
+    public String offlineReviewer(String company,String id) {
+        return Db.str(db.one("SELECT "+offlineSelection("r")+" AS reviewer FROM review_requests r WHERE r.company_id=? AND r.id=?",company,id),"reviewer");
     }
     private static String validReviewer(String request,String user) {
         String cycle="NOT EXISTS (WITH RECURSIVE chain(id,path,cycle) AS (SELECT manager_id,ARRAY[employee_id,manager_id],employee_id=manager_id FROM reporting_relations WHERE company_id="+request+".company_id AND employee_id="+request+".applicant_id UNION ALL SELECT rr.manager_id,c.path||rr.manager_id,rr.manager_id=ANY(c.path) FROM reporting_relations rr JOIN chain c ON rr.employee_id=c.id WHERE rr.company_id="+request+".company_id AND NOT c.cycle) SELECT 1 FROM chain WHERE cycle)";
-        return user+".status='ACTIVE' AND NOT "+user+".must_change_password AND "+user+".id<>"+request+".applicant_id AND ("+request+".kind<>'OFFLINE_DELIVERY' OR ("+user+".role='ADMIN' AND ("+request+".status<>'PENDING' OR "+eligibleOfflineApplicant(request)+"))) AND (("+request+".kind='MEMBERSHIP' AND "+user+".role='ADMIN' AND "+user+".company_reviewer) OR ("+request+".approval_mode='FOUNDER_PEER' AND "+user+".role='FOUNDER') OR ("+request+".kind='TASK_CREATE' AND "+request+".approval_mode='TASK_RECIPIENT' AND jsonb_exists("+request+".candidate->'participants',"+user+".id)) OR ("+request+".kind<>'MEMBERSHIP' AND "+request+".approval_mode NOT IN ('FOUNDER_PEER','TASK_RECIPIENT') AND "+cycle+" AND EXISTS (SELECT 1 FROM reporting_relations relation JOIN users applicant ON applicant.id=relation.employee_id AND applicant.company_id=relation.company_id AND applicant.status='ACTIVE' WHERE relation.company_id="+request+".company_id AND relation.employee_id="+request+".applicant_id AND relation.manager_id="+user+".id)))";
+        String offline=request+".kind='OFFLINE_DELIVERY' AND "+user+".role IN ('ADMIN','FOUNDER') AND ("+request+".status<>'PENDING' OR ("+eligibleOfflineApplicant(request)+" AND "+user+".id="+offlineSelection(request)+"))";
+        return user+".status='ACTIVE' AND NOT "+user+".must_change_password AND "+user+".id<>"+request+".applicant_id AND (("+offline+") OR ("+request+".kind='MEMBERSHIP' AND "+user+".role='ADMIN' AND "+user+".company_reviewer) OR ("+request+".approval_mode='FOUNDER_PEER' AND "+request+".kind<>'OFFLINE_DELIVERY' AND "+user+".role='FOUNDER') OR ("+request+".kind='TASK_CREATE' AND "+request+".approval_mode='TASK_RECIPIENT' AND jsonb_exists("+request+".candidate->'participants',"+user+".id)) OR ("+request+".kind NOT IN ('MEMBERSHIP','OFFLINE_DELIVERY') AND "+request+".approval_mode NOT IN ('FOUNDER_PEER','TASK_RECIPIENT') AND "+cycle+" AND EXISTS (SELECT 1 FROM reporting_relations relation JOIN users applicant ON applicant.id=relation.employee_id AND applicant.company_id=relation.company_id AND applicant.status='ACTIVE' WHERE relation.company_id="+request+".company_id AND relation.employee_id="+request+".applicant_id AND relation.manager_id="+user+".id)))";
     }
     public Map<String,Object> currentReviewerView(String id) { var rows=db.rows("SELECT s.reviewer_id,u.name AS reviewer_name FROM review_steps s JOIN users u ON u.id=s.reviewer_id AND u.company_id=s.company_id JOIN review_requests r ON r.id=s.request_id WHERE s.request_id=? AND r.status='PENDING' AND s.state='PENDING' AND "+validReviewer("r","u")+" ORDER BY s.position LIMIT 1",id); return rows.isEmpty()?Map.of():rows.getFirst(); }
     public boolean canReadAssigned(String id,String actor) { return db.count("SELECT count(*) FROM review_steps s JOIN review_requests r ON r.id=s.request_id JOIN users u ON u.id=s.reviewer_id AND u.company_id=r.company_id WHERE s.request_id=? AND s.reviewer_id=? AND s.state<>'SUPERSEDED' AND "+validReviewer("r","u"),id,actor)>0; }

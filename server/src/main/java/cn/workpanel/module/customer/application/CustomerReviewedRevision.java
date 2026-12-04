@@ -38,10 +38,15 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
             original=revisions.entry(applicant,id,entryId);envelope.put("entryId",entryId);
         }else if(command.get("entryId")!=null)throw ApiError.bad("INVALID_CHANGE","此变更不接受条目编号");
         if(!Objects.equals(version,original.get("version")))throw ApiError.conflict();
+        List<Map<String,Object>> touched=null;
         if(type.equals("PROFILE")){
+            if(changes.containsKey("contacts")&&!grants.contains("field:contacts")){
+                touched=authorizedContacts(profile,changes,grants);
+            }
             for(String key:changes.keySet())if(!(CustomerProfileFields.COLUMNS.containsKey(key)||Set.of("name","phone","email","note","contacts").contains(key))||
-                !grants.contains("field:"+key))throw forbiddenField();
+                !(grants.contains("field:"+key)||("contacts".equals(key)&&touched!=null)))throw forbiddenField();
             var input=new HashMap<>(changes);input.put("kind",profile.get("kind"));input.put("version",version);if(!input.containsKey("name"))input.put("name",profile.get("name"));
+            if(touched!=null&&changes.containsKey("contacts"))input.put("contacts",mergedContacts(profile,changes));
             var draft=CustomerDraft.parse(input,true);
             changes.replaceAll((k,v)->switch(k){case "name"->draft.name();case "email"->draft.email();case "phone"->draft.phone();case "note"->draft.note();case "contacts"->{
                 var existing=new HashSet<String>();
@@ -57,12 +62,35 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
         var old=new LinkedHashMap<String,Object>();var prior=original;
         changes.entrySet().removeIf(e->Objects.equals(e.getValue(),prior.get(e.getKey())));
         if(changes.isEmpty())throw ApiError.bad("UNCHANGED","没有实际修改");
-        changes.keySet().forEach(k->old.put(k,prior.get(k)));
+        for(String k:changes.keySet())old.put(k,k.equals("contacts")&&touched!=null?touched:prior.get(k));
         var before=new LinkedHashMap<>(envelope);before.put("changes",old);
         before.put("customerVisibleName",grants.contains("field:name")?profile.get("name"):"客户 #"+id);
         envelope.put("changes",changes);return new Revision(before,envelope,original,customerVersion);
     }
     static ApiError forbiddenField(){return new ApiError(403,"UNAUTHORIZED_CUSTOMER_FIELD","只能修改已授权字段或条目");}
+    /** A contact-specific grant permits patching identified contacts, never replacing the collection. */
+    private static List<Map<String,Object>> authorizedContacts(Map<String,Object> profile,Map<String,Object> changes,Set<String> grants){
+        if(!(changes.get("contacts") instanceof List<?> patches)||patches.isEmpty()||patches.size()>30)throw forbiddenField();
+        var previous=new ArrayList<Map<String,Object>>();var next=new ArrayList<Map<String,Object>>();
+        var seen=new HashSet<String>();
+        for(Object value:patches){
+            if(!(value instanceof Map<?,?> patch)||!(patch.get("id") instanceof String id)||!grants.contains("contact:"+id)||!seen.add(id))throw forbiddenField();
+            var current=contacts(profile).stream().filter(c->id.equals(c.get("id"))).findFirst().orElseThrow(CustomerReviewedRevision::forbiddenField);
+            var merged=new LinkedHashMap<>(current);patch.forEach((k,v)->merged.put(k.toString(),v));
+            if(!current.equals(merged)){previous.add(current);next.add(merged);}
+        }
+        if(next.isEmpty())changes.remove("contacts");else changes.put("contacts",next);
+        return previous;
+    }
+    @SuppressWarnings("unchecked")
+    private static List<Map<String,Object>> contacts(Map<String,Object> profile){
+        return (List<Map<String,Object>>)profile.get("contacts");
+    }
+    private static List<Map<String,Object>> mergedContacts(Map<String,Object> original,Map<String,Object> patch){
+        var replacements=new HashMap<Object,Map<String,Object>>();
+        for(var c:contacts(patch))replacements.put(c.get("id"),c);
+        return contacts(original).stream().map(c->replacements.getOrDefault(c.get("id"),c)).toList();
+    }
     @Override @Transactional(propagation=Propagation.MANDATORY)
     public void apply(String kind,ActorContext applicantContext,ActorContext approverContext,String id,int version,Map<String,Object> candidate,String reason){
         Actor applicant=ReviewActors.actor(applicantContext),approver=ReviewActors.actor(approverContext);
@@ -73,6 +101,9 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
         String type=Db.str(candidate,"changeType");
         if(type.equals("PROFILE")){
             if(changes.get("contacts") instanceof List<?>){
+                if(!sharing.grants(applicant,id).contains("field:contacts")){
+                    changes.put("contacts",mergedContacts(revision.original(),changes));
+                }
                 var input=new HashMap<>(changes);input.put("kind",revision.original().get("kind"));input.putIfAbsent("name",revision.original().get("name"));input.put("version",version);
                 changes.put("contacts",CustomerDraft.parse(input,true).contacts().stream().map(c->c.id().isEmpty()?c.withId("con_"+Db.id()):c).toList());
             }

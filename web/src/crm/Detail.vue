@@ -14,20 +14,12 @@ const tabs:Record<string,string>={profile:'档案与联系人',entries:'补充�
 const tab=String(route.query.tab||'profile'),data=ref<Row>(),editing=ref(false),entry=ref<Row>(),reason=ref(''),notice=ref('');
 const stage=ref(''),note=ref(''),method=ref('OTHER'),next=ref(''),uploads=ref<{file:File;id?:string}[]>([]),uploaded=ref(0);
 const rows=ref<Row[]>([]),offset=ref(0),total=ref(0),active=computed(()=>data.value?.customer.status!=='ARCHIVED');
-const selectedOrder=ref<Row>(),selectedOrderId=ref('');
 const profileFields=computed(()=>Object.entries(data.value?.customer??{}).filter(([field])=>labels[field]&&field!=='contacts'));
 const directoryQuery=Object.fromEntries(directoryKeys.filter(k=>typeof route.query[k]==='string').map(k=>[k,route.query[k]]));
 const contactLabels={role:'职务',phone:'电话',email:'邮箱',wechat:'微信号',note:'备注'};
 let key=commandKey();
-async function load(){data.value=undefined;data.value=await call(base)}
-async function page(n:number){rows.value=[];selectedOrder.value=undefined;selectedOrderId.value='';const r=await call((tab==='orders'?'/commerce/orders':'/offline-deliveries')+'?'+new URLSearchParams({customerId:p.id,limit:'20',cursor:String(n)}));rows.value=r.items;offset.value=n;total.value=r.total}
-function openOrder(externalOrderId:string){void run(async()=>{
- if(selectedOrder.value&&selectedOrderId.value===externalOrderId){selectedOrder.value=undefined;selectedOrderId.value='';return}
- selectedOrder.value=undefined;selectedOrderId.value=externalOrderId;
- const {items}=await call<{items:Row[]}>('/commerce/orders?'+new URLSearchParams({customerId:p.id,externalOrderId,limit:'1'}));
- selectedOrder.value=items.find(r=>r.externalOrderId===externalOrderId);
- if(!selectedOrder.value)throw new Error('此客户暂无该订单或已取消关联');
-})}
+async function load(){try{data.value=await call(base)}catch(e){data.value=undefined;rows.value=[];throw e}}
+async function page(n:number){rows.value=[];const r=await call((tab==='orders'?'/commerce/orders':'/offline-deliveries')+'?'+new URLSearchParams({customerId:p.id,limit:'20',cursor:String(n)}));rows.value=r.items;offset.value=n;total.value=r.total}
 onMounted(()=>run(async()=>{if(!Object.prototype.hasOwnProperty.call(tabs,tab))throw new Error('此分区不存在或未授权');await load();if(['orders','deliveries'].includes(tab))await page(0)}));
 function saved(){editing.value=false;notice.value=founder?'已保存':'申请已提交，正式资料尚未改变';void run(load)}
 function saveEntry(){void run(async()=>{
@@ -54,11 +46,10 @@ function attachment(f:Row){void run(async()=>{try{await download('/attachments/'
 <form v-if="entry" @submit.prevent="saveEntry"><label>标题<input v-model.trim="entry.title" required maxlength="100"></label><label>内容<textarea v-model.trim="entry.content" required maxlength="4000"/></label><label v-if="!founder">修改理由<textarea required v-model.trim="reason"/></label><button :disabled="busy">{{founder?'保存条目':'提交审核'}}</button><button type="button" @click="entry=undefined">取消</button></form></section>
 <Grants v-else-if="tab==='grants'&&founder" :id="id" :data="data" @saved="run(load)"/>
 <section v-else-if="tab==='progress'"><h2>跟进备注</h2><form v-if="active" @submit.prevent="progress"><div class="crm-grid"><label>跟进方式<select v-model="method"><option v-for="(s,v) in options.followUpType" :value="v">{{s}}</option></select></label><label>阶段<input v-model.trim="stage" required maxlength="100" list="stages"><datalist id="stages"><option>初次联系</option><option>需求确认</option><option>服务回访</option></datalist></label><label>下次跟进时间<input type="datetime-local" v-model="next"></label></div><label>跟进内容<textarea v-model.trim="note" maxlength="1000"/></label><label @dragover.prevent @drop.prevent="selectFiles($event.dataTransfer?.files??null)">跟进附件<input type="file" multiple :disabled="busy" @change="selectFiles(($event.target as HTMLInputElement).files);($event.target as HTMLInputElement).value=''"></label><ul><li v-for="(u,i) in uploads">{{u.file.name}} {{u.id?'已上传':''}} <button type="button" :disabled="busy" @click="uploads.splice(i,1)">移除</button></li></ul><p>提交后不可修改或删除，不改变正式档案。</p><button :disabled="busy">{{busy?'正在保存 '+uploaded+'/'+uploads.length:'保存跟进'}}</button></form>
-<article v-for="r in data.progress" :key="r.id"><h3>{{r.stage}} · {{show('followUpType',r.followUpType)}}</h3><time>{{r.createdAt}}</time><p>{{r.note}}</p><p v-if="r.nextFollowUpAt">下次跟进：{{r.nextFollowUpAt}}</p><button v-for="f in r.attachments" @click="attachment(f)">{{f.filename}}</button></article></section>
+<article v-for="r in data.progress" :key="r.id"><h3>{{r.stage}} · {{show('followUpType',r.followUpType)}}</h3><time>{{show('createdAt',r.createdAt)}}</time><p>{{r.note}}</p><p v-if="r.nextFollowUpAt">下次跟进：{{show('nextFollowUpAt',r.nextFollowUpAt)}}</p><button v-for="f in r.attachments" @click="attachment(f)">{{f.filename}}</button></article></section>
 <Membership v-else-if="tab==='membership'" :base="base" :data="data" @saved="run(load)"/>
 <template v-else-if="tab==='orders'||tab==='deliveries'"><h2>{{tabs[tab]}}</h2><p v-if="!busy&&!rows.length">暂无记录</p>
-<template v-if="tab==='orders'"><article v-for="r in rows" :key="r.externalOrderId"><button :disabled="busy" :aria-expanded="selectedOrderId===r.externalOrderId&&!!selectedOrder" @click="openOrder(r.externalOrderId)">{{r.externalOrderId}} · {{r.status}}</button>
-<p v-if="selectedOrderId===r.externalOrderId&&selectedOrder">原始订单金额 {{selectedOrder.amount}} {{selectedOrder.currency}} · {{selectedOrder.orderedAt}} · 导入批次 {{selectedOrder.importId}} · 第 {{selectedOrder.sourceRow}} 行</p></article></template>
-<template v-else><details v-for="r in rows" :key="r.id"><summary>{{r.title}} · {{r.businessDate}}</summary><p>{{r.ownerName}} · {{(r.participantDetails||[]).map((v:Row)=>v.name).join('、')}} · {{r.activityStatus}} / {{r.deliveryStatus}}</p></details></template>
+<table v-if="tab==='orders'&&rows.length"><thead><tr><th>订单号</th><th>状态</th><th>原始订单金额（非实收）</th><th>下单时间</th><th>导入批次 / 行号</th></tr></thead><tbody><tr v-for="r in rows" :key="r.externalOrderId"><td>{{r.externalOrderId}}</td><td>{{show('orderStatus',r.status)}}</td><td>{{r.amount}} {{r.currency}}</td><td>{{show('orderedAt',r.orderedAt)}}</td><td>{{r.importId}} / {{r.sourceRow}}</td></tr></tbody></table>
+<template v-if="tab==='deliveries'"><details v-for="r in rows" :key="r.id"><summary>{{r.title}} · {{r.businessDate}}</summary><p>{{r.ownerName}} · {{(r.participantDetails||[]).map((v:Row)=>v.name).join('、')}} · {{show('activityStatus',r.activityStatus)}} / {{show('deliveryStatus',r.deliveryStatus)}}</p></details></template>
 <button v-if="offset" @click="run(()=>page(offset-20))">上一页</button><button v-if="offset+20<total" @click="run(()=>page(offset+20))">下一页</button></template>
 <Reviews v-else-if="tab==='reviews'" :customer="id"/></template></template>

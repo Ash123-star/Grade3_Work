@@ -124,10 +124,9 @@ public class ReviewApplicationService {
         String reviewer=switch(mode) {
             case "ADMIN_MEMBERSHIP" -> repository.membershipReviewer(actor.company(),actor.id());
             case "FOUNDER_PEER" -> throw new ApiError(409,"REVIEW_RULE_RETIRED","旧创始人互审已停用，请重新提交");
-            default -> repository.directManager(actor.company(),actor.id());
+            default -> kind.equals(ReviewPolicy.OFFLINE_DELIVERY) ? repository.offlineReviewer(actor.company(),id)
+                    : repository.directManager(actor.company(),actor.id());
         };
-        if(kind.equals(ReviewPolicy.OFFLINE_DELIVERY) && !reviewer.isBlank()
-                && !ReviewPolicy.eligibleOfflineAdmin(repository.actor(actor.company(),reviewer))) reviewer="";
         int position=(int)repository.lastPosition(id)+1;
         if(reviewer.isBlank()) { unassigned(actor,id,position); return false; }
         repository.step(id,reviewer,actor,position);
@@ -161,8 +160,12 @@ public class ReviewApplicationService {
                 var grants=repository.customerGrants(viewer,customer);
                 for(String snapshot:List.of("before_value","candidate")){
                     var value=repository.json(result.get(snapshot));var fields=repository.json(value.get("changes"));
+                    if(fields.get("contacts") instanceof List<?> contacts&&!grants.contains("field:contacts")){
+                        var visible=contacts.stream().filter(c->c instanceof Map<?,?> m&&grants.contains("contact:"+m.get("id"))).toList();
+                        if(visible.isEmpty())fields.remove("contacts");else fields.put("contacts",visible);
+                    }
                     fields.keySet().removeIf(k->switch(Db.str(value,"changeType")){
-                        case "PROFILE"->!grants.contains("field:"+k);case "ENTRY_UPDATE"->!grants.contains("entry:"+value.get("entryId"));default->grants.isEmpty();});
+                        case "PROFILE"->!k.equals("contacts")&&!grants.contains("field:"+k);case "ENTRY_UPDATE"->!grants.contains("entry:"+value.get("entryId"));default->grants.isEmpty();});
                     value.put("changes",fields);result.put(snapshot,value);
                 }
             }
@@ -197,6 +200,8 @@ public class ReviewApplicationService {
             throw new ApiError(409,"REVIEW_RULE_RETIRED","旧创始人互审已停用，请重新提交");
         } else if(proposal(row)&&mode.equals("TASK_RECIPIENT")) {
             if(!Business.strings(repository.json(row.get("candidate")),"participants").contains(actor.id())) throw ApiError.forbidden();
+        } else if(ReviewPolicy.OFFLINE_DELIVERY.equals(row.get("kind"))) {
+            if(!repository.offlineReviewer(actor.company(),id).equals(actor.id())) throw ApiError.forbidden();
         } else if(!repository.directManager(Db.str(row,"company_id"),Db.str(row,"applicant_id")).equals(actor.id())) {
             throw ApiError.forbidden();
         }
@@ -247,9 +252,9 @@ public class ReviewApplicationService {
     public Map<String,Object> withdrawOffline(Actor actor,String id) {
         var row=repository.request(actor.company(),id,true);
         actor=fresh(actor);
-        if(!ReviewPolicy.OFFLINE_DELIVERY.equals(row.get("kind")) || !ReviewPolicy.eligibleOfflineAdmin(actor)) throw ApiError.forbidden();
+        if(!ReviewPolicy.OFFLINE_DELIVERY.equals(row.get("kind")) || !ReviewPolicy.eligibleOfflineOperator(actor)) throw ApiError.forbidden();
         Actor applicant=repository.actor(actor.company(),Db.str(row,"applicant_id"));
-        if(!actor.id().equals(applicant.id()) && ReviewPolicy.eligibleOfflineAdmin(applicant)) throw ApiError.forbidden();
+        if(!actor.id().equals(applicant.id()) && (!actor.admin() || ReviewPolicy.eligibleOfflineOperator(applicant))) throw ApiError.forbidden();
         if("SUPERSEDED".equals(row.get("status"))) return Map.of("id",id,"status","SUPERSEDED");
         if(!"PENDING".equals(row.get("status"))) throw ApiError.conflict();
         String reason=actor.id().equals(applicant.id())?"申请人撤回线下业务申请":"管理员清理已失权申请";
@@ -294,7 +299,7 @@ public class ReviewApplicationService {
             if(current.equals("TASK_RECIPIENT")) continue; // Never replace recipient consent with managerial approval.
             if(current.equals("FOUNDER_PEER")) continue; // 已由前向迁移作废，旧候选不得重新路由。
             if(!kind.equals("MEMBERSHIP")&&(!applicant.status().equals("ACTIVE")||applicant.mustChange())) continue;
-            if(kind.equals(ReviewPolicy.OFFLINE_DELIVERY)&&!ReviewPolicy.eligibleOfflineAdmin(applicant)) continue;
+            if(kind.equals(ReviewPolicy.OFFLINE_DELIVERY)&&!ReviewPolicy.eligibleOfflineOperator(applicant)) continue;
             // 仅剩一位创始人时不自动免审：保持原模式，等待申请人显式 reroute。
             String desired=current.equals("TASK_MANAGER")?current:Objects.requireNonNullElse(mode(applicant,kind),current);
             if(desired.equals(current)&&!repository.currentReviewerView(id).isEmpty()) continue;
@@ -315,7 +320,7 @@ public class ReviewApplicationService {
 
     private static void requireKindAccess(Actor actor,String kind) {
         if(ReviewPolicy.customerChange(kind)&&(!"ACTIVE".equals(actor.status())||actor.mustChange()))throw ApiError.forbidden();
-        if(kind.equals(ReviewPolicy.OFFLINE_DELIVERY)&&!ReviewPolicy.eligibleOfflineAdmin(actor)) throw ApiError.forbidden();
+        if(kind.equals(ReviewPolicy.OFFLINE_DELIVERY)&&!ReviewPolicy.eligibleOfflineOperator(actor)) throw ApiError.forbidden();
     }
 
     void apply(Actor approver,Map<String,Object> row) {

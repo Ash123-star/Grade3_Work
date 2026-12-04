@@ -10,6 +10,7 @@
 | 课程实训原要求 | [实训要求](<2026-2027-1 软件开发与测试综合实训 项目要求.md>)（保留课程原始要求） |
 | 核心规则及协作 | [AGENTS](../AGENTS.md)、[开发流程与Git比较](development-workflow.md)、[PR模板](../.github/pull_request_template.md) |
 | OpenSpec 与变更追踪 | [OpenSpec指南](openspec-guide.md)、[活动变更](../openspec/changes/)、[同步规格](../openspec/specs/) |
+| 二期全链路闭环开发方案 | [二期全链路闭环与管理端重构详细开发方案](phase2-closure-development-plan.md)（含 Web 统一左侧导航、去 JSON、活动库导入、Android 选择器化及六大业务链修复） |
 | 二期 CRM 移动原型 | [任务 A 设计](../openspec/changes/crm-customer-workspace/design.md)、[移动 HTML 原型](../mobile/prototypes/crm-customer-workspace.html) |
 | 客户端入口 | [Flutter运行](../mobile/README.md)、[移动端专题索引](../mobile/docs/README.md) |
 | 脚本 | [脚本索引](../scripts/README.md)；运行参数以脚本为准 |

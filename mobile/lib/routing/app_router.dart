@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../features/crm/crm_live_workspace.dart' show MyOfflineActivitiesPage;
 import '../features/crm/crm_workspace.dart';
 import '../core/push/push_controller.dart';
@@ -393,7 +395,16 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
   ref.listen(sessionProvider, (_, _) => router.refresh());
   ref.listen(pushRouteProvider, (_, route) {
-    if (route != null) { router.go(route); ref.read(pushRouteProvider.notifier).state = null; }
+    if (route == null) return;
+    ref.read(pushRouteProvider.notifier).state = null;
+    final session = ref.read(sessionProvider);
+    if (session.canReadBusiness) {
+      final current = router.routerDelegate.currentConfiguration.uri.path;
+      if (current.startsWith('/auth/')) {
+        router.go(route.startsWith('/me/') ? '/me' : '/dashboard');
+      }
+    }
+    unawaited(router.push<void>(route));
   });
   ref.onDispose(router.dispose);
   return router;
