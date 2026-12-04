@@ -40,7 +40,9 @@ onMounted(()=>run(()=>load()));onBeforeUnmount(()=>ctrl.abort());
 <button>保存活动</button><button type="button" @click="draft=undefined">取消</button></fieldset></form>
 <h2>表格导入</h2><button v-for="format in ['xlsx','csv']" :disabled="busy" @click="download(format)">下载 {{format.toUpperCase()}} 模板</button>
 <label>活动表格<input type="file" accept=".xlsx,.csv" :disabled="busy" @change="choose"></label>
-<template v-if="preview"><p>可写入 {{preview.ready}} · 重复 {{preview.duplicate}} · 无效 {{preview.invalid}}</p><p v-for="r in preview.rows.filter((r:Row)=>r.status!=='READY')" :key="r.row">第 {{r.row}} 行：{{r.reason||'重复'}}</p>
-<label v-if="preview.invalid||preview.duplicate"><input type="checkbox" v-model="skip">跳过问题行</label></template>
-<button :disabled="busy||!preview?.ready||!!(preview.invalid||preview.duplicate)&&!skip" @click="confirm">确认导入</button></main></template>
+<template v-if="preview"><p v-if="preview.replayed" role="status">相同文件已导入：写入 {{preview.applied}}，跳过 {{preview.skipped}}，批次 {{preview.importId}}。未重复写入活动。</p>
+<template v-else><p>可写入 {{preview.ready}} · 重复 {{preview.duplicate}} · 无效 {{preview.invalid}}</p><p v-for="r in preview.rows.filter((r:Row)=>r.status!=='READY')" :key="r.row">第 {{r.row}} 行：{{r.reason||'重复'}}</p>
+<p v-if="!preview.ready" role="status">没有可导入的活动，请修改文件后重新上传。</p>
+<label v-else-if="preview.invalid||preview.duplicate"><input type="checkbox" v-model="skip">跳过问题行</label></template></template>
+<button :disabled="busy||preview?.replayed||!preview?.ready||!!(preview.invalid||preview.duplicate)&&!skip" @click="confirm">确认导入</button></main></template>
 <style scoped>.activity-filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.activity-filters label{margin:8px 0}fieldset{margin:16px 0;min-width:0}table{width:100%;margin-top:16px}</style>

@@ -39,7 +39,8 @@ public class OfflineActivityController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(f.contentType()))
             .header("Content-Disposition",ContentDisposition.attachment().filename(f.filename(),StandardCharsets.UTF_8).build().toString()).body(f.bytes());
     }
-    /** ADMIN 预检文件，逐行返回分类和行号；不写活动，无版本或幂等键，超限413。 */
+    /** ADMIN 预检文件，逐行返回分类和行号；同公司相同文件附带 replayed/importId/applied/skipped 原批次回执。
+     * 不写活动，无版本或幂等键，超限413；跨公司不返回历史批次，权限不足403。 */
     @PostMapping(value="/imports/preview",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String,Object> preview(HttpServletRequest r,@RequestPart MultipartFile file)throws IOException{
         try(var in=file.getInputStream()){return activities.preview(Actor.current(r),file.getOriginalFilename(),in.readNBytes(1024*1024+1));}

@@ -66,7 +66,15 @@ public class ActivityService {
             inputs.add(Map.of("row",i+1,"values",values,"extra",cells.stream().skip(FIELDS.size()).anyMatch(v->!v.isBlank())));
         }
         if(inputs.isEmpty())throw ApiError.bad("EMPTY_IMPORT","请填写活动后上传");
-        String id=Db.id();var result=tally(a,inputs,null);repo.preview(a,id,name,Db.hash(bytes),inputs);result.put("id",id);return result;
+        String id=Db.id(),hash=Db.hash(bytes);
+        var result=tally(a,inputs,null);
+        repo.preview(a,id,name,hash,inputs);
+        result.put("id",id);
+        result.put("replayed",false);
+        // The receipt is scoped to the company, not to this upload's row counts.
+        // In particular, archived or edited activities must not turn a replay into a new import.
+        repo.prior(a,hash).ifPresent(result::putAll);
+        return result;
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> tally(Actor a,List<Map<String,Object>> inputs,String batch){

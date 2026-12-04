@@ -250,15 +250,51 @@ class DeliveryIntegrationTest {
         assertEquals(2, detail(id).path("version").asInt());
     }
 
+    JsonNode activityPreview(String csv, String who) throws Exception {
+        String boundary="activity-import";
+        var upload=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/offline-activities/imports/preview"))
+            .header("Authorization","Bearer "+tokens.get(who)).header("Content-Type","multipart/form-data; boundary="+boundary)
+            .POST(HttpRequest.BodyPublishers.ofString("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"activities.csv\"\r\n\r\n"+csv+"\r\n--"+boundary+"--\r\n")).build();
+        var response=http.send(upload,HttpResponse.BodyHandlers.ofString());assertEquals(200,response.statusCode(),response.body());
+        return json.readTree(response.body());
+    }
+
+    @Test void activityReplayReturnsOriginalReceiptAndAllDuplicateFileCreatesNoBatch() throws Exception {
+        String csv="活动编码,业务类型,活动名称,活动日期,地点,说明\nREPLAY,沙龙,冬季沙龙,2026-12-04,上海,\nBAD,私宴,坏日期,2026-02-31,,";
+        var preview=activityPreview(csv,"applicant");
+        assertFalse(preview.path("replayed").asBoolean());
+        var receipt=call(200,"POST","/offline-activities/imports/"+preview.path("id").asText()+"/confirm","applicant",Map.of("skipInvalid",true),"import");
+        var replay=activityPreview(csv,"reviewer");
+        assertTrue(replay.path("replayed").asBoolean());
+        assertEquals(receipt.path("importId"),replay.path("importId"));
+        assertEquals(1,replay.path("applied").asInt());
+        assertEquals(1,replay.path("skipped").asInt());
+        var confirmed=call(200,"POST","/offline-activities/imports/"+replay.path("id").asText()+"/confirm","reviewer",Map.of("skipInvalid",true),"replay");
+        assertEquals(receipt.path("importId"),confirmed.path("importId"));
+        assertTrue(confirmed.path("replayed").asBoolean());
+
+        // A new file hash containing only existing activities must roll back its empty batch.
+        var duplicates=activityPreview(csv.substring(0,csv.indexOf("\nBAD"))+"\n","applicant");
+        assertFalse(duplicates.path("replayed").asBoolean());
+        assertFalse(duplicates.has("importId"));
+        assertEquals(0,duplicates.path("ready").asInt());
+        call(400,"POST","/offline-activities/imports/"+duplicates.path("id").asText()+"/confirm","applicant",Map.of("skipInvalid",true),"duplicates");
+        assertEquals(1,db.count("SELECT count(*) FROM offline_activity_imports WHERE company_id=?",company));
+        assertEquals(1,db.count("SELECT count(*) FROM offline_activities WHERE company_id=?",company));
+
+        var otherPreview=activityPreview(csv,"outsider");
+        assertFalse(otherPreview.path("replayed").asBoolean());
+        assertFalse(otherPreview.has("importId"));
+        assertEquals(1,otherPreview.path("ready").asInt());
+        db.update("UPDATE offline_activities SET status='ARCHIVED' WHERE company_id=?",company);
+        assertEquals(receipt.path("importId"),activityPreview(csv,"applicant").path("importId"));
+        assertEquals(1,db.count("SELECT count(*) FROM offline_activities WHERE company_id=?",company));
+    }
+
     @Test void importedActivityIsScopedVersionedAndSnapshottedAtRegistration()throws Exception{
         String base="/offline-activities";
         String csv="活动编码,业务类型,活动名称,活动日期,地点,说明\nA,沙龙,冬季沙龙,2026-12-04,上海,\nB,私宴,坏日期,2026-02-31,,";
-        String boundary="activity-import";
-        var upload=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api"+base+"/imports/preview"))
-            .header("Authorization","Bearer "+tokens.get("applicant")).header("Content-Type","multipart/form-data; boundary="+boundary)
-            .POST(HttpRequest.BodyPublishers.ofString("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"activities.csv\"\r\n\r\n"+csv+"\r\n--"+boundary+"--\r\n")).build();
-        var response=http.send(upload,HttpResponse.BodyHandlers.ofString());assertEquals(200,response.statusCode(),response.body());
-        var preview=json.readTree(response.body());assertEquals(1,preview.path("ready").asInt());assertEquals(1,preview.path("invalid").asInt());
+        var preview=activityPreview(csv,"applicant");assertEquals(1,preview.path("ready").asInt());assertEquals(1,preview.path("invalid").asInt());
         String confirm=base+"/imports/"+preview.path("id").asText()+"/confirm";
         call(403,"POST",confirm,"founder",Map.of("skipInvalid",true),"no");
         call(404,"POST",confirm,"reviewer",Map.of("skipInvalid",true),"other");

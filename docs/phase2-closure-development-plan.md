@@ -6,6 +6,8 @@
 
 ---
 
+本文是已确认的改造方案，第2节记录改造前问题，第3节描述目标实现，不表示所有条目仍待开发。当前实现、验证范围与外部阻塞统一维护在 [验证入口](backend-validation.md) 和关联 OpenSpec tasks；验收以相同候选版本的实际结果为准。
+
 ## 0. 已确认核心业务决策决议表
 
 在保留既有系统架构与核心权限红线的前提下，以下 3 项涉及规则对齐的业务决策已最终拍板，后续前后端实现与验收统一按本表执行：
@@ -43,7 +45,7 @@
 
 ### 1.3 数据库、接口与路由向后兼容策略
 
-- **Flyway 增量规则**：严禁修改已发布迁移（当前最新为 [V51__commerce_spreadsheet_import_batches.sql](../server/src/main/resources/db/migration/V51__commerce_spreadsheet_import_batches.sql)），严禁补填历史跳号；本次新表新列仅从 **`V52__offline_activities.sql`** 开始追加。
+- **Flyway 增量规则**：严禁修改已发布迁移和补填历史跳号。本次活动库使用 [V52__offline_activities.sql](../server/src/main/resources/db/migration/V52__offline_activities.sql)，会员引用占位使用 [V53__commerce_member_references.sql](../server/src/main/resources/db/migration/V53__commerce_member_references.sql)；表结构以迁移和 [数据库说明](database-schema.md#二期活动主数据与会员引用v52v53) 为准。
 - **API 兼容性**：
   - 后端保留 `POST /api/commerce/imports`（既有 JSON 快照接口）与 `POST /api/offline-deliveries` 旧字段入参（`activityId` 为可选扩展列），确保既有自动化测试与存量数据零破坏。
   - Web 保留 `/`, `/commerce`, `/crm`, `/crm/reviews`, `/crm/import`, `/hr`, `/admin/*`, `/legacy` 以及 `/?section=items|audit|reviews` 深链路由不失效。
@@ -51,9 +53,9 @@
 
 ---
 
-## 2. 全链路排查出的真实闭环断点与 Bug 清单
+## 2. 改造前的闭环断点与 Bug 清单（历史背景）
 
-通过逐行排查 Web、Android 与 Spring Boot 后端代码，定位出以下导致业务链路无法闭环或体验严重割裂的真实缺陷：
+以下为改造前排查结果，用于解释第3节方案，不作为当前缺陷清单：
 
 | 级别 | 所属模块 / 链路 | 现象与根因（精确代码位置） |
 | --- | --- | --- |
@@ -135,68 +137,14 @@ flowchart TD
 
 #### 3.3.1 增量数据库设计 `V52__offline_activities.sql`
 
-```sql
--- 1. 线下活动主数据表（由 ADMIN 导入或维护）
-CREATE TABLE offline_activities (
-    id              text PRIMARY KEY,
-    company_id      text NOT NULL REFERENCES companies(id),
-    activity_code   text, -- 选填活动编码
-    kind            text NOT NULL CHECK (kind IN ('PERFORMANCE', 'PRIVATE_BANQUET', 'COMPANY_VISIT', 'SALON')),
-    title           text NOT NULL,
-    business_date   date NOT NULL,
-    location        text,
-    description     text,
-    status          text NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ARCHIVED')),
-    import_id       text,
-    version         integer NOT NULL DEFAULT 0,
-    created_by      text NOT NULL,
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (company_id, id)
-);
-CREATE UNIQUE INDEX offline_activities_code_uidx
-    ON offline_activities (company_id, activity_code)
-    WHERE activity_code IS NOT NULL AND status = 'ACTIVE';
-CREATE INDEX offline_activities_lookup_idx
-    ON offline_activities (company_id, status, business_date DESC);
-
--- 2. 活动表格导入批次与预检（1 小时有效）
-CREATE TABLE offline_activity_imports (
-    id          text PRIMARY KEY,
-    company_id  text NOT NULL REFERENCES companies(id),
-    actor_id    text NOT NULL,
-    file_sha256 text NOT NULL,
-    applied     integer NOT NULL DEFAULT 0,
-    skipped     integer NOT NULL DEFAULT 0,
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (company_id, file_sha256)
-);
-CREATE TABLE offline_activity_import_previews (
-    id          text PRIMARY KEY,
-    company_id  text NOT NULL REFERENCES companies(id),
-    actor_id    text NOT NULL,
-    filename    text NOT NULL,
-    file_sha256 text NOT NULL,
-    rows        jsonb NOT NULL DEFAULT '[]'::jsonb,
-    result      jsonb,
-    expires_at  timestamptz NOT NULL DEFAULT (now() + interval '1 hour'),
-    created_at  timestamptz NOT NULL DEFAULT now()
-);
-
--- 3. 线下业务交付关联活动库（可空以向后兼容存量记录）
-ALTER TABLE offline_deliveries
-    ADD COLUMN IF NOT EXISTS activity_id text;
-ALTER TABLE offline_deliveries
-    ADD CONSTRAINT offline_deliveries_activity_fk
-    FOREIGN KEY (company_id, activity_id) REFERENCES offline_activities (company_id, id);
-```
+已实现的 DDL 以 [V52 迁移](../server/src/main/resources/db/migration/V52__offline_activities.sql) 为唯一执行入口，不在计划中复制 SQL。它创建活动、导入批次、预检三张表，活动初始 `version=1`；创建人、批次和业务活动关联均按公司复合外键约束。`offline_deliveries.activity_id` 可空，保持历史记录兼容。字段及回滚说明见 [数据库说明](database-schema.md#二期活动主数据与会员引用v52v53)。
 
 #### 3.3.2 活动导入与查询契约
 
 | 接口路径 | 权限 | 说明 |
 | --- | --- | --- |
 | `GET /api/offline-activities/imports/template?format=xlsx\|csv` | `ADMIN` | 下载活动导入模板（含示例行；字段：活动编码选填、业务类型必填[赛演/私宴/企业参访/沙龙]、活动名称必填、活动日期必填 `YYYY-MM-DD`、地点选填、说明选填）。 |
-| `POST /api/offline-activities/imports/preview` | `ADMIN` | 校验 ≤1MiB / ≤500 行，返回 `READY` / `DUPLICATE` / `INVALID` 逐行结果与错误定位。 |
+| `POST /api/offline-activities/imports/preview` | `ADMIN` | 校验 ≤1MiB / ≤500 行，返回 `READY` / `DUPLICATE` / `INVALID` 逐行结果与错误定位；同公司同文件已导入时附带 `replayed/importId/applied/skipped`，页面直接回显原批次，不再次写入。不同文件全重复则提示无可导入行。 |
 | `POST /api/offline-activities/imports/{id}/confirm` | `ADMIN` | 强制 `Idempotency-Key` + `{skipInvalid}`，公司锁内二次查重落库并写审计。 |
 | `GET /api/offline-activities` | `ADMIN`, `FOUNDER` | 支持 `status=ACTIVE`、`kind`、`search`、`limit/cursor` 分页（供 Web 与 Android 选取活动）。 |
 | `POST /api/offline-activities` / `PUT /api/offline-activities/{id}` | `ADMIN` | 支持单条新增、编辑或归档活动（校验 `version` + `reason`）。 |
