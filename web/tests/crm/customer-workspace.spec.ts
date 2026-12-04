@@ -58,7 +58,7 @@ async function fixture(page: Page, identity: 'founder' | 'employee' | 'manager',
 async function logIn(page: Page, path = '/crm', account = 'fixture.account', password = 'Fixture-password') {
   await page.goto(path);
   await page.getByLabel('账号', { exact: true }).fill(account);
-  await page.getByLabel('密码', { exact: true }).fill(password);
+  await page.getByLabel('登录密码', { exact: true }).fill(password);
   await page.getByRole('button', { name: '登录', exact: true }).click();
 }
 
@@ -115,8 +115,7 @@ test('客户表格预检、确认和当前筛选导出', async ({ page }) => {
 
 test('目录翻页与详情返回保留已应用筛选', async ({ page }) => {
   const calls = await fixture(page, 'founder'); await logIn(page, '/crm?search=山茶');
-  await expect(page.getByLabel('等级')).toBeHidden();
-  await page.getByText('更多筛选', { exact: true }).click();
+  await expect(page.getByLabel('等级')).toBeVisible();
   await page.getByLabel('等级').selectOption('GOLD');
   await page.getByRole('button', { name: '查询' }).click();
   await page.getByLabel('关键词').fill('未提交');
@@ -192,7 +191,7 @@ test('直属上级只看审核差异，驳回须填原因', async ({ page }) => 
 
 test('首次改密前不读取客户资料', async ({ page }) => {
   const calls = await fixture(page, 'employee', true); await logIn(page);
-  await expect(page.getByRole('heading', { name: '修改初始密码' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '设置新的登录密码' })).toBeVisible();
   expect(calls.filter(r => r.url.pathname.startsWith('/api/customers'))).toEqual([]);
 });
 

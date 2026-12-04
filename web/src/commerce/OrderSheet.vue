@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed,ref,onBeforeUnmount } from 'vue';
 import {requestKey} from '../shared/requestKey';
-import { commerceApi,downloadCommerce,CommerceError } from './api';
+import { commerceApi,downloadCommerce,CommerceError,commerceErrorMessage } from './api';
 const emit=defineEmits<{batch:[id:string];denied:[error:string]}>();
 const states={READY:'可写入',INVALID:'无效',CONFLICT:'冲突',UNCHANGED:'未变',STALE:'旧版本'};
 interface Preview {id:string; filename:string; ready:number;unchanged:number;stale:number;invalid:number;conflict:number;replayed?:boolean;importId?:string;skipped?:number;rowDetailsAvailable?:boolean;rows:{row:number;externalOrderId:string;status:keyof typeof states;field?:string;reason?:string}[]}
@@ -11,7 +11,7 @@ let task:AbortController|undefined,key='';
 const canConfirm=computed(()=>!!preview.value?.ready&&!busy.value&&!preview.value.replayed&&(skip.value||preview.value.invalid+preview.value.conflict===0));
 async function run(action:(signal:AbortSignal)=>Promise<void>){
   task?.abort();const t=task=new AbortController();busy.value=true;error.value='';
-  try{await action(t.signal)}catch(e){if(!t.signal.aborted){if(e instanceof CommerceError&&e.status===401)emit('denied',e.message);else error.value=e instanceof Error?e.message:'请求失败'}}
+  try{await action(t.signal)}catch(e){if(!t.signal.aborted){if(e instanceof CommerceError&&e.status===401)emit('denied',commerceErrorMessage(e));else error.value=commerceErrorMessage(e)}}
   finally{if(task===t)busy.value=false}
 }
 function choose(e:Event){

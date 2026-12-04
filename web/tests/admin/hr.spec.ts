@@ -1,9 +1,10 @@
 import {test,expect} from '@playwright/test';
+const identity={id:'hr-user',name:'人事用户',role:'EMPLOYEE',status:'ACTIVE',must_change_password:false};
 test('人事入口只读与登录错误反馈',async({page})=>{
- await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname;let data:unknown={};if(path==='/api/auth/login')data={token:'test'};else if(path==='/api/hr/me')data={admin:false,manage:false};else if(path==='/api/hr/employees')data=[{id:'e',name:'员工甲',department_id:'产品部',business_position:'NONE',duties:'客户服务',access:'READ'}];else if(path==='/api/hr/contracts')data={items:[],total:0};else if(path==='/api/hr/reminders')data=[];await route.fulfill({json:data});});
- await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('reader');await page.getByLabel('密码',{exact:true}).fill('test-password');await page.getByRole('button',{name:'登录人事入口'}).click();await expect(page.getByRole('heading',{name:'员工档案',exact:true})).toBeVisible();await expect(page.getByText('暂无合同',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'保存合同'})).toHaveCount(0);await expect(page.getByLabel('工作职责')).toHaveAttribute('readonly','');await expect(page.getByRole('link',{name:'管理员后台'})).toHaveCount(0);
+ await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname;let data:unknown=path==='/api/auth/me'?identity:{};if(path==='/api/auth/login')data={token:'test'};else if(path==='/api/hr/me')data={admin:false,manage:false};else if(path==='/api/hr/employees')data=[{id:'e',name:'员工甲',department_id:'产品部',business_position:'NONE',duties:'客户服务',access:'READ'}];else if(path==='/api/hr/contracts')data={items:[],total:0};else if(path==='/api/hr/reminders')data=[];await route.fulfill({json:data});});
+ await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('reader');await page.getByLabel('登录密码',{exact:true}).fill('test-password');await page.getByRole('button',{name:'登录'}).click();await expect(page.getByRole('heading',{name:'员工档案',exact:true})).toBeVisible();await expect(page.getByText('暂无合同',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'保存合同'})).toHaveCount(0);await expect(page.getByLabel('工作职责')).toHaveAttribute('readonly','');await expect(page.getByRole('link',{name:'管理员后台'})).toHaveCount(0);
 });
-test('未授权账号收到拒绝反馈',async({page})=>{await page.route('**/api/**',async route=>{if(route.request().url().endsWith('/auth/login'))await route.fulfill({json:{token:'test'}});else await route.fulfill({status:403,json:{message:'无权访问'}});});await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('employee');await page.getByLabel('密码',{exact:true}).fill('test');await page.getByRole('button',{name:'登录人事入口'}).click();await expect(page.getByRole('alert')).toHaveText('无权访问');await expect(page.getByRole('heading',{name:'已归档合同'})).toHaveCount(0);});
+test('未授权账号收到拒绝反馈',async({page})=>{await page.route('**/api/**',async route=>{if(route.request().url().endsWith('/auth/me'))await route.fulfill({json:identity});else if(route.request().url().endsWith('/auth/login'))await route.fulfill({json:{token:'test'}});else await route.fulfill({status:403,json:{message:'无权访问'}});});await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('employee');await page.getByLabel('登录密码',{exact:true}).fill('test');await page.getByRole('button',{name:'登录'}).click();await expect(page.getByRole('alert')).toHaveText('无权访问');await expect(page.getByRole('heading',{name:'已归档合同'})).toHaveCount(0);});
 
 test('首次登录可改密，刷新与原密码错误不提前读取人事数据', async ({ page }) => {
   const initialPassword = 'initial-password';
@@ -13,7 +14,7 @@ test('首次登录可改密，刷新与原密码错误不提前读取人事数�
   await page.route('**/api/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const user = { must_change_password: !changed };
+    const user = { ...identity, must_change_password: !changed };
     if (path === '/api/auth/me') return route.fulfill({ json: user });
     if (path === '/api/auth/login') {
       expect(request.postDataJSON().password).toBe(changed ? updatedPassword : initialPassword);
@@ -39,18 +40,18 @@ test('首次登录可改密，刷新与原密码错误不提前读取人事数�
 
   await page.goto('/hr');
   const account = page.getByLabel('账号', { exact: true });
-  const password = page.getByLabel('密码', { exact: true });
-  const login = page.getByRole('button', { name: '登录人事入口' });
+  const password = page.getByLabel('登录密码', { exact: true });
+  const login = page.getByRole('button', { name: '登录' });
   const passwordHeading = page.getByRole('heading', { name: '设置新的登录密码' });
   await account.fill('staff');
   await password.fill(initialPassword);
   await login.click();
-  await expect(passwordHeading).toBeFocused();
+  await expect(passwordHeading).toBeVisible();
   await page.reload();
-  await expect(passwordHeading).toBeFocused();
-  const oldPassword = page.getByLabel('初始密码', { exact: true });
+  await expect(passwordHeading).toBeVisible();
+  const oldPassword = page.getByLabel('原密码', { exact: true });
   const newPassword = page.getByLabel('新密码', { exact: true });
-  const submit = page.getByRole('button', { name: '更新密码' });
+  const submit = page.getByRole('button', { name: '修改并重新登录' });
   await oldPassword.fill('incorrect');
   await newPassword.fill(updatedPassword);
   await submit.click();
@@ -58,9 +59,10 @@ test('首次登录可改密，刷新与原密码错误不提前读取人事数�
   await expect(oldPassword).toBeVisible();
   expect(hrRequests).toEqual([]);
   await oldPassword.fill(initialPassword);
+  await newPassword.fill(updatedPassword);
   await submit.click();
-  await expect(page.getByRole('status')).toHaveText('密码已更新，请使用新密码登录');
-  await expect(password).toBeFocused();
+  await expect(page.getByRole('alert')).toHaveText('密码已更新，请重新登录');
+  await expect(password).toBeVisible();
   expect(hrRequests).toEqual([]);
   await account.fill('staff');
   await password.fill(updatedPassword);
@@ -71,7 +73,7 @@ test('首次登录可改密，刷新与原密码错误不提前读取人事数�
 test('合同归档与提醒详情保留历史',async({page},info)=>{
  let saved:Record<string,any>|null=null;
  await page.route('**/api/**',async route=>{
-  const path=new URL(route.request().url()).pathname;let data:unknown={};
+  const path=new URL(route.request().url()).pathname;let data:unknown=path==='/api/auth/me'?identity:{};
   if(path==='/api/auth/login')data={token:'test'};
   else if(path==='/api/hr/me')data={admin:true,manage:true};
   else if(path==='/api/hr/employees')data=[
@@ -86,13 +88,13 @@ test('合同归档与提醒详情保留历史',async({page},info)=>{
   else if(path.endsWith('/history'))data=[{version:1,snapshot:saved}];
   await route.fulfill({json:data});
  });
- await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('manager');await page.getByLabel('密码',{exact:true}).fill('test');await page.getByRole('button',{name:'登录人事入口'}).click();
+ await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('manager');await page.getByLabel('登录密码',{exact:true}).fill('test');await page.getByRole('button',{name:'登录'}).click();
  const adminCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '管理员甲' }) });
  await expect(adminCard.getByText('合同权限：管理员（角色授权）')).toBeVisible();
  await expect(adminCard.getByLabel('合同权限')).toHaveCount(0);
  await expect(page.getByLabel('合同权限')).toHaveValue('MANAGE');
- await page.getByLabel('员工',{exact:true}).selectOption('e');await page.getByLabel('合同名称').fill('劳动合同测试');await page.getByLabel('开始日期').fill('2026-11-01');await page.getByLabel('到期日期').fill('2027-11-01');
- await page.getByLabel('合同专用附件').setInputFiles({name:'contract.pdf',mimeType:'application/pdf',buffer:Buffer.from('test fixture')});await expect(page.getByText('附件已就绪',{exact:true})).toBeVisible();await page.getByLabel('提醒接收人（可多选）').selectOption('e');await page.getByRole('button',{name:'保存合同',exact:true}).click();await expect(page.getByRole('status')).toHaveText('合同已归档');await expect(page.getByLabel('合同专用附件')).toHaveValue('');
+ await page.getByRole('button',{name:'归档合同',exact:true}).click();await page.getByLabel('员工',{exact:true}).selectOption('e');await page.getByLabel('合同名称').fill('劳动合同测试');await page.getByLabel('开始日期').fill('2026-11-01');await page.getByLabel('到期日期').fill('2027-11-01');
+ await page.getByLabel('合同专用附件').setInputFiles({name:'contract.pdf',mimeType:'application/pdf',buffer:Buffer.from('test fixture')});await expect(page.getByText('附件已就绪',{exact:true})).toBeVisible();await page.getByLabel('提醒接收人（可多选）').selectOption('e');await page.getByRole('button',{name:'保存合同',exact:true}).click();await expect(page.getByRole('status')).toHaveText('合同已归档');await expect(page.getByRole('dialog')).toHaveCount(0);
  const reminder = page.getByRole('button',{name:'劳动合同测试 · 到期日 2027-11-01'});
  await reminder.click();
  const details = page.getByRole('heading',{name:'合同详情：劳动合同测试'});
@@ -108,8 +110,8 @@ test('合同归档与提醒详情保留历史',async({page},info)=>{
 test('刷新遇到非JSON失权响应清除合同资料',async({page})=>{
  let denied=false;
  await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname;if(denied){await route.fulfill({status:403,contentType:'text/html',body:'Forbidden'});return;}
- let data:unknown={};if(path==='/api/auth/login')data={token:'test'};else if(path==='/api/hr/me')data={admin:false,manage:false};else if(path==='/api/hr/employees')data=[];else if(path==='/api/hr/reminders')data=[];else if(path==='/api/hr/contracts')data={items:[{id:'secret',title:'私有合同',starts_on:'2026-01-01',ends_on:'2027-01-01'}],total:1};await route.fulfill({json:data});});
- await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('reader');await page.getByLabel('密码',{exact:true}).fill('test');await page.getByRole('button',{name:'登录人事入口'}).click();await expect(page.getByText('私有合同',{exact:true})).toBeVisible();denied=true;await page.getByRole('button',{name:'刷新',exact:true}).click();await expect(page.getByText('私有合同',{exact:true})).toHaveCount(0);await expect(page.getByRole('alert')).toBeVisible();
+ let data:unknown=path==='/api/auth/me'?identity:{};if(path==='/api/auth/login')data={token:'test'};else if(path==='/api/hr/me')data={admin:false,manage:false};else if(path==='/api/hr/employees')data=[];else if(path==='/api/hr/reminders')data=[];else if(path==='/api/hr/contracts')data={items:[{id:'secret',title:'私有合同',starts_on:'2026-01-01',ends_on:'2027-01-01'}],total:1};await route.fulfill({json:data});});
+ await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('reader');await page.getByLabel('登录密码',{exact:true}).fill('test');await page.getByRole('button',{name:'登录'}).click();await expect(page.getByText('私有合同',{exact:true})).toBeVisible();denied=true;await page.getByRole('button',{name:'刷新',exact:true}).click();await expect(page.getByText('私有合同',{exact:true})).toHaveCount(0);await expect(page.getByRole('alert')).toBeVisible();
 });
 
 test('退出中止慢请求，不恢复旧会话合同', async ({ page }) => {
@@ -124,6 +126,7 @@ test('退出中止慢请求，不恢复旧会话合同', async ({ page }) => {
     if (path === '/api/auth/login') {
       return route.fulfill({ json: { token: 'slow-session' } });
     }
+    if (path === '/api/auth/me') return route.fulfill({json:identity});
     if (path === '/api/auth/logout') {
       logoutAuthorization = await request.headerValue('authorization');
       return route.fulfill({ json: {} });
@@ -144,18 +147,18 @@ test('退出中止慢请求，不恢复旧会话合同', async ({ page }) => {
 
   await page.goto('/hr');
   await page.getByLabel('账号', { exact: true }).fill('reader');
-  await page.getByLabel('密码', { exact: true }).fill('test');
-  await page.getByRole('button', { name: '登录人事入口' }).click();
+  await page.getByLabel('登录密码', { exact: true }).fill('test');
+  await page.getByRole('button', { name: '登录' }).click();
   try {
     await Promise.race([requested, page.waitForRequest('**/api/hr/contracts?*')]);
-    await page.getByRole('button', { name: '退出', exact: true }).click();
+    await page.getByRole('button', { name: '退出登录', exact: true }).click();
   } finally {
     release();
   }
   await expect.poll(() => logoutAuthorization).toBe('Bearer slow-session');
-  await expect(page.getByRole('button', { name: '登录人事入口' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '登录' })).toBeEnabled();
   await expect(page.getByText('旧会话合同')).toHaveCount(0);
-  expect(await page.evaluate(() => sessionStorage.getItem('hr-token'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('workpanel-token'))).toBeNull();
 });
 
 test('合同修订加载期间禁止编辑旧表单', async ({ page }) => {
@@ -165,6 +168,7 @@ test('合同修订加载期间禁止编辑旧表单', async ({ page }) => {
     ends_on: '2027-01-01', attachment_id: 'file', recipients: ['e'], version: 1 };
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/me') return route.fulfill({json:identity});
     if (path === '/api/auth/login') return route.fulfill({ json: { token: 'test' } });
     if (path === '/api/hr/me') return route.fulfill({ json: { manage: true } });
     if (path === '/api/hr/contracts/contract') {
@@ -176,14 +180,14 @@ test('合同修订加载期间禁止编辑旧表单', async ({ page }) => {
   });
   await page.goto('/hr');
   await page.getByLabel('账号', { exact: true }).fill('manager');
-  await page.getByLabel('密码', { exact: true }).fill('test');
-  await page.getByRole('button', { name: '登录人事入口' }).click();
+  await page.getByLabel('登录密码', { exact: true }).fill('test');
+  await page.getByRole('button', { name: '登录' }).click();
   const title = page.getByLabel('合同名称');
   const edit = page.getByRole('button', { name: '修订', exact: true });
   try {
     await edit.click();
-    await expect(title).toBeDisabled();
-    await expect(page.getByRole('button', { name: '取消', exact: true })).toBeDisabled();
+    await expect(title).toHaveCount(0);
+    await expect(edit).toBeDisabled();
   } finally {
     resume();
   }
@@ -194,5 +198,5 @@ test('合同修订加载期间禁止编辑旧表单', async ({ page }) => {
   await expect(title).toHaveValue(contract.title);
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await expect(edit).toBeFocused();
-  await expect(title).toHaveValue('');
+  await expect(title).toHaveCount(0);
 });

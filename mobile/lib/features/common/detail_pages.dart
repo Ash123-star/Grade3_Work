@@ -1491,7 +1491,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   Text(
                     unassigned
                         ? offline
-                              ? '暂无符合条件的直属管理员，申请保持待审'
+                              ? '暂无符合条件的独立审核人，申请保持待审'
                               : reviewUnassignedText(f['approvalMode'])
                         : '审核人 ${displayPersonName(f['reviewerName'])}',
                     style: const TextStyle(color: CuteTokens.muted),

@@ -123,9 +123,10 @@ class LiveCrmApi {
     } on DioException catch (error) {
       if (path.startsWith('/customers/imports/')) throw _fileFailure(error);
       final failure = ApiFailure.fromDio(error);
-      if (path == '/customers' &&
-          error.requestOptions.method == 'GET' &&
-          failure.kind == FailureKind.forbidden) {
+      if (failure.kind == FailureKind.unauthorized ||
+          (path == '/customers' &&
+              error.requestOptions.method == 'GET' &&
+              failure.kind == FailureKind.forbidden)) {
         _onDenied?.call();
       }
       throw failure;
