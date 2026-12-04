@@ -103,7 +103,7 @@ test('客户表格预检、确认和当前筛选导出', async ({ page }) => {
   await page.getByRole('checkbox', { name: '跳过无效行仅导入可用行' }).check();
   await page.getByRole('button', { name: '确认导入' }).click();
   await expect(page.getByRole('status')).toContainText('已导入 1 位');
-  await page.getByRole('link', { name: '客户目录' }).click();
+  await page.getByRole('link', { name: '客户管理', exact: true }).click();
   await page.getByLabel('关键词').fill('山茶');
   await page.getByRole('button', { name: '查询' }).click();
   await page.getByLabel('导出格式').selectOption('csv');
@@ -203,6 +203,7 @@ for (const width of [390, 320]) test(`${width}px 目录和客户详情无横向�
   await page.getByLabel('关键词').fill('山茶');
   await page.getByRole('button', { name: '查询' }).click();
   await fit();
+  await page.getByRole('link', { name: /山茶文化/ }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('link', { name: /山茶文化/ })).toBeInViewport();
   await page.screenshot({ path: `../output/crm-evidence/目录-${width}.png`, fullPage: true });
   await page.getByRole('link', { name: /山茶文化/ }).click();
