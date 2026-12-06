@@ -253,7 +253,7 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 | `GET` | `/api/customers` | 分页搜索客户（`search/kind/tier/lifecycleStage/source/tag/status/silentDays/sort/cursor/limit`，创始人可加 `ownerId`）；SQL 分页前按公司和资源授权过滤，非创始人搜索/筛选只匹配已授权字段 |
 | `POST` | `/api/customers` | 仅在职已改密 `FOUNDER`；新建个人/企业客户，提交 `Idempotency-Key`，疑似重复确认时同键提交 `confirmDuplicate=true` |
 | `GET` | `/api/customers/external/{externalId}` | 仅 `FOUNDER`；商城外部 ID 反查统一客户 |
-| `GET` | `/api/customers/{id}` | 详情：`customer/entries/membership/benefits/progress/expectedVersion/editableFields`；非创始人仅投影返回 ID 与获授权资料/条目、本人或获授权跟进，无授权 `404` |
+| `GET` | `/api/customers/{id}` | 详情：`customer/entries/membership/benefits/progress/expectedVersion/editableFields`；`canEditProfile` 表示当前是否可直接编辑，旧客户端可忽略；非创始人仅投影返回 ID 与获授权资料/条目、本人或获授权跟进，无授权 `404` |
 | `PUT` | `/api/customers/{id}` | 仅 `FOUNDER`；带 `version` 更新档案，省略负责人/联系人保留旧值，显式清空传 `ownerId: null` 或 `contacts: []` |
 | `POST` / `PUT` | `/api/customers/{id}/entries` / `/{entryId}` | 仅 `FOUNDER`；维护私有扩展资料条目（`title` 1–100 字、`content` 1–4000 字、`version`、`Idempotency-Key`），不自动分享 |
 | `GET` / `PUT` | `/api/customers/{id}/grants` / `/{recipientId}` | 仅 `FOUNDER`；带客户 `version` 替换指定接收人的资源键集合（`field:<字段>`、`contact:<id>`、`entry:<id>`、`progress:<id>`），空数组撤销全部授权 |

@@ -93,6 +93,7 @@ public class CustomerSharingService {
         var resources=access(a,id);
         var editable=founder?Set.<String>of():sharing.editable(a,id);
         boolean legacy=!founder&&sharing.legacyAccess(a,id);
+        result.put("canEditProfile",founder);
         result.put("canAppendProgress",founder||legacy||editable.stream().anyMatch(s->!s.equals("field:name")));
         result.put("canProposeEntry",founder||legacy||editable.contains("collection:entries"));
         var profile=customers.get(a,id);

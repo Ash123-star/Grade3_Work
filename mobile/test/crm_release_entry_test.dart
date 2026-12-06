@@ -96,7 +96,12 @@ void main() {
     Future<void> tap(String label) async {
       final finder = find.text(label);
       if (finder.hitTestable().evaluate().isEmpty) {
-        await tester.ensureVisible(finder.last);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await Scrollable.ensureVisible(
+          tester.element(finder.last),
+          alignment: 0.5,
+        );
         await tester.pumpAndSettle();
       }
       await tester.tap(finder.hitTestable().last);
@@ -135,15 +140,25 @@ void main() {
       find.widgetWithText(TextFormField, '客户名称'),
       '未保存的名称',
     );
+    await tap('王联系人');
+    await tester.enterText(find.widgetWithText(TextFormField, '职务'), '采购');
+    await tap('保存');
     await tap('保存档案');
     expect(find.text('这条记录已更新，请返回详情查看最新版本。'), findsOneWidget);
     expect(find.text('未保存的名称'), findsOneWidget);
     await tap('读取新版');
-    await tap('读取新版');
-    expect(find.text('新版工作室'), findsOneWidget);
+    expect(find.textContaining('新版：新版工作室'), findsOneWidget);
+    expect(find.text('新联系人'), findsOneWidget);
     expect(fixture.versions, [1]);
+    await tap('已核对，继续编辑');
     await tap('保存档案');
     expect(fixture.versions, [1, 2]);
+    expect(fixture.customer!['name'], '未保存的名称');
+    expect(fixture.customer!['wechat'], 'new-wx');
+    final contacts = fixture.customer!['contacts'] as List;
+    expect(contacts.map((c) => c['id']), ['new-contact', 'original-contact']);
+    expect(contacts.last['role'], '采购');
+    expect(contacts.last['phone'], '10086');
 
     await tap('会员');
     await tap('体验权益');
@@ -166,8 +181,8 @@ void main() {
     await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '拒绝保存');
     fixture.denied = true;
     await tap('保存档案');
-    expect(find.text('拒绝保存'), findsOneWidget);
-    // A denied edit keeps the draft; revocation of directory access clears it.
+    expect(find.text('拒绝保存'), findsNothing);
+    expect(find.text('保存档案'), findsNothing);
     final deniedRead = expectLater(
       container.read(liveCrmApiProvider).customers(0, '', ''),
       throwsA(isA<Exception>()),
@@ -482,6 +497,10 @@ class _CustomerFixture {
         } else {
           customer = {
             ...body,
+            'contacts': [
+              for (final c in body['contacts'])
+                {...c as Map<String, dynamic>, 'id': 'original-contact'},
+            ],
             'id': 'company',
             'status': 'ACTIVE',
             'version': 1,
@@ -489,8 +508,13 @@ class _CustomerFixture {
           answer(customer!, 201);
         }
       case ('GET', '/customers/company'):
+        if (denied) {
+          fail(404, 'NOT_FOUND');
+          return;
+        }
         answer({
           'customer': customer,
+          'canEditProfile': true,
           'membership': {'mallMemberId': 'member'},
           'benefits': [
             {
@@ -513,7 +537,19 @@ class _CustomerFixture {
         final body = req.data as Map<String, dynamic>;
         versions.add(body['version'] as int);
         if (versions.length == 1) {
-          customer = {...customer!, 'name': '新版工作室', 'version': 2};
+          customer = {
+            ...customer!,
+            'name': '新版工作室',
+            'version': 2,
+            'wechat': 'new-wx',
+            'contacts': [
+              {'id': 'new-contact', 'name': '新联系人'},
+              {
+                ...customer!['contacts'][0] as Map<String, dynamic>,
+                'phone': '10086',
+              },
+            ],
+          };
           fail(409, 'VERSION_CONFLICT');
         } else {
           customer = {...customer!, ...body, 'version': 3};
