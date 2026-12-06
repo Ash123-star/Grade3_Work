@@ -2201,6 +2201,237 @@
         }
       }
     },
+    "/api/hr/employees/{employee}/contract-draft" : {
+      "get" : {
+        "tags" : [
+          "contract-draft-controller"
+        ],
+        "operationId" : "hr_initial_contract_draft",
+        "parameters" : [
+          {
+            "name" : "employee",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [
+          "contract-draft-controller"
+        ],
+        "operationId" : "hr_update_initial_contract_draft",
+        "parameters" : [
+          {
+            "name" : "employee",
+            "in" : "path",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "éè¯¯ç å traceIdï¼è¯¦æåè§åç«¯æ¥å£è¯´æ",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/hr/employees/{id}/duties" : {
       "put" : {
         "tags" : [ "hr-controller" ],

@@ -1,5 +1,51 @@
 import {test,expect} from '@playwright/test';
 const identity={id:'hr-user',name:'管理员',role:'ADMIN',status:'ACTIVE',must_change_password:false};
+test('管理员可以分次填写未签草稿，不需要上传附件或填写工资',async({page})=>{
+ let version=1;
+ const fields:Record<string,string>={employee:'测试员工',employer:'测试公司'};
+ await page.route('**/api/**',async route=>{
+   const req=route.request(),path=new URL(req.url()).pathname;
+   if(path==='/api/auth/login')return route.fulfill({json:{token:'test'}});
+   if(path==='/api/auth/me')return route.fulfill({json:identity});
+   if(path==='/api/hr/me')return route.fulfill({json:{admin:true,manage:true}});
+   if(path==='/api/hr/employees')return route.fulfill({json:[{id:'emp',name:'测试员工',status:'ACTIVE',contract_draft_version:version}]});
+   if(path==='/api/hr/contracts')return route.fulfill({json:{items:[],total:0}});
+   if(path==='/api/hr/employees/emp/contract-draft'){
+     if(req.method()==='PUT'){
+       const body=req.postDataJSON();
+       if(body.version===1){
+         expect(body.fields).toEqual({work:'维护设备'});fields.work='维护设备';version++;
+       }else if(body.version===2){
+         fields.work='服务器修改';fields.hours='白班';version++;
+         return route.fulfill({status:409,json:{code:'VERSION_CONFLICT'}});
+       }else{
+         expect(body).toEqual({version:3,fields:{work:'人工核对后的岗位'}});fields.work=body.fields.work;version++;
+       }
+     }
+     return route.fulfill({json:{employee_id:'emp',version,status:'DRAFT',fields}});
+   }
+   return route.fulfill({json:[]});
+ });
+ await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('admin');
+ await page.getByLabel('登录密码',{exact:true}).fill('test');await page.getByRole('button',{name:'登录'}).click();
+ await page.getByRole('button',{name:'填写合同草稿'}).click();
+ await expect(page.getByLabel('劳动报酬')).toHaveValue('');
+ await page.getByLabel('工作内容及地点').fill('维护设备');await page.getByRole('button',{name:'保存草稿'}).click();
+ await expect(page.getByRole('status')).toHaveText('草稿已保存，尚未签署');
+ await expect(page.getByText('未签合同草稿 · v2')).toBeVisible();
+ await page.getByRole('button',{name:'关闭草稿'}).click();await page.getByRole('button',{name:'填写合同草稿'}).click();
+ await expect(page.getByLabel('工作内容及地点')).toHaveValue('维护设备');
+ await page.getByLabel('工作内容及地点').fill('本机暂存');
+ await page.getByRole('button',{name:'保存草稿'}).click();
+ await expect(page.getByLabel('工作内容及地点')).toHaveValue('本机暂存');
+ await expect(page.getByText('工作内容及地点（服务器 v3）：服务器修改')).toBeVisible();
+ await expect(page.getByRole('button',{name:'保存草稿'})).toBeDisabled();
+ await page.getByRole('button',{name:'已核对差异，继续编辑'}).click();
+ await expect(page.getByLabel('工作时间与休假')).toHaveValue('白班');
+ await page.getByLabel('工作内容及地点').fill('人工核对后的岗位');
+ await page.getByRole('button',{name:'保存草稿'}).click();
+ await expect(page.getByText('未签合同草稿 · v4')).toBeVisible();
+});
 test('旧人事入口跳转但不向非指定管理员加载私有数据',async({page})=>{
  const privateRequests:string[]=[];
  await page.route('**/api/**',async route=>{

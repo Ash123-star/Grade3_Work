@@ -22,7 +22,11 @@
 
 人事访问修订：`npm run build` 通过，`playwright test --config playwright.admin.config.ts hr.spec.ts --workers=2` 桌面/窄屏 14/14，OpenSpec 54/54。`mvn -q -f server/pom.xml test-compile` 通过；本机 Docker 命名管道超时，未将编译计为数据库权限验收。数据库测试及合并结论以本修订的 PR 门禁为准。
 
-金额导入及台账、合同草稿、正式管理账号及私有 OSS 仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
+初始合同草稿（V58）：Windows 隔离 PostgreSQL 18 + Redis，Maven `-Dtest=HrContractIntegrationTest,ContractDraftMigrationTest test` 15/15，无跳过。覆盖 V57 存量补缺、保留归档、正式启用、重复初始化、版本与越权、旧合同提醒隔离。仅使用合成数据和真实本地 HTTP，不是签署或生产账号验收。
+
+同批 Web 构建、后端打包及 OpenSpec 严格校验（54/54）通过。Admin Playwright `hr.spec.ts` 桌面/窄屏 16/16，含 409 后人工对照并重提。`hr-draft-live.spec.ts --workers=1` 在上述隔离环境另跑 2/2，浏览器经真实 API 完成登录、填写及回读；两个视口共用临时库，非安卓真机。运行时 OpenAPI 的草稿 GET/PUT 已同步到静态契约。
+
+金额导入及台账、合同文件生成与签署状态、正式管理账号及私有 OSS 仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
 
 移动员工修改申请增量：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart` 在 Windows 上通过 12/12 项。新增用例覆盖 409 后保留已改值、同步未改值并要求人工核对，字段失权而客户仍可见，授权到期关闭已展开的日期弹层，以及联系人重排后仍修改原 ID。这是 HTTP 契约夹具，不是生产写入或真机验收。
 
