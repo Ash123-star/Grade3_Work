@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import {nextTick,ref,onMounted,onBeforeUnmount} from 'vue';
 import {Refresh} from '@element-plus/icons-vue';
+import ContractDraftEditor from './ContractDraftEditor.vue';
 type Row=Record<string,any>;
 const props=defineProps<{token:string}>(),emit=defineEmits<{denied:[message:string];access:[value:Row|undefined]}>();
 const error=ref(''), message=ref(''), busy=ref(false),formOpen=ref(false);
 const capability=ref<Row|null>(null), people=ref<Row[]>([]), contracts=ref<Row[]>([]), total=ref(0), cursor=ref(0);
 const staffSearch=ref(''), contractSearch=ref('');
 const uploadKey=ref(0);
+const draft=ref<{employee_id:string;version:number;fields:Record<string,string>}|null>(null);
+const latestDraft=ref<typeof draft.value>(null);
+class HrRequestError extends Error { constructor(readonly status:number,message:string){super(message)} }
 const reminders=ref<Row[]>([]), selected=ref<Row|null>(null), history=ref<Row[]>([]);
 const detailHeading=ref<HTMLElement|null>(null), formHeading=ref<HTMLElement|null>(null);
 const form=ref<Row>({employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0}), editing=ref('');
@@ -14,7 +18,8 @@ let operation: AbortController | undefined;
 let detailTrigger: HTMLElement | undefined;
 let editTrigger: HTMLElement | undefined;
 let mounted = true;
-function clearPrivate(){capability.value=null;people.value=[];contracts.value=[];reminders.value=[];selected.value=null;history.value=[];detailTrigger=undefined;cursor.value=0;total.value=0;reset();}
+function closeDraft(){draft.value=null;latestDraft.value=null;}
+function clearPrivate(){capability.value=null;people.value=[];contracts.value=[];reminders.value=[];selected.value=null;closeDraft();history.value=[];detailTrigger=undefined;cursor.value=0;total.value=0;reset();}
 async function request<T>(path:string, init:RequestInit, decode:(response:Response)=>Promise<T>):Promise<T>{
   const signal=operation!.signal;
   const headers=new Headers(init.headers);
@@ -26,7 +31,7 @@ async function request<T>(path:string, init:RequestInit, decode:(response:Respon
     signal.throwIfAborted();
     if(response.status===401){clearPrivate();emit('denied','登录已失效，请重新登录')}
     if(response.status===403){clearPrivate();emit('access',undefined)}
-    throw new Error(data?.message ?? (response.status===403 ? '人事权限已撤销或不足' : '企业服务返回异常，请稍后重试'));
+    throw new HrRequestError(response.status,data?.message ?? (response.status===403 ? '人事权限已撤销或不足' : '企业服务返回异常，请稍后重试'));
   }
   const data=await decode(response);
   signal.throwIfAborted();
@@ -57,6 +62,24 @@ function daysLabel(end:string){
   return days<0?'已到期':days===0?'今日到期':days<=7?'7天内':days<=30?'30天内':'';
 }
 function scan(){void act(async()=>{const r=await api('/hr/reminders/run','POST');await load();message.value=`扫描完成，新增 ${r.queued} 条提醒`})}
+function draftPath(employee:string){return '/hr/employees/'+encodeURIComponent(employee)+'/contract-draft';}
+function openDraft(employee:string){void act(async()=>{draft.value=await api(draftPath(employee));});}
+async function readDraft(path:string){
+  try{return await api(path);}
+  catch(e){if(e instanceof HrRequestError && e.status===404)closeDraft();throw e;}
+}
+function saveDraft(fields:Record<string,string>,version:number){void act(async()=>{
+  if(!draft.value)return;
+  const path=draftPath(draft.value.employee_id);
+  try{draft.value=await api(path,'PUT',{version,fields});}
+  catch(e){
+    if(e instanceof HrRequestError && e.status===404)closeDraft();
+    if(!(e instanceof HrRequestError) || e.status!==409)throw e;
+    latestDraft.value=await readDraft(path);
+    throw new Error('草稿已被更新。你的输入已保留，请核对服务器版本。');
+  }
+  message.value='草稿已保存，尚未签署';
+});}
 function reset(){formOpen.value=false;editTrigger=undefined;uploadKey.value++;editing.value='';form.value={employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0};}
 async function cancelEdit(){
   const trigger=editTrigger;
@@ -116,6 +139,9 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     <p class="hr-meta">部门：{{ p.department_name || '未分配' }} · 岗位：{{ ({NONE:'未设置',GENERAL_MANAGER:'总经理',DEPUTY_GENERAL_MANAGER:'副总经理'} as Record<string,string>)[p.business_position] ?? p.business_position }}</p>
     <label>工作职责<textarea v-model="p.duties" :readonly="!capability.manage || busy" maxlength="4000"/></label>
     <button v-if="capability.manage" :disabled="busy" @click="duties(p)">保存职责</button>
+    <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">填写合同草稿</button>
+    <ContractDraftEditor v-if="draft?.employee_id===p.id && draft" :key="`${p.id}:${draft.version}`"
+      :draft="draft" :latest="latestDraft" :busy="busy" @save="saveDraft" @close="closeDraft" @compared="latestDraft=null;error=''"/>
   </article>
   </div>
 </section>

@@ -305,4 +305,6 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 `/api/hr` 保留。GET `/me`、`/employees?cursor=0&limit=100`、`/contracts?cursor=0&limit=20`、`/contracts/{id}`、`/contracts/{id}/history`、`/reminders`，以及合同、职责写入和 POST `/reminders/run` 均只限同公司、在职、已完成首次改密且匹配 `ADMIN_ACCOUNT` 的管理员。无有效配置默认拒绝。`PUT /grants/{id}` 已停用，对有效请求返回 403，不写历史授权。
 合同写入：employeeId/title/startsOn/endsOn/attachmentId/version；新建 version=0，更新须传当前版本。日期 YYYY-MM-DD；可省略 `recipients`，旧客户端只兼容单元素数组 `[当前管理账号ID]`，其他值 400。职责写入 duties/version。401 认证、403 无权、404 对象不可见/不存在、400 输入错误、409 版本冲突。附件沿用 `/api/attachments/{id}`，合同权限优先于原上传者权限。
 
+初始未签草稿：员工目录额外返回可空 `contract_draft_version`。指定管理账号通过 `GET /api/hr/employees/{id}/contract-draft` 获取 `employee_id/status=DRAFT/version/template_version/fields`。`PUT` 传 `{version,fields}`，仅更改提供的字段（`employer/employee/term/work/hours/pay/benefits/protection/termination/additional`，每项最多 4000 字）；同版同值不产生新版本，旧版 409。草稿不等于签署，不进入归档列表或到期提醒；已有归档不因 V58 补建草稿。
+
 员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；附件不可替换，续签附件须新建合同。提醒列表返回当前管理账号本人最新100条合同提醒，不按历史接收人分派。POST提醒扫描仅处理本公司当天30/7/0节点，重复调用去重，不补发错过的历史节点。写接口不自动重试。

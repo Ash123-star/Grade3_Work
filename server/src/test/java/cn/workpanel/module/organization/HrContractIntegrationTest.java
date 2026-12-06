@@ -37,6 +37,29 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   b.put("version",1);call(200,"PUT","/hr/contracts/"+id,admin,b);call(409,"PUT","/hr/contracts/"+id,admin,b);
   call(403,"PUT","/hr/grants/"+employee,admin,Map.of("access","MANAGE","version",1));call(403,"GET","/attachments/"+file,employee,null);
  }
+ @Test void initialDraftChangesArePrivateVersionedAndNeverSignOrRemind() throws Exception {
+  var path="/hr/employees/"+employee+"/contract-draft";
+  var initial=call(200,"GET",path,admin,null);
+  assertEquals("DRAFT",initial.path("status").asText());
+  assertEquals("组织测试",initial.at("/fields/employer").asText());
+  assertFalse(initial.path("fields").has("pay"));
+  oldGrant(employee,"MANAGE");
+  for(var denied:List.of(employee,founder,reviewer,foreign))call(403,"GET",path,denied,null);
+  call(404,"GET","/hr/employees/"+foreign+"/contract-draft",admin,null);
+  var body=Map.of("version",1,"fields",Map.of("work","运营"));
+  call(403,"PUT",path,employee,body);
+  call(400,"PUT",path,admin,Map.of("version",1,"fields",Map.of("status","SIGNED")));
+  var saved=call(200,"PUT",path,admin,body);
+  assertEquals(2,saved.path("version").asInt());assertEquals("运营",saved.at("/fields/work").asText());
+  call(409,"PUT",path,admin,body);
+  call(200,"PUT",path,admin,Map.of("version",2,"fields",Map.of("work","运营")));
+  db.update("UPDATE users SET status='DISABLED' WHERE id=?",employee);
+  db.update("UPDATE users SET status='ACTIVE' WHERE id=?",employee);
+  assertEquals(saved,call(200,"GET",path,admin,null));
+  assertEquals(2,db.count("SELECT count(*) FROM employee_contract_draft_versions WHERE employee_id=?",employee));
+  assertEquals(0,call(200,"GET","/hr/contracts",admin,null).path("total").asInt());
+  assertEquals(0,reminders.scan(LocalDate.now(),company));
+ }
  @Test void remindersAreScopedAndDeduplicated() throws Exception {var b=command(attachment(admin));String id=call(200,"POST","/hr/contracts",admin,b).get("id").asText();LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));assertEquals(1,reminders.scan(today,company));assertEquals(0,reminders.scan(today,company));assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='CONTRACT_EXPIRY'",id));assertEquals(0,reminders.scan(today,"missing"));}
  @Test void invalidDataRollsBack() throws Exception {var b=command(attachment(admin));b.put("endsOn","2020-01-01");call(400,"POST","/hr/contracts",admin,b);b.put("endsOn",LocalDate.now().plusDays(30).toString());b.put("recipients",List.of(employee));call(400,"POST","/hr/contracts",admin,b);assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));call(403,"PUT","/hr/grants/"+employee,founder,Map.of("access","MANAGE","version",0));}
 

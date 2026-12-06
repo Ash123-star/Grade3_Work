@@ -31,3 +31,12 @@ P0。系统 SHALL 将档案与合同放在 Web 员工管理下，旧 `/hr` 地�
 #### Scenario: Historical grant
 - **WHEN** 有旧权限的员工或非指定 ADMIN 使用旧链接或直接请求
 - **THEN** 页面拒绝加载私有数据，服务端拒绝读写及授予权限
+
+### Requirement: Initial unsigned employee draft
+P0。系统 SHALL 为入职员工及存量在职且无归档的员工建立唯一初始未签草稿，仅带入可核对的双方名称。系统 MUST NOT 自动填写金额、期限或签署日期。
+#### Scenario: Activation or migration replay
+- **WHEN** 在职员工缺少合同，或其有效状态被重复保存
+- **THEN** 仅保留一份初始草稿；不覆盖已有草稿或归档，停用及待确认员工不补建。
+#### Scenario: Partial and conflicting edits
+- **WHEN** 指定管理员保存草稿，但尚未填写工资、期限或上传附件
+- **THEN** SHALL 允许以当前版本部分保存；旧版本写入拒绝，不覆盖已保存内容，不产生归档或提醒。
