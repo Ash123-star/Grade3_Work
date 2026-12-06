@@ -9,7 +9,10 @@ onBeforeUnmount(()=>lifetime.abort());
 const search=ref(''),customers=ref<{id:string;name:string}[]>([]),customer=ref(''),note=ref('');
 const confirmed=ref(false),busy=ref(false),error=ref(''),opened=ref(false);
 const override=ref(false),used=ref(''),expires=ref(''),basis=ref('');
-const result=ref<{sourceId:string;balance:string;sourceUsed:string;used:string;applied:number}>();
+const result=ref<{sourceId:string;balance:string;sourceUsed:string;used:string;applied:number;openingCreated:boolean}>();
+const external=ref({amount:'',evidenceRef:'',reason:'',businessAt:''}),transaction=ref('');
+function cents(value:string){const [whole,fraction='']=value.split('.');return BigInt(whole)*100n+BigInt(fraction.padEnd(2,'0'))}
+const canReconcile=computed(()=>result.value&&!result.value.openingCreated&&cents(result.value.sourceUsed)>cents(result.value.used));
 const choices=ref(props.orders.map(o=>({orderNo:o.orderId,choice:'',amount:o.products.length===1?o.paidAmount??'':''})));
 const snapshotIssues=new Set(['同单会员到期日不一致','会员到期日无法识别','同单会员权益已省金额不一致','会员权益已省金额须为非负金额，最多两位小数']);
 const needsDecision=computed(()=>props.orders.some(o=>o.issues.some(i=>snapshotIssues.has(i))));
@@ -46,6 +49,17 @@ function save(){
     result.value=await commerceApi('/member-value/'+encodeURIComponent(customer.value)+'/imports',lifetime.signal,{},body,key({customer:customer.value,confirmation}));
   });
 }
+function reconcile(){
+  const receipt=result.value;
+  if(!receipt||!canReconcile.value)return;
+  void run(async()=>{
+    const body={...external.value,expectedUsed:receipt.used,businessAt:new Date(external.value.businessAt+':00+08:00').toISOString()};
+    const path='/member-value/'+encodeURIComponent(customer.value)+'/imports/'+encodeURIComponent(receipt.sourceId)+'/external-use';
+    const entry=await commerceApi<{id:string;balance:string;used:string}>(path,lifetime.signal,{},body,key({path,body}));
+    result.value={...receipt,used:entry.used,balance:entry.balance};transaction.value=entry.id;
+    external.value={amount:'',evidenceRef:'',reason:'',businessAt:''};
+  });
+}
 </script>
 <template>
   <button v-if="!opened" :disabled="blocked" @click="opened=true">核对客户并入账</button>
@@ -70,7 +84,17 @@ function save(){
         <button :disabled="!confirmed||!customer||(needsDecision&&!override)">确认会员权益入账</button>
       </fieldset></form>
     </template>
-    <p v-else role="status">入账回执 {{result.sourceId}}，新增 {{result.applied}} 笔；余额 {{result.balance}} 元。来源累计已省 {{result.sourceUsed}} 元，本地累计已用 {{result.used}} 元。</p>
+    <template v-else>
+      <p role="status">入账回执 {{result.sourceId}}，新增 {{result.applied}} 笔；余额 {{result.balance}} 元。来源累计已省 {{result.sourceUsed}} 元，本地累计已用 {{result.used}} 元。</p>
+      <form v-if="canReconcile" @submit.prevent="reconcile"><fieldset :disabled="busy"><legend>补记未登记的外部消费</legend>
+        <label>外部逐笔凭据编号<input required maxlength="120" v-model.trim="external.evidenceRef"></label>
+        <label>凭据金额（元）<input required inputmode="decimal" pattern="[0-9]{1,14}(\.[0-9]{1,2})?" v-model="external.amount"></label>
+        <label>发生时间（上海）<input required type="datetime-local" v-model="external.businessAt"></label>
+        <label>未重复登记的核对依据<textarea required maxlength="500" v-model.trim="external.reason"/></label>
+        <button>确认补记外部消费</button>
+      </fieldset></form>
+      <p v-if="transaction" role="status">已补记，交易编号 {{transaction}}</p>
+    </template>
     <p v-if="error" role="alert">{{error}}</p>
   </section>
 </template>

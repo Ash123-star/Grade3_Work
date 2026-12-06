@@ -21,7 +21,7 @@ public class MemberValueAudit {
     private final DesignatedAdministrator admin;
     private final MemberValueRepository ledger;
     private static final List<String> COLUMNS=List.of("id","customerId","customerName","kind","amount","balanceBefore",
-        "balanceAfter","actorId","actorName","businessAt","createdAt","content","quantity","reason","orderNo","reversalOf");
+        "balanceAfter","actorId","actorName","businessAt","createdAt","content","quantity","reason","orderNo","reversalOf","reconciliationSource","evidenceRef");
     public MemberValueAudit(CurrentActors actors,DesignatedAdministrator admin,MemberValueRepository ledger){
         this.actors=actors;this.admin=admin;this.ledger=ledger;
     }
@@ -39,7 +39,7 @@ public class MemberValueAudit {
         var rows=read(a,filter,0,2001);
         if(rows.size()>2000)throw ApiError.bad("EXPORT_TOO_LARGE","超过2000条，请缩小筛选范围");
         return SpreadsheetFiles.write("会员权益流水",format,
-            List.of("交易编号","客户编号","客户","类型","金额","扣前余额","扣后余额","经办人编号","经办人","业务时间","记账时间","内容","数量","原因","来源单号","原交易"),
+            List.of("交易编号","客户编号","客户","类型","金额","扣前余额","扣后余额","经办人编号","经办人","业务时间","记账时间","内容","数量","原因","来源单号","原交易","差额来源批次","外部逐笔凭据"),
             rows.stream().map(r->COLUMNS.stream().map(k->Objects.toString(r.get(k),"")).toList()).toList());
     }
 }
