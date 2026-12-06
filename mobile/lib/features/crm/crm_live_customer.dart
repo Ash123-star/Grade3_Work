@@ -628,7 +628,123 @@ class _CustomerContentState extends State<_CustomerContent> {
     ],
   );
 
+  Future<void> debitMemberValue() async {
+    String? receipt;
+    final saved = await widget.scope.open<bool>(
+      context,
+      _ValueForm(
+        title: '登记权益消费',
+        submitLabel: '确认扣减',
+        reloadDraft: widget.refresh,
+        initial: {
+          'day': _businessDay(DateTime.now()),
+          'quantity': 1,
+          'type': 'SERVICE',
+        },
+        fields: const [
+          _ValueField('day', '业务日期', 10, date: true, required: true),
+          _ValueField(
+            'type',
+            '消费类型',
+            16,
+            choices: {
+              'SERVICE': '服务',
+              'ACTIVITY': '活动',
+              'GOODS': '实物',
+              'OTHER': '其他',
+            },
+          ),
+          _ValueField('content', '消费内容', 500, required: true),
+          _ValueField('quantity', '数量', 7, required: true, maximum: 1000000),
+          _ValueField('amount', '兑现价值（元）', 17, required: true),
+          _ValueField('reason', '扣减原因', 500, required: true),
+        ],
+        submit: (body, key) async {
+          if (!RegExp(
+                r'^[0-9]{1,14}(\.[0-9]{1,2})?$',
+              ).hasMatch(body['amount']) ||
+              !RegExp('[1-9]').hasMatch(body['amount']) ||
+              (body['quantity'] ?? 0) < 1) {
+            throw const ApiFailure(
+              FailureKind.validation,
+              '请输入正数金额（最多两位小数）和正整数数量',
+            );
+          }
+          final command = Map<String, dynamic>.from(body);
+          command['businessAt'] = '${command.remove('day')}T00:00:00+08:00';
+          final result = await widget.scope.api.debitMemberValue(
+            id,
+            command,
+            key,
+          );
+          receipt = crmValue(result, 'id');
+        },
+      ),
+    );
+    if (mounted && saved == true) {
+      await widget.refresh();
+      if (mounted) {
+        showAppNotice(context, '已登记消费，交易编号 $receipt', NoticeTone.success);
+      }
+    }
+  }
+
   Widget membership(CrmRow data, bool active) {
+    if (data['memberValueEnabled'] == true) {
+      final value = data['memberValue'] as CrmRow?;
+      final end = value == null ? '' : crmValue(value, 'expiresOn');
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (value != null) ...[
+            crmSection('会员权益'),
+            crmFields([
+              ('会员期限', end.isEmpty ? '待补' : end),
+              if (end.isNotEmpty &&
+                  end.compareTo(_businessDay(DateTime.now())) < 0)
+                ('状态', '期限已结束，余额仍可用'),
+              ('权益总额（元）', crmValue(value, 'total')),
+              ('累计已用（元）', crmValue(value, 'used')),
+              ('可用余额（元）', crmValue(value, 'balance')),
+            ]),
+            if (active && value['canDebit'] == true)
+              CrmButton('登记权益消费', debitMemberValue, primary: true),
+          ],
+          if (data['canReadMemberHistory'] == true) ...[
+            crmSection('权益流水'),
+            _Paged(
+              query: data,
+              load: (cursor) => widget.scope.api.memberHistory(id, cursor),
+              empty: '暂无权益流水',
+              row: (row) => crmFields([
+                (
+                  '交易类型',
+                  const {
+                        'CREDIT': '订单入账',
+                        'OPENING_USED': '期初已用',
+                        'DEBIT': '消费',
+                        'REVERSAL': '冲正',
+                      }[row['kind']] ??
+                      '其他',
+                ),
+                ('金额（元）', crmValue(row, 'amount')),
+                ('业务日期', _businessDay(row['businessAt'])),
+                ('经办人', crmValue(row, 'actorName')),
+                if (row['detail'] case final CrmRow detail)
+                  for (final field in [
+                    ('内容', 'content'),
+                    ('原因', 'reason'),
+                    ('来源订单', 'orderNo'),
+                  ])
+                    if (crmValue(detail, field.$2).isNotEmpty)
+                      (field.$1, crmValue(detail, field.$2)),
+                ('交易编号', crmValue(row, 'id')),
+              ]),
+            ),
+          ],
+        ],
+      );
+    }
     final writable =
         active && (widget.scope.founder || widget.scope.administrator);
     final member = data['membership'] as CrmRow?;
@@ -748,7 +864,11 @@ class _CustomerContentState extends State<_CustomerContent> {
     final active = profile['status'] != 'ARCHIVED';
     final sections = [
       '档案',
-      if (data.containsKey('membership')) '会员',
+      if (data['memberValue'] != null ||
+          data['canReadMemberHistory'] == true ||
+          (data['memberValueEnabled'] != true &&
+              data.containsKey('membership')))
+        '会员',
       if (widget.scope.administrator || widget.scope.founder) '业务',
       '跟进',
       '任务',

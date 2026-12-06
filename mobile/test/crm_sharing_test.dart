@@ -55,6 +55,9 @@ class _Fixture {
   bool failUpload = true, failSubmit = true, failGrant = false;
   bool failEntry = false;
   bool changeConflict = false, loseField = false;
+  Map<String, dynamic>? memberValue;
+  bool historyOnly = false;
+  final debitKeys = <String>[];
   String serverWechat = 'old-wx';
   List<String>? editableOverride;
   final changeKeys = <String>[];
@@ -124,6 +127,14 @@ class _Fixture {
           },
           if (founder) 'membership': null,
           if (founder) 'benefits': [],
+          if (historyOnly) ...{
+            'memberValueEnabled': true,
+            'canReadMemberHistory': true,
+          },
+          if (memberValue != null) ...{
+            'memberValueEnabled': true,
+            'memberValue': memberValue,
+          },
           'entries': entries,
           'progress': progress,
           'expectedVersion': version,
@@ -140,6 +151,28 @@ class _Fixture {
             ).add(Duration(seconds: lifetimeSeconds!)).toIso8601String(),
           },
         });
+      case ('GET', '/commerce/member-value/c/entries'):
+        if (!historyOnly || expired) {
+          fail(403, 'FORBIDDEN');
+          return;
+        }
+        ok([
+          {
+            'id': 'history-01',
+            'kind': 'DEBIT',
+            'amount': '500.00',
+            'detail': {'content': '履约记录'},
+          },
+        ]);
+      case ('POST', '/commerce/member-value/c/debits'):
+        debitKeys.add(r.headers['Idempotency-Key'] as String);
+        if (debitKeys.length == 1) {
+          fail(503, 'TRY_AGAIN');
+          return;
+        }
+        memberValue!['balance'] = '7500.00';
+        memberValue!['used'] = '2500.00';
+        ok({'id': 'debit-test', 'balance': '7500.00'});
       case ('POST', '/customers/c/change-requests'):
         changeKey = r.headers['Idempotency-Key'] as String?;
         changeKeys.add(changeKey!);
@@ -389,6 +422,51 @@ void main() {
           .load();
     }
   });
+  testWidgets('只授流水不显示账户余额或扣款入口，到期清空记录', (tester) async {
+    final fixture = _Fixture()
+      ..historyOnly = true
+      ..lifetimeSeconds = 5;
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '会员');
+    expect(find.text('履约记录'), findsOneWidget);
+    expect(find.text('可用余额（元）'), findsNothing);
+    expect(find.text('登记权益消费'), findsNothing);
+    fixture.expired = true;
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('履约记录'), findsNothing);
+  });
+  for (final canDebit in [false, true]) {
+    testWidgets('会员期限结束，消费权限 $canDebit，扣款重试不换键', (tester) async {
+      final fixture = _Fixture()
+        ..memberValue = {
+          'expiresOn': '2020-01-01',
+          'total': '10000.00',
+          'used': '2000.00',
+          'balance': '8000.00',
+          'canDebit': canDebit,
+        };
+      await _mount(tester, fixture);
+      await tap(tester, '山海客户');
+      await tap(tester, '会员');
+      expect(find.text('期限已结束，余额仍可用'), findsOneWidget);
+      expect(find.text('发放权益'), findsNothing);
+      if (!canDebit) {
+        expect(find.text('登记权益消费'), findsNothing);
+        return;
+      }
+      await tap(tester, '登记权益消费');
+      await fill(tester, '消费内容', '一次服务');
+      await fill(tester, '兑现价值（元）', '500.00');
+      await fill(tester, '扣减原因', '确认服务');
+      await tap(tester, '确认扣减');
+      await tap(tester, '确认扣减');
+      expect(fixture.debitKeys, hasLength(2));
+      expect(fixture.debitKeys.toSet(), hasLength(1));
+      expect(find.text('7500.00'), findsOneWidget);
+    });
+  }
   testWidgets('员工只读已分享字段，跟进上传失败可重试、提交保留幂等键，附件直接下载', (tester) async {
     final fixture = _Fixture();
     final container = await _mount(tester, fixture, width: 320, scale: 1.5);

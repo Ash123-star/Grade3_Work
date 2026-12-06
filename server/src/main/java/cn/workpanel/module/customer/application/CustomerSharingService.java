@@ -11,6 +11,7 @@ import cn.workpanel.module.task.infrastructure.CustomerTaskLinks;
 import cn.workpanel.shared.application.CommandKeys;
 import cn.workpanel.shared.application.CurrentActors;
 import cn.workpanel.module.customer.api.CustomerRoutingChanged;
+import cn.workpanel.module.commerce.api.MemberValueProjection;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
@@ -27,9 +28,10 @@ public class CustomerSharingService {
     private final CustomerProgressAttachmentRepository files;
     private final ApplicationEventPublisher events;
     private final CustomerTaskLinks taskLinks;
-    public CustomerSharingService(CustomerRepository customers,CustomerSharingRepository sharing,CurrentActors actors,CommandKeys keys,CustomerProgressAttachmentRepository files,ApplicationEventPublisher events,CustomerTaskLinks taskLinks) {
+    private final MemberValueProjection memberValue;
+    public CustomerSharingService(CustomerRepository customers,CustomerSharingRepository sharing,CurrentActors actors,CommandKeys keys,CustomerProgressAttachmentRepository files,ApplicationEventPublisher events,CustomerTaskLinks taskLinks,MemberValueProjection memberValue) {
         this.customers=customers;this.sharing=sharing;this.actors=actors;this.keys=keys;this.files=files;
-        this.events=events;this.taskLinks=taskLinks;
+        this.events=events;this.taskLinks=taskLinks;this.memberValue=memberValue;
     }
     public Map<String,Object> linkedTasks(Actor request,String customer,int cursor,int limit) {
         Actor a=actors.fresh(request);Business.page(cursor,limit);access(a,customer);
@@ -94,11 +96,13 @@ public class CustomerSharingService {
         var editable=founder?Set.<String>of():sharing.editable(a,id);
         boolean legacy=!founder&&sharing.legacyAccess(a,id);
         result.put("canEditProfile",founder);
-        result.put("canAppendProgress",founder||legacy||editable.stream().anyMatch(s->!s.equals("field:name")));
+        result.put("canAppendProgress",founder||legacy||editable.stream().anyMatch(CustomerSharing::allowsFollowup));
         result.put("canProposeEntry",founder||legacy||editable.contains("collection:entries"));
         var profile=customers.get(a,id);
         result.put("expectedVersion",profile.get("version"));
         result.put("customer",founder?profile:CustomerSharing.project(profile,resources));
+        result.put("memberValueEnabled",true);
+        result.putAll(memberValue.visibleFields(a,id,resources));
         if(!founder)result.put("editableFields",editable.stream().filter(k->k.startsWith("field:")).map(k->k.substring(6))
             .filter(k->CustomerProfileFields.COLUMNS.containsKey(k)||Set.of("name","email","phone","note","contacts").contains(k)).sorted().toList());
         if(founder||a.admin()&&legacy) {
@@ -178,7 +182,7 @@ public class CustomerSharingService {
     }
     private void validateResources(Actor a,String id,Set<String> resources,boolean collections){
         var valid=new HashSet<String>();
-        if(collections)valid.addAll(Set.of("collection:entries","collection:progress"));
+        if(collections)valid.addAll(Set.of("collection:entries","collection:progress","collection:memberSummary","collection:memberHistory","collection:memberDebit"));
         CustomerSharing.FIELDS.forEach(f->valid.add("field:"+f));
         if(customers.get(a,id).get("contacts") instanceof List<?> contacts) for(Object c:contacts)
             if(c instanceof Map<?,?> contact)valid.add("contact:"+contact.get("id"));
@@ -218,7 +222,7 @@ public class CustomerSharingService {
     public Map<String,Object> addProgress(Actor request,String id,Map<String,Object> body,String key) {
         Actor a=actors.fresh(request);
         sharing.lock(a,id);access(a,id);
-        if(!CustomerSharing.founder(a)&&!sharing.legacyAccess(a,id)&&sharing.editable(a,id).stream().noneMatch(s->!s.equals("field:name")))throw ApiError.forbidden();
+        if(!CustomerSharing.founder(a)&&!sharing.legacyAccess(a,id)&&sharing.editable(a,id).stream().noneMatch(CustomerSharing::allowsFollowup))throw ApiError.forbidden();
         Db.fields(body,"stage","note","attachmentIds","followUpType","nextFollowUpAt");
         String type=body.containsKey("followUpType")?Db.required(body,"followUpType"):"OTHER";
         if(!Set.of("PHONE","WECHAT","VISIT","BANQUET","EVENT","CALLBACK","OTHER").contains(type))throw ApiError.bad("INVALID_PROGRESS","未知跟进方式");

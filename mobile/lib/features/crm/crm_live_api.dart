@@ -270,6 +270,24 @@ class LiveCrmApi {
   Future<CrmRow> createBenefit(String id, CrmRow body, String key) =>
       _request('${_customer(id)}/benefits', body: body, key: key);
 
+  Future<CrmPage> memberHistory(String id, int cursor) async {
+    const limit = 10;
+    final rows = crmRows(
+      await _read<List<dynamic>>(
+        '/commerce/member-value/${Uri.encodeComponent(id)}/entries',
+        query: {'cursor': cursor, 'limit': limit},
+      ),
+    );
+    return (rows: rows, next: rows.length == limit ? cursor + limit : null);
+  }
+
+  Future<CrmRow> debitMemberValue(String id, CrmRow body, String key) =>
+      _request(
+        '/commerce/member-value/${Uri.encodeComponent(id)}/debits',
+        body: body,
+        key: key,
+      );
+
   String _redemptions(String id, String benefitId) =>
       '${_customer(id)}/benefits/${Uri.encodeComponent(benefitId)}/redemptions';
 

@@ -337,7 +337,7 @@ test('商城授权失效时清理业务界面并回到登录', async ({ page }) 
   expect(await page.evaluate(() => sessionStorage.getItem('workpanel-token'))).toBeNull();
 });
 
-test('会员原表真实服务核对后经营概览不变 @member-sheet-live', async ({page})=>{
+test('会员原表真实服务核对后经营概览不变 @member-sheet-live', async ({page},testInfo)=>{
   const password=process.env.HR_DRAFT_LIVE_PASSWORD;
   test.skip(!password || !/^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.VITE_API_TARGET??''),'仅在隔离的本机服务运行');
   await fillLogin(page,'draft-smoke-admin',password!);
@@ -364,6 +364,28 @@ test('会员原表真实服务核对后经营概览不变 @member-sheet-live', a
   for(const text of ['2、3','000000000000000000001','10000.00','2000.00','多商品订单须确认会员实付分摊'])
     await expect(result.getByRole('cell',{name:text,exact:true})).toBeVisible();
   await expect(page.getByText('合成私有地址')).toHaveCount(0);
+  if(process.env.MEMBER_LEDGER_SEEDED==='1'){
+    const id='ledger-'+testInfo.project.name;
+    // Replace the preview with a distinct source order for each real customer.
+    await page.getByLabel('会员订单原表',{exact:true}).setInputFiles({name:'member.csv',mimeType:'text/csv',
+      buffer:Buffer.from((await template.text()).trimEnd()+'\n'+row.replace('000000000000000000001',id))});
+    await page.getByRole('button',{name:'核对客户并入账'}).click();
+    await page.getByLabel('客户名称',{exact:true}).fill(id);
+    await page.getByRole('button',{name:'查找客户'}).click();
+    await page.getByLabel('目标客户').selectOption(id);
+    await page.getByRole('combobox',{name:id+' · 会员',exact:true}).selectOption('member');
+    await page.getByLabel('数据截止及核对说明').fill('合成完整历史');
+    await page.getByRole('checkbox',{name:/已核对本表/}).check();
+    await page.getByRole('button',{name:'确认会员权益入账'}).click();
+    await expect(page.getByText(/新增 1 笔；余额 8000.00 元/)).toBeVisible();
+    await page.getByRole('button',{name:'权益流水',exact:true}).click();
+    await page.getByLabel('客户编号',{exact:true}).fill(id);
+    await page.getByRole('button',{name:'查询流水'}).click();
+    await expect(page.getByRole('cell',{name:id,exact:true})).toHaveCount(2);
+    const ledgerDownload=page.waitForEvent('download');
+    await page.getByRole('button',{name:'导出查询结果'}).click();
+    expect((await ledgerDownload).suggestedFilename()).toBe('会员权益流水.xlsx');
+  }
   await page.reload();
   await expect(result).toHaveCount(0);
   expect(await overview()).toBe(before);

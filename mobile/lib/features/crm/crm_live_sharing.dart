@@ -30,6 +30,8 @@ const _shareFields = {
 const _shareCollections = {
   'collection:entries': '全部补充资料',
   'collection:progress': '全部跟进记录',
+  'collection:memberSummary': '会员金额摘要',
+  'collection:memberHistory': '会员流水明细',
 };
 
 DateTime _shanghaiWall(DateTime instant) =>
@@ -190,6 +192,7 @@ class _SharePageState extends State<_SharePage> {
 
   Map<String, String> get resources => {
     ..._shareCollections,
+    'collection:memberDebit': '允许登记会员消费',
     for (final f in _shareFields.entries)
       if ((detail['customer'] as CrmRow).containsKey(f.key))
         'field:${f.key}': f.value,
