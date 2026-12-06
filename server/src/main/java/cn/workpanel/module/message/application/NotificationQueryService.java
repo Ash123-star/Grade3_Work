@@ -5,6 +5,7 @@ import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.review.infrastructure.ReviewRepository;
+import cn.workpanel.module.organization.infrastructure.HrAdministrator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
@@ -13,7 +14,8 @@ import java.util.*;
 @Service
 public class NotificationQueryService {
     private final Db db;
-    public NotificationQueryService(Db db) { this.db=db; }
+    private final HrAdministrator hr;
+    public NotificationQueryService(Db db,HrAdministrator hr) { this.db=db; this.hr=hr; }
 
     private static final Map<String,List<String>> CATEGORIES=Map.of(
         "任务",List.of("TASK_DISPATCHED","TASK_ASSIGNED","TASK_EVENT","TASK_REVISED","TASK_REASSIGNED","TASK_RESCHEDULED","DELIVERY_CHECKED"),
@@ -39,7 +41,7 @@ public class NotificationQueryService {
         var review=ReviewRepository.readableScope(actor);
         var args=new ArrayList<Object>(task.args());
         args.add(actor.id()); args.addAll(log.args()); args.addAll(review.args());
-        args.add(actor.company()); args.add(actor.id());
+        args.add(actor.company()); args.add(actor.id()); args.add(hr.configuredAccount());
         String taskTypes="('TASK_DISPATCHED','TASK_ASSIGNED','TASK_EVENT','TASK_REVISED','TASK_REASSIGNED','TASK_RESCHEDULED','TASK_COMMENT','DEADLINE','DELIVERY_CHECKED')";
         String reviewTypes="('REVIEW_PENDING','REVIEW_APPROVED','REVIEW_REJECTED','REVIEW_UNASSIGNED','REVIEW_REASSIGNED')";
         String from=" FROM notifications n"
@@ -47,7 +49,7 @@ public class NotificationQueryService {
             +" LEFT JOIN daily_logs l ON n.type IN ('LOG_SUBMITTED','LOG_UPDATED','LOG_COMMENT') AND l.id=n.object_id AND l.company_id=n.company_id AND (l.owner_id=? OR (l.submitted AND ("+log.sql()+")))"
             +" LEFT JOIN users author ON author.id=l.owner_id AND author.company_id=l.company_id"
             +" LEFT JOIN review_requests r ON n.type IN "+reviewTypes+" AND r.id=n.object_id AND r.company_id=n.company_id AND ("+review.sql()+")"
-            +" WHERE n.company_id=? AND n.recipient_id=?";
+            +" WHERE n.company_id=? AND n.recipient_id=? AND "+hr.notificationPredicate();
         if(type!=null&&!type.isBlank()) { from+=" AND n.type=?"; args.add(type); }
         if(category!=null&&!category.isBlank()) {
             var types=CATEGORIES.get(category);from+=" AND n.type IN ("+placeholders(types.size())+")";args.addAll(types);
@@ -75,16 +77,16 @@ public class NotificationQueryService {
         long next=(long)cursor+items.size();
         var result=new LinkedHashMap<String,Object>();
         result.put("items",items);result.put("total",total);result.put("nextCursor",next<total?String.valueOf(next):null);
-        result.put("unread",db.count("SELECT count(*) FROM notifications WHERE company_id=? AND recipient_id=? AND NOT is_read",actor.company(),actor.id()));
+        result.put("unread",db.count("SELECT count(*) FROM notifications n WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(),actor.company(),actor.id(),hr.configuredAccount()));
         return result;
     }
 
     public Map<String,Object> readAll(Actor actor) {
-        db.update("UPDATE notifications SET is_read=true WHERE company_id=? AND recipient_id=? AND NOT is_read",actor.company(),actor.id());
+        db.update("UPDATE notifications n SET is_read=true WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(),actor.company(),actor.id(),hr.configuredAccount());
         return Map.of("ok",true);
     }
     public Map<String,Object> read(Actor actor,String id) {
-        Db.conflict(db.update("UPDATE notifications SET is_read=true WHERE id=? AND company_id=? AND recipient_id=?",id,actor.company(),actor.id()));
+        Db.conflict(db.update("UPDATE notifications n SET is_read=true WHERE id=? AND company_id=? AND recipient_id=? AND "+hr.notificationPredicate(),id,actor.company(),actor.id(),hr.configuredAccount()));
         return Map.of("ok",true);
     }
 }
