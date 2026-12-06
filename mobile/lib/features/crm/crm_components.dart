@@ -281,6 +281,7 @@ class CrmFrame extends StatelessWidget {
     this.help,
     this.backLabel = '返回',
     this.scroll,
+    this.onRefresh,
   });
   final String title, subtitle, backLabel;
   final VoidCallback back;
@@ -288,6 +289,22 @@ class CrmFrame extends StatelessWidget {
   final Widget body;
   final Widget? dock;
   final ScrollController? scroll;
+  final Future<void> Function()? onRefresh;
+
+  Widget _scrollBody() {
+    final refresh = onRefresh;
+    final content = SingleChildScrollView(
+      controller: scroll,
+      physics: refresh == null ? null : const AlwaysScrollableScrollPhysics(),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: body,
+    );
+    return refresh == null
+        ? content
+        : RefreshIndicator(onRefresh: refresh, child: content);
+  }
+
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
     value: const SystemUiOverlayStyle(
@@ -355,15 +372,7 @@ class CrmFrame extends StatelessWidget {
                 ),
               ),
             ),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: scroll,
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: body,
-              ),
-            ),
+            Expanded(child: _scrollBody()),
             if (dock != null)
               Container(
                 decoration: const BoxDecoration(

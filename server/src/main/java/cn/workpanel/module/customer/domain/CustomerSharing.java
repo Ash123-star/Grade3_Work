@@ -31,7 +31,7 @@ public final class CustomerSharing {
         if(!(raw instanceof List<?> list)||list.size()>200) throw ApiError.bad("INVALID_RESOURCES","授权条目必须为最多200项的列表");
         var result=new TreeSet<String>();
         for(Object item:list) {
-            if(!(item instanceof String text)||!text.matches("(field|entry|progress|contact):[^:]{1,200}")||!result.add(text))
+            if(!(item instanceof String text)||!text.matches("(field|entry|progress|contact|collection):[^:]{1,200}")||!result.add(text))
                 throw ApiError.bad("INVALID_RESOURCES","授权条目无效或重复");
         }
         return result;
@@ -45,5 +45,13 @@ public final class CustomerSharing {
                 throw ApiError.bad("INVALID_ATTACHMENTS","附件ID无效或重复");
         }
         return List.copyOf(ids);
+    }
+    /** Discovery must never reveal whether a guessed individual contact or entry exists. */
+    public static Set<String> requestable(Object raw) {
+        var items=resources(raw);
+        if(items.isEmpty()||items.stream().anyMatch(k->!(k.startsWith("field:")&&FIELDS.contains(k.substring(6)))
+                &&!Set.of("collection:entries","collection:progress").contains(k)))
+            throw ApiError.bad("INVALID_RESOURCES","请选择可申请的资料类别");
+        return items;
     }
 }

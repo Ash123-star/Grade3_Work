@@ -75,8 +75,16 @@ public class CommerceRepository {
     }
 
     public Optional<Member> member(String company, String externalId) {
-        return first("SELECT " + MEMBER_COLUMNS + " FROM commerce_members WHERE company_id=? AND external_member_id=?",
+        return first("SELECT " + MEMBER_COLUMNS + " FROM commerce_members WHERE company_id=? AND external_member_id=? AND NOT reference_only",
                 (rs, n) -> member(rs), company, externalId);
+    }
+
+    public void ensureMemberReference(String company,String batch,Row<Order> row){
+        if(row.snapshot().externalMemberId()==null)return;
+        db.update("""
+            INSERT INTO commerce_members(company_id,external_member_id,level,status,source_updated_at,import_id,source_row,reference_only)
+            VALUES (?,?,'','DISABLED',now(),?,?,true) ON CONFLICT(company_id,external_member_id) DO NOTHING
+            """,company,row.snapshot().externalMemberId(),batch,row.number());
     }
 
     public void saveMember(String company, String importId, Row<Member> row) {
@@ -86,7 +94,7 @@ public class CommerceRepository {
                                              source_updated_at,import_id,source_row)
                 VALUES (?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(company_id,external_member_id) DO UPDATE SET
-                    level=EXCLUDED.level,status=EXCLUDED.status,joined_at=EXCLUDED.joined_at,
+                    reference_only=false,level=EXCLUDED.level,status=EXCLUDED.status,joined_at=EXCLUDED.joined_at,
                     expires_at=EXCLUDED.expires_at,source_updated_at=EXCLUDED.source_updated_at,
                     import_id=EXCLUDED.import_id,source_row=EXCLUDED.source_row
                 """, company, member.externalMemberId(), member.level(), member.status().name(),
@@ -135,6 +143,7 @@ public class CommerceRepository {
 
     public PageResponse<MemberView> members(String company, String externalId, int cursor, int limit) {
         Selection selection = new Selection(company);
+        selection.sql.append(" AND NOT reference_only");
         selection.add("external_member_id=?", externalId);
         return page(MEMBER_COLUMNS, "commerce_members", selection, "external_member_id", cursor, limit,
                 (rs, n) -> {

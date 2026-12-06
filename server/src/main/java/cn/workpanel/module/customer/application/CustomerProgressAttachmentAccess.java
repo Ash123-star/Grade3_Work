@@ -25,7 +25,8 @@ public class CustomerProgressAttachmentAccess implements CustomerProgressFileAcc
         var progress=files.progress(a,attachment);
         if(CustomerSharing.founder(a)) return;
         var grants=sharing.grants(a,Db.str(progress,"customer_id"));
-        if(grants.isEmpty()||!a.id().equals(progress.get("actor_id"))&&!grants.contains("progress:"+progress.get("id")))
+        if(!grants.contains("collection:progress")&&!grants.contains("progress:"+progress.get("id"))
+                &&!(a.id().equals(progress.get("actor_id"))&&sharing.legacyAccess(a,Db.str(progress,"customer_id"))))
             throw ApiError.notFound();
     }
 }

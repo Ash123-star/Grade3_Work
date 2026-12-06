@@ -68,6 +68,7 @@ class CommerceIntegrationTest {
         assertFalse(receipt.path("replayed").asBoolean());
         var export=http.send(request("/commerce/orders/export?format=csv&currency=USD",admin).GET().build(),HttpResponse.BodyHandlers.ofString());
         assertEquals(200,export.statusCode(),export.body());assertTrue(export.body().contains("order-c"));assertFalse(export.body().contains("order-b"));
+        assertTrue(export.body().contains("已退款"));assertTrue(export.body().contains("2026-11-24 00:00:00"));
         assertEquals(403,http.send(request("/commerce/orders/export?format=csv",employee).GET().build(),HttpResponse.BodyHandlers.ofString()).statusCode());
         assertTrue(receipt.path("sha256").asText().matches("[0-9a-f]{64}"));
 
@@ -266,6 +267,47 @@ class CommerceIntegrationTest {
         previewOrders(200,admin,csv);
         assertTrue(confirmOrders(409,expired,admin,true,"expired").toString().contains("IMPORT_EXPIRED"));
         previewOrders(413,admin,header+"x".repeat(1024*1024));
+    }
+
+    @Test
+    void sheetReferenceLinksOrdersButDoesNotGrantMembershipAndCanBePromoted() throws Exception {
+        String header="externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt\n";
+        String csv=header+"one,ref,PAID,CNY,15,"+ORDERED+","+UPDATED+"\ntwo,ref,PAID,CNY,7,"+ORDERED+","+UPDATED;
+        var preview=previewOrders(200,admin,csv);
+        assertEquals(2,preview.path("ready").asInt());
+        assertEquals(0,db.count("SELECT count(*) FROM commerce_members WHERE company_id=?",company));
+        var receipt=confirmOrders(200,preview.path("id").asText(),admin,false,"references");
+        assertEquals(1,db.count("SELECT count(*) FROM commerce_members WHERE company_id=? AND reference_only",company));
+        assertEquals(0,get(200,"/commerce/members",admin).path("total").asInt());
+        String founder=user(company,"FOUNDER","ACTIVE",false),customer=createCustomer(admin);
+        call(200,"PUT","/customers/"+customer+"/membership",founder,Map.of("mallMemberId","ref","version",0));
+        var orders=get(200,"/commerce/orders?customerId="+customer,founder);
+        assertEquals(2,orders.path("total").asInt());
+        assertEquals(receipt.path("importId"),orders.at("/items/0/importId"));
+        upload(200,admin,json.writeValueAsString(Map.of("members",List.of(member("ref")))));
+        assertEquals("ACTIVE",get(200,"/commerce/members",admin).at("/items/0/status").asText());
+        assertEquals(0,db.count("SELECT count(*) FROM commerce_members WHERE company_id=? AND reference_only",company));
+    }
+
+    @Test
+    void sheetReplaysOriginalDecisionsAndNeverReservesAnEmptyBatch()throws Exception{
+        String header=" externalOrderId ,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt,,\n";
+        String bad="invalid-order,,PAID,CNY,-1,2025-01-01 00:00:00,,\n";
+        String invalid=previewOrders(200,admin,header+bad).path("id").asText();
+        assertTrue(confirmOrders(400,invalid,admin,true,"no-valid").toString().contains("NO_IMPORTABLE_ORDERS"));
+        assertEquals(0,db.count("SELECT count(*) FROM commerce_imports WHERE company_id=?",company));
+        String csv=header+bad+"000000000000000000012345,,PAID,CNY,10,2025-01-01 00:00:00,,\n";
+        var first=previewOrders(200,admin,csv);
+        assertEquals(1,first.path("ready").asInt());
+        var applied=confirmOrders(200,first.path("id").asText(),admin,true,"apply");
+        var second=previewOrders(200,admin,csv);
+        assertTrue(second.path("replayed").asBoolean());
+        assertEquals(0,second.path("ready").asInt());assertEquals(1,second.path("unchanged").asInt());
+        assertEquals("INVALID",second.at("/rows/0/status").asText());assertEquals("UNCHANGED",second.at("/rows/1/status").asText());
+        confirmOrders(400,second.path("id").asText(),admin,false,"reject-replay");
+        var replay=confirmOrders(200,second.path("id").asText(),admin,true,"replay");
+        assertTrue(replay.path("replayed").asBoolean());assertEquals(applied.path("importId"),replay.path("importId"));
+        assertEquals(1,db.count("SELECT count(*) FROM commerce_imports WHERE company_id=?",company));
     }
 
     private JsonNode previewOrders(int status,String token,String csv)throws Exception{

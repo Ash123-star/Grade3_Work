@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 
@@ -20,6 +21,7 @@ import 'crm_components.dart';
 import 'crm_live_api.dart';
 
 part 'crm_live_customer.dart';
+part 'crm_live_access.dart';
 part 'crm_live_forms.dart';
 part 'crm_live_sharing.dart';
 part 'crm_live_transfer.dart';
@@ -102,6 +104,7 @@ class _Scope {
   final LiveCrmApi api;
   final int epoch;
   final bool founder, administrator;
+  bool get managesDelivery => founder || administrator;
 
   Future<T?> open<T>(BuildContext context, Widget page) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -212,11 +215,13 @@ class _Paged extends StatefulWidget {
     required this.row,
     this.empty = '暂无记录',
     this.revision = 0,
+    this.query,
   });
   final Future<CrmPage> Function(int cursor) load;
   final Widget Function(CrmRow row) row;
   final String empty;
   final int revision;
+  final Object? query;
 
   @override
   State<_Paged> createState() => _PagedState();
@@ -225,11 +230,17 @@ class _Paged extends StatefulWidget {
 class _PagedState extends State<_Paged> {
   final cursors = [0];
   late Future<CrmPage> page = widget.load(0);
+  List<CrmRow>? visibleRows;
 
   @override
   void didUpdateWidget(covariant _Paged oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.revision != widget.revision) {
+    if (oldWidget.query != widget.query) {
+      cursors
+        ..clear()
+        ..add(0);
+      page = widget.load(0);
+    } else if (oldWidget.revision != widget.revision) {
       page = widget.load(cursors.last);
     }
   }
@@ -238,11 +249,20 @@ class _PagedState extends State<_Paged> {
     page = widget.load(cursors.last);
   });
 
+  Future<void> refresh() async {
+    cursors
+      ..clear()
+      ..add(0);
+    reload();
+    await page.then<void>((_) {}, onError: (Object _) {});
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     key: ObjectKey(page),
     future: page,
     builder: (context, snapshot) {
+      visibleRows = snapshot.data?.rows;
       if (snapshot.hasError) return _failure(snapshot.error, reload);
       if (!snapshot.hasData) return const LinearProgressIndicator();
       final data = snapshot.requireData;
@@ -337,42 +357,100 @@ class _Directory extends StatefulWidget {
 
 class _DirectoryState extends State<_Directory> {
   Map<String, String> filters = {};
+  final pageKey = GlobalKey<_PagedState>();
   Future<void> filter() async {
-    await widget.scope.open<bool>(
-      context,
-      _ValueForm(
-        title: '筛选客户',
-        submitLabel: '应用筛选',
-        initial: filters,
-        fields: [
-          ..._profileFields.where(
-            (f) => {'tier', 'source', 'lifecycleStage'}.contains(f.key),
+    final selected = await crmSheet<Map<String, String>>(context, (context) {
+      final values = {...filters};
+      final fields = [
+        ..._profileFields.where(
+          (f) => {'tier', 'source', 'lifecycleStage'}.contains(f.key),
+        ),
+        _ValueField(
+          'tag',
+          '标签',
+          30,
+          choices: {
+            for (final tag in {..._commonCustomerTags, ...?knownTags}) tag: tag,
+          },
+        ),
+        const _ValueField(
+          'status',
+          '客户状态',
+          16,
+          choices: {'ACTIVE': '有效', 'ARCHIVED': '归档'},
+        ),
+        const _ValueField(
+          'sort',
+          '排序',
+          32,
+          choices: {'updatedAt': '最近更新', 'lastFollowUpAt': '最近跟进'},
+        ),
+      ];
+      return StatefulBuilder(
+        builder: (context, update) => CrmSheetBody(
+          '筛选客户',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final field in fields) ...[
+                PremiumDropdownField<String>(
+                  initialValue: values[field.key] ?? '',
+                  sheetTitle: field.label,
+                  decoration: InputDecoration(labelText: field.label),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('全部')),
+                    for (final entry in field.choices.entries)
+                      DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      update(() => values[field.key] = value ?? ''),
+                ),
+                crmGap,
+              ],
+              crmSmall('未跟进天数'),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final days in ['', '7', '15', '30', '60'])
+                    ChoiceChip(
+                      label: Text(days.isEmpty ? '全部' : '$days天'),
+                      selected: (values['silentDays'] ?? '') == days,
+                      onSelected: (_) =>
+                          update(() => values['silentDays'] = days),
+                    ),
+                ],
+              ),
+            ],
           ),
-          const _ValueField('tag', '标签', 30),
-          const _ValueField('silentDays', '未跟进天数', 4, maximum: 3650),
-          const _ValueField(
-            'status',
-            '客户状态',
-            16,
-            choices: {'ACTIVE': '有效', 'ARCHIVED': '归档'},
+          actions: CrmButton(
+            '应用筛选',
+            () => Navigator.pop(context, values),
+            primary: true,
           ),
-          const _ValueField(
-            'sort',
-            '排序',
-            32,
-            choices: {'updatedAt': '最近更新', 'lastFollowUpAt': '最近跟进'},
-          ),
-        ],
-        submit: (body, _) async {
-          setState(
-            () => filters = {
-              for (final e in body.entries)
-                if (e.value != null && e.value != '') e.key: '${e.value}',
-            },
-          );
-        },
-      ),
-    );
+        ),
+      );
+    });
+    if (mounted && selected != null) {
+      setState(
+        () =>
+            filters = Map.of(selected)
+              ..removeWhere((_, value) => value.isEmpty),
+      );
+    }
+  }
+
+  Set<String>? get knownTags {
+    final rows = pageKey.currentState?.visibleRows;
+    if (rows == null) return null;
+    return {
+      ?filters['tag'],
+      for (final row in rows)
+        if (row['tags'] is List)
+          for (final tag in (row['tags'] as List).whereType<String>()) tag,
+    };
   }
 
   int view = 0, type = 0;
@@ -381,7 +459,7 @@ class _DirectoryState extends State<_Directory> {
 
   Future<void> openCustomer(CrmRow row) => widget.scope.open<void>(
     context,
-    _Customer(widget.scope, row, () {
+    _Customer(widget.scope, crmValue(row, 'id'), () {
       if (mounted) setState(() => revision++);
     }),
   );
@@ -405,6 +483,9 @@ class _DirectoryState extends State<_Directory> {
       subtitle: '客户档案、会员与服务交付',
       backLabel: '返回公司',
       back: () => context.canPop() ? context.pop() : context.go('/view'),
+      onRefresh: () async {
+        await pageKey.currentState?.refresh();
+      },
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -444,6 +525,12 @@ class _DirectoryState extends State<_Directory> {
             Wrap(
               children: [
                 CrmButton('筛选客户', filter, plain: true),
+                if (!scope.founder)
+                  CrmButton(
+                    '申请访问客户',
+                    () => scope.open<void>(context, _Discovery(scope)),
+                    plain: true,
+                  ),
                 if (filters.isNotEmpty)
                   CrmButton(
                     '清除筛选',
@@ -467,7 +554,8 @@ class _DirectoryState extends State<_Directory> {
           ],
           crmGap,
           _Paged(
-            key: ValueKey((view, type, search, jsonEncode(filters))),
+            key: pageKey,
+            query: (view, type, search, jsonEncode(filters)),
             revision: revision,
             load: (cursor) => employee
                 ? scope.api.employees(cursor, search, activeOnly: false)
@@ -512,12 +600,13 @@ class _Records extends StatefulWidget {
     this.scope,
     this.identity, {
     required this.employee,
+    this.embedded = false,
     this.backLabel = '返回',
     this.onBack,
   });
   final _Scope scope;
   final CrmRow identity;
-  final bool employee;
+  final bool employee, embedded;
   final String backLabel;
   final VoidCallback? onBack;
 
@@ -545,23 +634,20 @@ class _RecordsState extends State<_Records> {
   }
 
   @override
-  Widget build(BuildContext context) => CrmFrame(
-    title: crmValue(widget.identity, 'name'),
-    subtitle: widget.employee ? '负责与参与的线下业务' : '客户线下业务',
-    backLabel: widget.backLabel,
-    back: widget.onBack ?? () => Navigator.of(context).pop(),
-    dock:
-        widget.scope.administrator &&
+  Widget build(BuildContext context) {
+    final createButton =
+        widget.scope.managesDelivery &&
             !widget.employee &&
             widget.identity['status'] == 'ACTIVE'
         ? SizedBox(
             width: double.infinity,
             child: CrmButton('登记线下业务', create, primary: true),
           )
-        : null,
-    body: Column(
+        : null;
+    final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.embedded && createButton != null) ...[createButton, crmGap],
         CrmSegments(['全部记录', '待交付'], pending ? 1 : 0, (selected) {
           if (pending != (selected == 1)) {
             setState(() {
@@ -629,8 +715,18 @@ class _RecordsState extends State<_Records> {
           ),
         ),
       ],
-    ),
-  );
+    );
+    if (widget.embedded) return body;
+    return CrmFrame(
+      title: crmValue(widget.identity, 'name'),
+      subtitle: widget.employee ? '负责与参与的线下业务' : '客户线下业务',
+      backLabel: widget.backLabel,
+      back: widget.onBack ?? () => Navigator.of(context).pop(),
+      onRefresh: () async => await pageKey.currentState?.refresh(),
+      dock: createButton,
+      body: body,
+    );
+  }
 }
 
 class _Detail extends StatefulWidget {
@@ -653,10 +749,31 @@ class _DetailState extends State<_Detail> {
   });
 
   Future<void> change(String action, CrmRow row) async {
-    await widget.scope.open<String>(
-      context,
-      _Change(widget.scope, current: row, action: action),
-    );
+    if (action == 'EDIT') {
+      await widget.scope.open<String>(
+        context,
+        _Change(widget.scope, current: row, action: action),
+      );
+    } else {
+      await crmSheet<bool>(
+        context,
+        (_) => _ValueForm(
+          title: _actions[action]!,
+          submitLabel: '提交审核',
+          inSheet: true,
+          fields: const [
+            _ValueField('reason', '申请理由', 500, required: true, multiline: true),
+          ],
+          onConflict: reload,
+          submit: (body, key) => widget.scope.api.submit(widget.id, {
+            ...body,
+            'action': action,
+            'version': row['version'],
+          }, key),
+        ),
+        dismissible: false,
+      );
+    }
     if (mounted) reload();
   }
 
@@ -756,7 +873,7 @@ class _DetailState extends State<_Detail> {
               ],
               if (row['customerStatus'] == 'ARCHIVED')
                 crmHint('客户已归档，此记录仅供查看。'),
-              if (widget.scope.administrator &&
+              if (widget.scope.managesDelivery &&
                   review == null &&
                   row['customerStatus'] != 'ARCHIVED') ...[
                 if (transition != null) ...[
@@ -884,7 +1001,8 @@ class _ChangeState extends State<_Change> {
     text: widget.current?['businessDate'] as String?,
   );
   final reason = TextEditingController();
-  late String kind = widget.current?['kind'] as String? ?? 'COMPANY_VISIT';
+  CrmRow? activity;
+  String? kind;
   late CrmRow? owner = widget.current == null
       ? null
       : {
@@ -896,6 +1014,8 @@ class _ChangeState extends State<_Change> {
   String? error;
   bool refreshRequired = false;
   bool get editFields => widget.action == null || widget.action == 'EDIT';
+  bool get creating => widget.action == null;
+  bool get linked => widget.current?['activityId'] != null;
 
   @override
   void dispose() {
@@ -906,23 +1026,60 @@ class _ChangeState extends State<_Change> {
   }
 
   Future<void> pick({required bool responsible}) async {
-    final result = await widget.scope.open<CrmRow>(
-      context,
-      _EmployeePicker(widget.scope, {
-        if (!responsible && owner != null) crmValue(owner!, 'id'),
-        if (!responsible) ...people.map((p) => crmValue(p, 'id')),
-      }),
-    );
-    if (!mounted || result == null) return;
-    setState(() {
-      if (responsible) {
+    if (responsible) {
+      final result = await widget.scope.open<CrmRow>(
+        context,
+        _EmployeePicker(widget.scope, const {}),
+      );
+      if (!mounted || result == null) return;
+      setState(() {
         owner = result;
         people.removeWhere((person) => person['id'] == result['id']);
-      } else {
-        people.add(result);
-      }
-      if (!refreshRequired) error = null;
+        if (!refreshRequired) error = null;
+      });
+    } else {
+      final result = await widget.scope.open<List<CrmRow>>(
+        context,
+        _EmployeePicker(
+          widget.scope,
+          {if (owner != null) crmValue(owner!, 'id')},
+          maximum: 50,
+          initial: people,
+        ),
+      );
+      if (!mounted || result == null) return;
+      setState(() {
+        people
+          ..clear()
+          ..addAll(result);
+        if (!refreshRequired) error = null;
+      });
+    }
+  }
+
+  Future<void> pickActivity() async {
+    final selected = await widget.scope.open<CrmRow>(
+      context,
+      _ActivityPicker(widget.scope),
+    );
+    if (!mounted || selected == null) return;
+    setState(() {
+      activity = selected;
+      error = null;
     });
+  }
+
+  Future<void> pickDate() async {
+    final current = DateTime.tryParse(date.text);
+    final value = await showPremiumDatePicker(
+      context,
+      initial: current,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100, 12, 31),
+      title: '选择业务日期',
+    );
+    if (!mounted || value == null) return;
+    setState(() => date.text = value.toIso8601String().split('T').first);
   }
 
   Future<void> save() async {
@@ -932,21 +1089,33 @@ class _ChangeState extends State<_Change> {
       setState(() => error = '请检查表单中的必填项和日期格式。');
       return;
     }
+    final standalone = creating && activity == null;
+    if (standalone && kind == null) {
+      setState(() => error = '请选择业务类型。');
+      return;
+    }
+    if ((standalone || widget.action == 'EDIT') && date.text.isEmpty) {
+      setState(() => error = '请选择业务日期。');
+      return;
+    }
     if (editFields && owner == null) {
       setState(() => error = '请选择业务负责人。');
       return;
     }
     final body = <String, dynamic>{
       if (widget.customerId != null) 'customerId': widget.customerId,
+      if (creating && activity != null) 'activityId': activity!['id'],
       if (widget.action != null) ...{
         'action': widget.action,
         'reason': reason.text.trim(),
         'version': widget.current!['version'],
       },
-      if (editFields) ...{
-        'kind': kind,
+      if (standalone || widget.action == 'EDIT') ...{
+        'kind': standalone ? kind : widget.current!['kind'],
         'title': title.text.trim(),
         'businessDate': date.text.trim(),
+      },
+      if (editFields) ...{
         'ownerId': owner!['id'],
         'participants': people.map((p) => crmValue(p, 'id')).toList()..sort(),
       },
@@ -982,38 +1151,21 @@ class _ChangeState extends State<_Change> {
     }
   }
 
-  Widget input(
-    TextEditingController controller,
-    String label,
-    int max, {
-    bool isDate = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextFormField(
-      controller: controller,
-      enabled: !busy,
-      maxLength: max,
-      keyboardType: isDate ? TextInputType.datetime : TextInputType.text,
-      decoration: InputDecoration(
-        labelText: label,
-        counterText: '',
-        border: const OutlineInputBorder(),
-      ),
-      validator: (value) {
-        final text = value?.trim() ?? '';
-        if (text.isEmpty) return '必填';
-        if (isDate) {
-          final parsed = DateTime.tryParse(text);
-          if (parsed == null ||
-              parsed.year < 1 ||
-              parsed.toIso8601String().split('T').first != text) {
-            return '请输入有效日期（YYYY-MM-DD）';
-          }
-        }
-        return null;
-      },
-    ),
-  );
+  Widget input(TextEditingController controller, String label, int max) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          controller: controller,
+          enabled: !busy,
+          maxLength: max,
+          decoration: InputDecoration(
+            labelText: label,
+            counterText: '',
+            border: const OutlineInputBorder(),
+          ),
+          validator: (value) => (value?.trim().isEmpty ?? true) ? '必填' : null,
+        ),
+      );
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -1053,39 +1205,58 @@ class _ChangeState extends State<_Change> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (editFields) ...[
-              if (widget.action == null)
-                PremiumDropdownField<String>(
-                  initialValue: kind,
-                  isExpanded: true,
-                  sheetTitle: '业务类型',
-                  decoration: const InputDecoration(labelText: '业务类型'),
-                  items: _kinds.entries
-                      .map(
-                        (e) => DropdownMenuItem(
-                          value: e.key,
-                          child: Text(e.value),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: busy
-                      ? null
-                      : (value) {
-                          if (value != null) setState(() => kind = value);
-                        },
+              if (creating) ...[
+                CrmButton(
+                  activity == null ? '选择活动' : '更换活动',
+                  busy ? null : pickActivity,
                 ),
+                if (activity case final row?) ...[
+                  crmFields([
+                    ('活动', crmValue(row, 'title')),
+                    ('类型', _kinds[row['kind']] ?? '线下业务'),
+                    ('日期', crmValue(row, 'businessDate')),
+                  ]),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() => activity = null),
+                    child: const Text('不关联活动'),
+                  ),
+                ],
+              ],
+              if (linked) ...[
+                crmFields([('活动', title.text), ('日期', date.text)]),
+              ] else if (!creating || activity == null) ...[
+                if (creating)
+                  DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(labelText: '业务类型'),
+                    items: [
+                      for (final item in _kinds.entries)
+                        DropdownMenuItem(
+                          value: item.key,
+                          child: Text(item.value),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (value) => setState(() => kind = value),
+                    initialValue: kind,
+                  ),
+                input(title, '业务标题', 120),
+                CrmButton(
+                  date.text.isEmpty ? '选择业务日期' : '业务日期：${date.text}',
+                  busy ? null : pickDate,
+                ),
+              ],
               crmGap,
-              input(title, '业务标题', 120),
-              input(date, '业务日期（YYYY-MM-DD）', 10, isDate: true),
               CrmButton(
                 owner == null ? '选择业务负责人' : '负责人：${owner!['name']}',
                 busy ? null : () => pick(responsible: true),
               ),
               crmGap,
               CrmButton(
-                '添加参与员工',
-                busy || people.length >= 50
-                    ? null
-                    : () => pick(responsible: false),
+                '选择参与员工${people.isEmpty ? '' : '（${people.length}）'}',
+                busy ? null : () => pick(responsible: false),
               ),
               for (final person in people)
                 ListTile(
@@ -1108,11 +1279,67 @@ class _ChangeState extends State<_Change> {
   );
 }
 
+class _ActivityPicker extends StatefulWidget {
+  const _ActivityPicker(this.scope);
+  final _Scope scope;
+
+  @override
+  State<_ActivityPicker> createState() => _ActivityPickerState();
+}
+
+class _ActivityPickerState extends State<_ActivityPicker> {
+  String search = '', kind = '';
+
+  @override
+  Widget build(BuildContext context) => CrmFrame(
+    title: '选择活动',
+    subtitle: '',
+    back: () => Navigator.of(context).pop(),
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Search('活动名称或编号', (value) => setState(() => search = value)),
+        crmGap,
+        PremiumDropdownField<String>(
+          initialValue: kind,
+          sheetTitle: '活动类型',
+          decoration: const InputDecoration(labelText: '活动类型'),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('全部类型')),
+            for (final entry in _kinds.entries)
+              DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+          ],
+          onChanged: (value) => setState(() => kind = value ?? ''),
+        ),
+        crmGap,
+        _Paged(
+          query: (search, kind),
+          load: (cursor) => widget.scope.api.activities(cursor, search, kind),
+          empty: '没有匹配的有效活动',
+          row: (row) => _tile(
+            crmValue(row, 'title'),
+            '${_kinds[row['kind']] ?? '线下业务'} · ${crmValue(row, 'businessDate')}',
+            () => Navigator.of(context).pop(row),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _EmployeePicker extends StatefulWidget {
-  const _EmployeePicker(this.scope, this.excluded, {this.organization = false});
+  const _EmployeePicker(
+    this.scope,
+    this.excluded, {
+    this.organization = false,
+    this.maximum,
+    this.initial = const [],
+  });
   final _Scope scope;
   final Set<String> excluded;
   final bool organization;
+  final int? maximum;
+  final List<CrmRow> initial;
 
   @override
   State<_EmployeePicker> createState() => _EmployeePickerState();
@@ -1120,12 +1347,25 @@ class _EmployeePicker extends StatefulWidget {
 
 class _EmployeePickerState extends State<_EmployeePicker> {
   String search = '';
+  late final selected = {
+    for (final row in widget.initial) crmValue(row, 'id'): row,
+  };
 
   @override
   Widget build(BuildContext context) => CrmFrame(
     title: '选择员工',
     subtitle: '',
     back: () => Navigator.of(context).pop(),
+    dock: widget.maximum == null
+        ? null
+        : SizedBox(
+            width: double.infinity,
+            child: CrmButton(
+              '确定（${selected.length}）',
+              () => Navigator.of(context).pop(selected.values.toList()),
+              primary: true,
+            ),
+          ),
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1146,16 +1386,37 @@ class _EmployeePickerState extends State<_EmployeePicker> {
                     )
               : widget.scope.api.employees(cursor, search, activeOnly: true),
           empty: '没有匹配的在职员工',
-          row: (row) => widget.excluded.contains(row['id'])
-              ? ListTile(
-                  title: Text(crmValue(row, 'name')),
-                  subtitle: const Text('已选择'),
-                )
-              : _tile(
-                  crmValue(row, 'name'),
-                  '在职',
-                  () => Navigator.of(context).pop(row),
-                ),
+          row: (row) {
+            final id = crmValue(row, 'id');
+            if (widget.excluded.contains(id)) {
+              return ListTile(
+                title: Text(crmValue(row, 'name')),
+                subtitle: const Text('已选择'),
+              );
+            }
+            final limit = widget.maximum;
+            if (limit == null) {
+              return _tile(
+                crmValue(row, 'name'),
+                '在职',
+                () => Navigator.of(context).pop(row),
+              );
+            }
+            final checked = selected.containsKey(id);
+            return CheckboxListTile(
+              value: checked,
+              title: Text(crmValue(row, 'name')),
+              onChanged: !checked && selected.length >= limit
+                  ? null
+                  : (value) => setState(() {
+                      if (value == true) {
+                        selected[id] = row;
+                      } else {
+                        selected.remove(id);
+                      }
+                    }),
+            );
+          },
         ),
       ],
     ),

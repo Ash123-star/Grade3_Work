@@ -1,5 +1,5 @@
 import { inject,onBeforeUnmount,ref,type InjectionKey } from 'vue';
-export const tokenKey='workpanel-crm-token';
+import { requestKey } from '../shared/requestKey';
 export interface Identity{id:string;name:string;role:string;status:string;must_change_password:boolean}
 export type Row=Record<string,any>;
 export class RequestError extends Error{constructor(readonly status:number,readonly code:string,message:string){super(message)}}
@@ -16,11 +16,11 @@ export function useCrm(){
   const error=ref(''),busy=ref(false);
   const call=async<T=Row>(path:string,body?:unknown,method?:string,key?:string,file=false)=>{
     try{return await request<T>(path,scope.token,lifetime.signal,body,method,key,file)}
-    catch(e){if(!lifetime.signal.aborted&&e instanceof RequestError&&[401,403].includes(e.status))scope.denied(e.status===401?'登录已失效，请重新登录':'访问权限已失效，请重新登录');throw e}
+    catch(e){if(!lifetime.signal.aborted&&e instanceof RequestError&&e.status===401)scope.denied('登录已失效，请重新登录');throw e}
   };
   async function run(action:()=>Promise<unknown>){if(busy.value)return;busy.value=true;error.value='';try{await action()}catch(e){if(!lifetime.signal.aborted)error.value=e instanceof Error?e.message:'请求失败'}finally{busy.value=false}}
-  async function download(path:string,name:string){const b=await call<Blob>(path,undefined,'GET',undefined,true);if(lifetime.signal.aborted)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+  async function download(path:string,name:string,stillAllowed=()=>true){const b=await call<Blob>(path,undefined,'GET',undefined,true);if(lifetime.signal.aborted||!stillAllowed())return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
   return {scope,call,run,download,error,busy,alive:()=>!lifetime.signal.aborted};
 }
 export function query(input:Record<string,unknown>){const params=new URLSearchParams();for(const [k,v] of Object.entries(input))if(typeof v==='string'&&v)params.set(k,v);return params.toString()}
-export function commandKey(){let hash='',key='';return(body:unknown)=>{const h=JSON.stringify(body);if(h!==hash){hash=h;key=crypto.randomUUID()}return key}}
+export function commandKey(){let hash='',key='';return(body:unknown)=>{const h=JSON.stringify(body);if(h!==hash){hash=h;key=requestKey()}return key}}

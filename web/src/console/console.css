@@ -29,4 +29,5 @@ tbody tr:hover{background:#f7fbf8}
 .drawer{animation:pandoraDrawerIn .24s cubic-bezier(.22,1,.36,1)}
 .alert{animation:pandoraFadeUp .2s cubic-bezier(.22,1,.36,1)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+input[type="checkbox"],input[type="radio"]{width:auto;min-height:auto;display:inline-block}
 

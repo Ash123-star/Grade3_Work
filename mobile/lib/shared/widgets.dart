@@ -66,11 +66,13 @@ class PageBody extends StatelessWidget {
     this.bottomPadding = 24,
     this.controller,
     this.header,
+    this.onRefresh,
   });
   final List<Widget> children;
   final double bottomPadding;
   final ScrollController? controller;
   final Widget? header;
+  final Future<void> Function()? onRefresh;
   @override
   Widget build(BuildContext context) {
     final content = Align(
@@ -79,6 +81,7 @@ class PageBody extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 760),
         child: ListView(
           controller: controller,
+          physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.only(top: 8, bottom: bottomPadding),
           children: [
             ?header,
@@ -91,7 +94,11 @@ class PageBody extends StatelessWidget {
         ),
       ),
     );
-    return TuantuanPaperBackdrop(child: content);
+    return TuantuanPaperBackdrop(
+      child: onRefresh == null
+          ? content
+          : RefreshIndicator(onRefresh: onRefresh!, child: content),
+    );
   }
 }
 

@@ -350,7 +350,10 @@ class PushController extends StateNotifier<PushState> {
     if (resource == 'membership') {
       return '/membership-result/$id';
     }
-    if (!['tasks', 'reviews'].contains(resource)) {
+    if (resource == 'reviews') {
+      return '/me/reviews/$id';
+    }
+    if (resource != 'tasks') {
       return null;
     }
     return '/item/$resource/${Uri.encodeComponent(id)}';

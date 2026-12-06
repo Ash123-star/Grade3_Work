@@ -295,6 +295,14 @@ class _ListPageState extends ConsumerState<ListPage> {
           ),
       ],
       child: PageBody(
+        onRefresh: resource == 'reviews'
+            ? () async {
+                await ref.refresh(recordsProvider(resource).future).then<void>(
+                  (_) {},
+                  onError: (Object _) {},
+                );
+              }
+            : null,
         children: [
           if (resource == 'organization')
             const Padding(
@@ -878,7 +886,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   }
 
   ApiFailure? logAccessError;
-  Future<void> action(Record item, String action) async {
+  Future<void> action(Record item, String action, {String? reason}) async {
     if (action == 'archive') {
       final yes = await showDialog<bool>(
         context: context,
@@ -912,6 +920,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               action,
               {
                 'id': item.id,
+                'reason': ?reason,
                 if (widget.resource == 'dashboard/personal') ...{
                   ...item.fields,
                   'title': item.title,
@@ -937,6 +946,42 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       if (mounted) setState(() => error = '$e');
     }
     if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> reject(Record item) async {
+    final form = GlobalKey<FormState>();
+    var value = '';
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => TuantuanDialog(
+        title: const Text('驳回申请'),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            decoration: const InputDecoration(labelText: '驳回原因'),
+            maxLength: 500,
+            maxLines: 3,
+            onChanged: (text) => value = text.trim(),
+            validator: (_) => value.isEmpty ? '请填写驳回原因' : null,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+          SunnyPrimaryButton(
+            onPressed: () {
+              if (form.currentState?.validate() ?? false) {
+                Navigator.pop(dialogContext, value);
+              }
+            },
+            child: const Text('确认驳回'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && reason != null) await action(item, 'reject', reason: reason);
   }
 
   /// 个人置顶只影响本人任务列表；详情读取的是任务本身，切换后刷新列表与详情。
@@ -1446,7 +1491,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   Text(
                     unassigned
                         ? offline
-                              ? '暂无符合条件的直属管理员，申请保持待审'
+                              ? '暂无符合条件的独立审核人，申请保持待审'
                               : reviewUnassignedText(f['approvalMode'])
                         : '审核人 ${displayPersonName(f['reviewerName'])}',
                     style: const TextStyle(color: CuteTokens.muted),
@@ -1769,7 +1814,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                                   ),
                                   onPressed: busy
                                       ? null
-                                      : () => edit(item, 'reject'),
+                                      : () => reject(item),
                                   child: const Text('驳回'),
                                 )
                               : null,

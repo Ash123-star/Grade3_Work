@@ -62,10 +62,6 @@ class LiveCrmApi {
       }
     }
     final failure = ApiFailure.fromDio(error);
-    if (failure.kind == FailureKind.unauthorized ||
-        failure.kind == FailureKind.forbidden) {
-      _onDenied?.call();
-    }
     const fileCodes = {
       'INVALID_IMPORT_FILE',
       'INVALID_IMPORT_COLUMNS',
@@ -128,7 +124,9 @@ class LiveCrmApi {
       if (path.startsWith('/customers/imports/')) throw _fileFailure(error);
       final failure = ApiFailure.fromDio(error);
       if (failure.kind == FailureKind.unauthorized ||
-          failure.kind == FailureKind.forbidden) {
+          (path == '/customers' &&
+              error.requestOptions.method == 'GET' &&
+              failure.kind == FailureKind.forbidden)) {
         _onDenied?.call();
       }
       throw failure;
@@ -161,6 +159,18 @@ class LiveCrmApi {
 
   Future<CrmPage> customers(int cursor, String search, String kind) =>
       _page('/customers', cursor, {'search': search, 'kind': kind});
+
+  Future<CrmPage> discover(int cursor, String search) =>
+      _page('/customers/discovery', cursor, {'search': search});
+
+  Future<CrmRow> requestAccess(String id, CrmRow body, String key) =>
+      _request('${_customer(id)}/access-requests', body: body, key: key);
+
+  Future<CrmPage> activities(int cursor, String search, String kind) => _page(
+    '/offline-activities',
+    cursor,
+    {'status': 'ACTIVE', 'search': search, 'kind': kind},
+  );
 
   Future<CrmPage> customersFiltered(
     int cursor,
@@ -287,16 +297,11 @@ class LiveCrmApi {
   Future<List<CrmRow>> grants(String id) async =>
       crmRows(await _read<List<dynamic>>('${_customer(id)}/grants'));
 
-  Future<CrmRow> saveGrants(
-    String id,
-    String recipient,
-    int version,
-    Set<String> resources,
-  ) => _request(
-    '${_customer(id)}/grants/${Uri.encodeComponent(recipient)}',
-    body: {'version': version, 'resources': resources.toList()..sort()},
-    method: 'PUT',
-  );
+  Future<List<CrmRow>> shareWindows(String id) async =>
+      crmRows(await _read<List<dynamic>>('${_customer(id)}/sharing'));
+
+  Future<CrmRow> share(String id, CrmRow body, String key) =>
+      _request('${_customer(id)}/sharing', body: body, key: key);
 
   Future<CrmPage> people(int cursor, String search) =>
       _page('/organization/people', cursor, {'search': search});

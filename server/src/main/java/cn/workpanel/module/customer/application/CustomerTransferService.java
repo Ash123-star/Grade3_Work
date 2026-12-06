@@ -13,15 +13,21 @@ import java.util.*;
 
 @Service
 public class CustomerTransferService {
-    public static final List<String> HEADERS=List.of("客户类型","客户名称","联系电话","联系邮箱","微信号","常住城市/地址","客户来源","客户等级","生命周期","标签","所属行业","信用代码","商城外部编号","备注");
-    private static final List<String> FIELDS=List.of("kind","name","phone","email","wechat","address","source","tier","lifecycleStage","tags","industry","creditCode","externalId","note");
+    public static final List<String> HEADERS=List.of("客户类型","客户名称","联系电话","联系邮箱","微信号","常住城市/地址","客户来源","客户等级","生命周期","标签","所属行业","信用代码","商城外部编号","备注","企业规模");
+    private static final List<String> FIELDS=List.of("kind","name","phone","email","wechat","address","source","tier","lifecycleStage","tags","industry","creditCode","externalId","note","companyScale");
+    private static final Map<String,Map<String,String>> IMPORT_LABELS=Map.of(
+        "source",Map.of("商城","MALL","线上商城","MALL","赛演","PERFORMANCE","私宴","PRIVATE_BANQUET","参访","COMPANY_VISIT","企业参访","COMPANY_VISIT","沙龙","SALON","伙伴推荐","PARTNER_REFERRAL","其他","OTHER"),
+        "tier",Map.of("标准","STANDARD","银卡","SILVER","金卡","GOLD","黑卡","BLACK_VIP","战略","STRATEGIC"),
+        "lifecycleStage",Map.of("线索","LEAD","潜客","PROSPECT","活跃","ACTIVE_CUSTOMER","流失风险","AT_RISK","归档","ARCHIVED"),
+        "companyScale",Map.of("微型","MICRO","小型","SMALL","中型","MEDIUM","大型","LARGE"));
     private final CustomerRepository customers;private final CustomerTransferRepository transfers;
     private final CurrentActors actors;private final CustomerSharingService sharing;private final CommandKeys keys;
     public CustomerTransferService(CustomerRepository customers,CustomerTransferRepository transfers,CurrentActors actors,CustomerSharingService sharing,CommandKeys keys) {
         this.customers=customers;this.transfers=transfers;this.actors=actors;this.sharing=sharing;this.keys=keys;
     }
     private Actor founder(Actor a){Actor current=actors.fresh(a);CustomerSharing.requireFounder(current);return current;}
-    public SpreadsheetFiles.File template(Actor request){founder(request);return SpreadsheetFiles.write("客户导入模板","xlsx",HEADERS,List.of());}
+    public SpreadsheetFiles.File template(Actor request){founder(request);return SpreadsheetFiles.write("客户导入模板","xlsx",HEADERS,List.of(
+        List.of("企业","示例企业（请替换）","","","","","线上商城","金卡","线索","","","","","","中型")));}
 
     @Transactional public Map<String,Object> preview(Actor request,String filename,byte[] bytes) {
         Actor a=founder(request);var table=SpreadsheetFiles.read(filename,bytes);
@@ -43,6 +49,7 @@ public class CustomerTransferService {
                 if(cells.size()>mapping.size()&&cells.subList(mapping.size(),cells.size()).stream().anyMatch(v->!v.isBlank()))throw ApiError.bad("INVALID_ROW","数据列多于表头");
                 for(int c=0;c<mapping.size();c++)body.put(mapping.get(c),c<cells.size()?cells.get(c).trim():"");
                 String kind=Db.str(body,"kind");body.put("kind",switch(kind){case "企业","企业客户","ENTERPRISE"->"ENTERPRISE";case "","个人","个人客户","INDIVIDUAL"->"INDIVIDUAL";default->kind;});
+                IMPORT_LABELS.forEach((key,labels)->body.computeIfPresent(key,(k,v)->labels.getOrDefault(v.toString(),v.toString())));
                 if(body.containsKey("tags"))body.put("tags",Arrays.stream(Db.str(body,"tags").split("[,，]")).map(String::strip).filter(s->!s.isEmpty()).toList());
                 var draft=CustomerDraft.parse(body,false);
                 var identity=new ArrayList<String>();identity.add("name:"+draft.kind()+":"+draft.name().toLowerCase(Locale.ROOT));

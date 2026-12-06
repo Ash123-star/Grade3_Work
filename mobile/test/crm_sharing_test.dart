@@ -39,6 +39,14 @@ Future<void> tap(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> fill(WidgetTester tester, String label, String value) async {
+  final field = find.widgetWithText(TextField, label);
+  await tester.ensureVisible(field);
+  await tester.enterText(field, value);
+  tester.testTextInput.hide();
+  await tester.pumpAndSettle();
+}
+
 class _Fixture {
   _Fixture({this.founder = false, this.editable = false});
   final bool founder;
@@ -49,6 +57,11 @@ class _Fixture {
   final entryKeys = <String>[];
   final submitKeys = <String>[];
   final grantWrites = <Map<String, dynamic>>[];
+  final receipts = <String, int>{};
+  final shareKeys = <String>[];
+  bool loseReceipt = false, expired = false, canAppend = true;
+  int? lifetimeSeconds;
+  Map<String, dynamic>? accessRequest;
   final permissions = <String, Set<String>>{
     'p1': {'field:phone'},
   };
@@ -78,7 +91,21 @@ class _Fixture {
           'items': [profile],
           'total': 1,
         });
+      case ('GET', '/customers/discovery'):
+        ok({
+          'items': [
+            {'id': 'unshared', 'name': '未分享客户'},
+          ],
+          'total': 1,
+        });
+      case ('POST', '/customers/unshared/access-requests'):
+        accessRequest = Map<String, dynamic>.from(r.data as Map);
+        ok({'reviewId': 'read-review', 'reviewerConfigured': false}, 202);
       case ('GET', '/customers/c'):
+        if (expired) {
+          fail(404, 'NOT_FOUND');
+          return;
+        }
         ok({
           'customer': {
             ...profile,
@@ -96,6 +123,17 @@ class _Fixture {
           'progress': progress,
           'expectedVersion': version,
           'editableFields': editable ? ['wechat'] : [],
+          'canAppendProgress': canAppend,
+          'editableEntryIds': [],
+          'editableContactIds': [],
+          if (lifetimeSeconds != null) ...{
+            'accessCheckedAt': '2026-12-06T00:00:00Z',
+            'nextAccessChangeAt': DateTime.utc(
+              2026,
+              12,
+              6,
+            ).add(Duration(seconds: lifetimeSeconds!)).toIso8601String(),
+          },
         });
       case ('POST', '/customers/c/change-requests'):
         changeKey = r.headers['Idempotency-Key'] as String?;
@@ -162,8 +200,16 @@ class _Fixture {
           ],
           'total': 2,
         });
-      case ('PUT', final path) when path.startsWith('/customers/c/grants/'):
+      case ('GET', '/customers/c/sharing'):
+        ok(grantWrites);
+      case ('POST', '/customers/c/sharing'):
         final body = Map<String, dynamic>.from(r.data as Map);
+        final key = r.headers['Idempotency-Key'] as String;
+        shareKeys.add(key);
+        if (receipts.containsKey(key)) {
+          ok({'version': receipts[key]});
+          return;
+        }
         if (failGrant) {
           failGrant = false;
           version++;
@@ -175,10 +221,12 @@ class _Fixture {
           return;
         }
         grantWrites.add(body);
-        permissions[path.split('/').last] = Set<String>.from(
-          body['resources'] as List,
-        );
-        version++;
+        receipts[key] = ++version;
+        if (loseReceipt) {
+          loseReceipt = false;
+          fail(503, 'UNAVAILABLE');
+          return;
+        }
         ok({'version': version});
       case ('POST', '/attachments'):
         uploads++;
@@ -282,9 +330,7 @@ void main() {
     if (evidence.isNotEmpty) {
       await (FontLoader('Roboto')..addFont(
             Future.value(
-              ByteData.sublistView(
-                File(systemUiFontPath).readAsBytesSync(),
-              ),
+              ByteData.sublistView(File(systemUiFontPath).readAsBytesSync()),
             ),
           ))
           .load();
@@ -338,8 +384,10 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('创始人维护资料、多人员分享保留旧授权、管理页可撤销', (tester) async {
-    final fixture = _Fixture(founder: true)..failEntry = true;
+  testWidgets('创始人追加独立分享，回执丢失后重试不复制或覆盖历史范围', (tester) async {
+    final fixture = _Fixture(founder: true)
+      ..failEntry = true
+      ..loseReceipt = true;
     await _mount(tester, fixture);
     await tap(tester, '山海客户');
     await tap(tester, '新增资料');
@@ -360,18 +408,20 @@ void main() {
     await tester.tap(colleague);
     await tester.pumpAndSettle();
     await tap(tester, '王同事');
+    await fill(tester, '共享原因', '协作跟进');
     await capture(tester, 'share-selection-390');
     await tap(tester, '分享给2位同事');
-    expect(fixture.permissions['p1'], {'field:phone', 'field:name'});
-    expect(fixture.permissions['p2'], {'field:name'});
+    await tap(tester, '分享给2位同事');
+    expect(fixture.permissions, {
+      'p1': {'field:phone'},
+    });
+    expect(fixture.grantWrites.map((w) => w['resources']), [
+      ['field:name'],
+      ['field:name'],
+    ]);
+    expect(fixture.grantWrites.map((w) => w['recipientId']), ['p1', 'p2']);
+    expect(fixture.shareKeys.take(2).toSet(), hasLength(1));
     expect(fixture.grantWrites.map((w) => w['version']), [2, 3]);
-    await tap(tester, '分享资料');
-    await tap(tester, '2项资料 · 管理可见范围');
-    await tap(tester, '客户名称');
-    await tap(tester, '联系电话');
-    await tap(tester, '撤销访问');
-    await tap(tester, '撤销访问');
-    expect(fixture.permissions['p1'], isEmpty);
     expect(tester.takeException(), isNull);
   });
 
@@ -427,13 +477,50 @@ void main() {
     await tap(tester, '分享资料');
     await tap(tester, '客户名称');
     await tap(tester, '王同事');
+    await fill(tester, '共享原因', '限时协作');
     await tap(tester, '分享给1位同事');
     expect(find.text('核对最新权限'), findsOneWidget);
     expect(fixture.grantWrites, isEmpty);
     await tap(tester, '核对最新权限');
     await tap(tester, '分享给1位同事');
     expect(fixture.grantWrites.single['version'], 2);
-    expect(fixture.permissions['p2'], {'field:name'});
+    expect(fixture.grantWrites.single['resources'], ['field:name']);
+    expect(fixture.grantWrites.single['reason'], '限时协作');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('到期销毁打开的客户草稿，回读被拒绝不再展示旧值', (tester) async {
+    final fixture = _Fixture(editable: true)..lifetimeSeconds = 30;
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '申请修改资料');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '微信号'),
+      'private-draft',
+    );
+    fixture.expired = true;
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(find.text('private-draft'), findsNothing);
+    expect(find.text('old-wx'), findsNothing);
+    expect(find.text('提交审核'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('名称目录独立申请只读，不附带写权限或委派权限', (tester) async {
+    final fixture = _Fixture()..canAppend = false;
+    await _mount(tester, fixture);
+    expect(find.text('未分享客户'), findsNothing);
+    await tap(tester, '申请访问客户');
+    await tap(tester, '未分享客户');
+    await tap(tester, '联系电话');
+    await fill(tester, '申请原因', '联系客户');
+    await tap(tester, '提交读取申请');
+    expect(fixture.accessRequest, {
+      'resources': ['field:phone'],
+      'reason': '联系客户',
+      'endsAt': null,
+    });
     expect(tester.takeException(), isNull);
   });
 }

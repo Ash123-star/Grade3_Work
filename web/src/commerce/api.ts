@@ -51,6 +51,14 @@ export class CommerceError extends Error {
   }
 }
 
+export function commerceErrorMessage(error: unknown): string {
+  if (!(error instanceof CommerceError)) return error instanceof Error ? error.message : '请求失败';
+  const { section, row, field, traceId } = error.data;
+  const fields: Record<string, string> = { amount: '金额', externalOrderId: '订单编号', externalMemberId: '会员编号', currency: '币种', orderedAt: '下单时间', sourceUpdatedAt: '源更新时间', status: '状态' };
+  const location = [section === 'orders' ? '订单列表' : section === 'members' ? '会员列表' : '', row ? `第 ${row} 条` : '', field ? fields[field] ?? field : ''].filter(Boolean).join(' · ');
+  return `${location ? location + '：' : ''}${error.message}${traceId ? `（追踪号：${traceId}）` : ''}`;
+}
+
 export async function exportCommerceOrders(query: Record<string,string>,signal:AbortSignal):Promise<void> {
   return downloadCommerce('/orders/export',`商城订单.${query.format==='csv'?'csv':'xlsx'}`,query,signal);
 }

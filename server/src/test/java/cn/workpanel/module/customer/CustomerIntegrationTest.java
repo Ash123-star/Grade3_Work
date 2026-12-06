@@ -33,6 +33,7 @@ class CustomerIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired StringRedisTemplate redis;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired cn.workpanel.module.review.application.ReviewRoutingService routing;
     @Autowired cn.workpanel.module.attachment.infrastructure.ObjectStorage objectStorage;
     final HttpClient http=HttpClient.newHttpClient();
     final String company="cust-"+UUID.randomUUID(),other="cust-other-"+UUID.randomUUID();
@@ -73,7 +74,8 @@ class CustomerIntegrationTest {
         String id=call(201,"POST","/customers","admin",Map.of(
             "kind","INDIVIDUAL","name","Private Display Name","phone","13812345678","wechat","old-wx","tier","GOLD"),"review-customer").path("id").asText();
         String path="/customers/"+id, changes=path+"/change-requests";
-        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("actualAdmin"));
+        configureLead(id,"field:wechat");
         call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name","field:wechat")),null);
         assertEquals(0,call(200,"GET","/customers?search=13812345678","employee",null,null).path("total").asInt());
         assertEquals(0,call(200,"GET","/customers?tier=GOLD","employee",null,null).path("total").asInt());
@@ -85,7 +87,7 @@ class CustomerIntegrationTest {
         var receipt=call(202,"POST",changes,"employee",body,"review-submit");
         assertEquals(receipt,call(202,"POST",changes,"employee",body,"review-submit"));
         String review=receipt.path("reviewId").asText(), reviewPath="/reviews/"+review;
-        call(404,"GET",path,"colleague",null,null);
+        assertFalse(call(200,"GET",path,"colleague",null,null).path("customer").has("phone"));
         call(403,"GET",reviewPath,"actualAdmin",null,null);
         var assigned=call(200,"GET","/reviews?customerQueue=assigned&limit=1","colleague",null,null);
         assertEquals(review,assigned.path("items").get(0).path("id").asText());
@@ -108,27 +110,43 @@ class CustomerIntegrationTest {
         assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE company_id=? AND type='REVIEW_APPROVED' AND object_id=? AND recipient_id=?",company,review,uid("employee")));
     }
 
-    @Test void contactReviewOnlyReturnsChangedFieldsToManager() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={true,false})
+    void contactReviewOnlyReturnsChangedFieldsToManager(boolean individualGrant) throws Exception {
         var first=Map.of("name","Private First","role","Buyer","phone","13812345678");
-        var second=Map.of("name","Private Second","email","private@example.test","wechat","private-wechat");
+        var second=Map.<String,Object>of("name","Private Second","email","private@example.test","wechat","private-wechat","isPrimary",true);
         var created=call(201,"POST","/customers","admin",Map.of(
             "kind","ENTERPRISE","name","Review contacts","contacts",List.of(first,second)),null);
         String path="/customers/"+created.path("id").asText();
         String firstId=created.path("contacts").get(0).path("id").asText();
         String secondId=created.path("contacts").get(1).path("id").asText();
-        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        configureLead(created.path("id").asText(),individualGrant?"contact:"+firstId:"field:contacts");
         call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,
-            "resources",List.of("field:name","field:contacts")),null);
-        call(404,"GET",path,"colleague",null,null);
+            "resources",List.of("field:name",individualGrant?"contact:"+firstId:"field:contacts")),null);
+        assertFalse(call(200,"GET",path,"colleague",null,null).path("customer").has("name"));
         var changed=new LinkedHashMap<>(first);
         changed.put("id",firstId);
         changed.put("role","Director");
         var unchanged=new LinkedHashMap<>(second);
         unchanged.put("id",secondId);
-        var request=profileRequest(2,Map.of("contacts",List.of(changed,unchanged)));
-        var receipt=call(202,"POST",path+"/change-requests","employee",request,"contact-review");
+        if(individualGrant)call(403,"POST",path+"/change-requests","employee",
+            profileRequest(2,Map.of("contacts",List.of(Map.of("id",secondId,"role","Director")))),"hidden-contact");
+        if(individualGrant)call(400,"POST",path+"/change-requests","employee",
+            profileRequest(2,Map.of("contacts",List.of(Map.of("id",firstId,"isPrimary",true)))),"two-primary-contacts");
+        var request=profileRequest(2,Map.of("contacts",individualGrant?List.of(Map.of("id",firstId,"role","Director")):List.of(changed,unchanged)));
+        var receipt=call(202,"POST",path+"/change-requests","employee",request,"contact-review-"+firstId);
         String review="/reviews/"+receipt.path("reviewId").asText();
         var pending=call(200,"GET",review,"colleague",null,null);
+        if(individualGrant){
+            db.update("INSERT INTO customer_entry_grants(company_id,customer_id,recipient_id,resource,granted_by) VALUES (?,?,?,'field:contacts',?)",
+                company,created.path("id").asText(),uid("employee"),uid("admin"));
+        }else{
+            db.update("UPDATE customer_entry_grants SET resource=? WHERE customer_id=? AND recipient_id=? AND resource='field:contacts'",
+                "contact:"+firstId,created.path("id").asText(),uid("employee"));
+            call(403,"POST",review+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
+            db.update("UPDATE customer_entry_grants SET resource='field:contacts' WHERE customer_id=? AND recipient_id=? AND resource=?",
+                created.path("id").asText(),uid("employee"),"contact:"+firstId);
+        }
         var decided=call(200,"POST",review+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
         for(var response:List.of(pending,decided)){
             assertEquals(json.valueToTree(List.of(Map.of("id",firstId,"role","Buyer"))),
@@ -144,7 +162,7 @@ class CustomerIntegrationTest {
 
     @Test void staleReviewCanBeWithdrawnAndApprovedNewEntryIsShared() throws Exception {
         String id=create().path("id").asText(),path="/customers/"+id,changes=path+"/change-requests";
-        db.update("INSERT INTO reporting_relations(company_id,employee_id,manager_id) VALUES (?,?,?)",company,uid("employee"),uid("colleague"));
+        configureLead(id,"field:wechat");
         var grant=path+"/grants/"+uid("employee");
         call(200,"PUT",grant,"admin",Map.of("version",1,"resources",List.of("field:wechat")),null);
         String stale=call(202,"POST",changes,"employee",profileRequest(2,Map.of("wechat","draft")),"review-stale").path("reviewId").asText();
@@ -154,10 +172,134 @@ class CustomerIntegrationTest {
         assertEquals("SUPERSEDED",call(200,"POST","/reviews/"+stale+"/withdraw-customer","employee",Map.of(),null).path("status").asText());
         var body=Map.of("changeType","ENTRY_CREATE","expectedVersion",3,"reason","补充偏好","changes",Map.of("title","沟通偏好","content","上午联络"));
         String review=call(202,"POST",changes,"employee",body,"review-entry").path("reviewId").asText();
-        call(200,"POST","/reviews/"+review+"/decision","colleague",Map.of("approve",true,"expectedVersion",3),null);
+        call(403,"POST","/reviews/"+review+"/decision","colleague",Map.of("approve",true,"expectedVersion",3),null);
+        call(200,"POST","/reviews/"+review+"/decision","secondFounder",Map.of("approve",true,"expectedVersion",3),null);
         var detail=call(200,"GET",path,"employee",null,null);
         assertEquals("沟通偏好",detail.path("entries").get(0).path("title").asText());
         assertEquals(4,detail.path("expectedVersion").asInt());
+    }
+
+    void configureLead(String id,String scope)throws Exception{
+        db.update("INSERT INTO customer_entry_grants(company_id,customer_id,recipient_id,resource,granted_by) VALUES (?,?,?,?,?)",company,id,uid("colleague"),scope,uid("admin"));
+        call(200,"PUT","/customers/"+id+"/service-team","admin",team("colleague","secondFounder",0),"team-"+id);
+    }
+    Map<String,Object> team(String lead,String founder,int version){
+        return Map.of("leadId",uid(lead),"founderId",uid(founder),"reason","调整客户服务分工","version",version);
+    }
+    @Test void readRequestUsesDelegableRangeAndNeverGrantsWrites()throws Exception{
+        String id=create().path("id").asText(),path="/customers/"+id,access=path+"/access-requests";
+        var now=OffsetDateTime.now(ZoneOffset.UTC);
+        call(200,"PUT",path+"/service-team","admin",team("colleague","secondFounder",0),"access-team");
+        var grant=Map.of("version",1,"recipientId",uid("colleague"),"startsAt",now.minusMinutes(1).toString(),
+            "endsAt",now.plusDays(2).toString(),"resources",List.of("field:phone"),"delegable",true,"reason","客户回访");
+        call(201,"POST",path+"/sharing","admin",grant,"delegate-phone");
+        var body=Map.of("resources",List.of("field:phone"),"endsAt",now.plusDays(1).toString(),"reason","回访电话");
+        call(400,"POST",access,"employee",Map.of("resources",List.of("contact:unknown"),"reason","联系"),"invalid-contact");
+        call(403,"POST",access,"pending",body,"pending-account");
+        var receipt=call(202,"POST",access,"employee",body,"request-phone");
+        assertEquals(receipt,call(202,"POST",access,"employee",body,"request-phone"));
+        call(409,"POST",access,"employee",body,"second-request");
+        String rp="/reviews/"+receipt.path("reviewId").asText();
+        var pending=call(200,"GET",rp,"colleague",null,null);
+        assertEquals(uid("colleague"),pending.path("reviewer_id").asText());
+        assertEquals(json.valueToTree(List.of("field:phone")),pending.path("candidate").path("requestedResources"));
+        assertFalse(pending.toString().contains("13800000000"));
+        var decision=Map.of("approve",true,"expectedVersion",2);
+        call(403,"POST",rp+"/decision","employee",decision,null);
+        call(403,"POST",rp+"/decision","secondFounder",decision,null);
+        call(200,"POST",rp+"/decision","colleague",decision,null);
+        var detail=call(200,"GET",path,"employee",null,null);
+        assertFalse(detail.path("canAppendProgress").asBoolean(true));
+        assertFalse(detail.path("canProposeEntry").asBoolean(true));
+        assertTrue(detail.path("customer").has("phone"));assertFalse(detail.path("customer").has("email"));
+        assertFalse(detail.path("nextAccessChangeAt").isNull());
+        call(403,"POST",path+"/progress","employee",Map.of("stage","回访"),"cannot-write");
+        call(403,"POST",path+"/change-requests","employee",profileRequest(3,Map.of("phone","13912345678")),"cannot-edit");
+        var longRequest=call(202,"POST",access,"employee",Map.of("resources",List.of("field:phone"),"reason","长期回访"),"request-forever");
+        assertEquals(uid("secondFounder"),call(200,"GET","/reviews/"+longRequest.path("reviewId").asText(),"employee",null,null).path("reviewer_id").asText());
+        db.update("UPDATE customer_share_windows SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' WHERE customer_id=? AND source_request IS NULL",id);
+        call(404,"GET",path,"employee",null,null);
+        assertEquals(0,call(200,"GET","/customers","employee",null,null).path("total").asInt());
+        assertEquals(1,call(200,"GET","/customers/discovery","employee",null,null).path("total").asInt());
+    }
+    @Test void discoveryIsNameOnlyAndTeamConfigurationRestoresOriginalRequest()throws Exception{
+        String id=create().path("id").asText(),path="/customers/"+id;
+        call(201,"POST","/customers","otherAdmin",customerBody(),null);
+        var page=call(200,"GET","/customers/discovery","employee",null,null);
+        assertEquals(1,page.path("total").asInt());
+        assertEquals(json.valueToTree(Map.of("id",id,"name","张三")),page.path("items").get(0));
+        for(String term:List.of("13800000000","mall-1","%25","_"))
+            assertEquals(0,call(200,"GET","/customers/discovery?search="+term,"employee",null,null).path("total").asInt());
+        call(403,"GET","/customers/discovery","pending",null,null);
+        call(404,"GET",path,"employee",null,null);
+        call(403,"PUT",path+"/service-team","employee",team("colleague","admin",0),"forbidden-team");
+        call(400,"PUT",path+"/service-team","admin",team("colleague","otherAdmin",0),"foreign-team");
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:wechat")),null);
+        String review=call(202,"POST",path+"/change-requests","employee",profileRequest(2,Map.of("wechat","protected-value")),"submit-unassigned").path("reviewId").asText();
+        String rp="/reviews/"+review;
+        assertFalse(call(200,"GET",rp,"employee",null,null).path("reviewer_configured").asBoolean());
+        String key="team-config-"+id;
+        var body=team("employee","secondFounder",0);
+        var saved=call(200,"PUT",path+"/service-team","admin",body,key);
+        assertEquals(saved,call(200,"PUT",path+"/service-team","admin",body,key));
+        assertEquals(uid("secondFounder"),call(200,"GET",rp,"employee",null,null).path("reviewer_id").asText());
+        assertEquals(1,db.count("SELECT count(*) FROM review_steps WHERE request_id=? AND state='PENDING'",review));
+        assertEquals(1,db.count("SELECT count(*) FROM review_steps WHERE request_id=? AND recovery_source='CONFIGURATION' AND recovery_actor=?",review,uid("admin")));
+        assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='REVIEW_REASSIGNED'",review));
+        var pool=Executors.newFixedThreadPool(2);
+        try{
+            var gate=new CountDownLatch(1);
+            var tasks=new ArrayList<Future<Integer>>();
+            for(String who:List.of("admin","secondFounder"))
+                tasks.add(pool.submit(()->{gate.await();return send("PUT",path+"/service-team",who,team("employee","admin",1),"team-race-"+id).statusCode();}));
+            gate.countDown();var statuses=new ArrayList<Integer>();
+            for(var f:tasks)statuses.add(f.get());Collections.sort(statuses);assertEquals(List.of(200,409),statuses);
+        }finally{pool.shutdownNow();}
+        call(403,"POST",rp+"/decision","secondFounder",Map.of("approve",true,"expectedVersion",2),null);
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",2,"resources",List.of()),null);
+        var hidden=call(200,"GET",rp,"employee",null,null);
+        assertFalse(hidden.toString().contains("protected-value"));assertFalse(hidden.toString().contains("客户确认更新"));
+    }
+
+    @Test void lockedRequestRecoversOnceWithoutApplyingOrLeakingTheCandidate() throws Exception {
+        String customer=create().path("id").asText(), path="/customers/"+customer;
+        var body=Map.of("resources",List.of("field:phone"),"reason","需要联系客户");
+        String id=call(202,"POST",path+"/access-requests","employee",body,"locked-access").path("reviewId").asText();
+        long alerts=db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='REVIEW_UNASSIGNED'",id);
+        assertTrue(alerts>0);
+        for (String who:List.of("actualAdmin","admin","employee"))
+            call(403,"GET","/reviews/routing-incidents",who,null,null);
+
+        var pool=Executors.newSingleThreadExecutor();
+        var locked=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        try {
+            var holding=pool.submit(()->new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .executeWithoutResult(tx->{
+                    db.one("SELECT id FROM review_requests WHERE id=? FOR UPDATE",id);
+                    locked.countDown();
+                    try { assertTrue(release.await(15,TimeUnit.SECONDS)); }
+                    catch (InterruptedException e) { throw new AssertionError(e); }
+                }));
+            assertTrue(locked.await(5,TimeUnit.SECONDS));
+            call(200,"PUT",path+"/service-team","admin",team("employee","secondFounder",0),"team-locked");
+            routing.retryDue();
+            assertEquals(0,db.count("SELECT count(*) FROM review_steps WHERE request_id=?",id));
+            release.countDown();
+            holding.get(5,TimeUnit.SECONDS);
+        } finally { release.countDown(); pool.shutdownNow(); }
+        routing.retryDue();
+        db.update("UPDATE review_requests SET routing_checked_at=NULL WHERE id=?",id);
+        routing.retryDue();
+        var review=call(200,"GET","/reviews/"+id,"employee",null,null);
+        assertEquals("PENDING",review.path("status").asText());
+        assertEquals(uid("secondFounder"),review.path("reviewer_id").asText());
+        assertFalse(review.has("routing_checked_at"));
+        assertEquals(1,db.count("SELECT count(*) FROM review_steps WHERE request_id=? AND state='PENDING' AND recovery_source='SCHEDULED' AND recovery_actor IS NULL",id));
+        assertEquals(1,db.count("SELECT count(*) FROM review_routing_incidents WHERE request_id=? AND resolved_at IS NOT NULL",id));
+        assertEquals(alerts,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='REVIEW_UNASSIGNED'",id));
+        assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='REVIEW_REASSIGNED'",id));
+        call(404,"GET",path,"employee",null,null);
     }
 
     private static Map<String,Object> profileRequest(int version,Map<String,Object> fields) {
@@ -184,7 +326,7 @@ class CustomerIntegrationTest {
     }
     @Test void importPreviewConfirmReplayAndFieldScopedExport()throws Exception{
         var existing=create();
-        String file="客户名称,客户类型,联系电话,联系邮箱\n张三,个人,13800000000,\n新客户,企业,01012345678,\n,个人,,\n";
+        String file="客户名称,客户类型,联系电话,联系邮箱,客户来源,客户等级,生命周期,企业规模\n张三,个人,13800000000,,,,,\n新客户,企业,01012345678,,线上商城,金卡,线索,中型\n,个人,,,,,,\n";
         previewFile(403,"employee",file);
         var preview=previewFile(200,"admin",file);String id=preview.path("id").asText();
         assertEquals(1,preview.path("ready").asInt());assertEquals(1,preview.path("invalid").asInt());assertEquals(1,preview.path("duplicate").asInt());
@@ -205,6 +347,8 @@ class CustomerIntegrationTest {
         assertEquals(200,xlsx.statusCode());
         var rows=cn.workpanel.shared.application.SpreadsheetFiles.read("export.xlsx",xlsx.body());
         assertEquals(2,rows.size());assertEquals("01012345678",rows.get(1).get(2));
+        assertEquals("MALL",rows.get(1).get(6));assertEquals("GOLD",rows.get(1).get(7));
+        assertEquals("LEAD",rows.get(1).get(8));assertEquals("MEDIUM",rows.get(1).get(14));
     }
     @Test void importExpiryRecheckAndConcurrentConfirmation()throws Exception{
         var preview=previewFile(200,"admin","客户名称\n并发客户\n");String id=preview.path("id").asText();

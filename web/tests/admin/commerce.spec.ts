@@ -22,9 +22,9 @@ const admin = { id: 'admin', name: '管理员', role: 'ADMIN', status: 'ACTIVE',
 
 async function fillLogin(page: Page, account: string, password: string, path = '/commerce') {
   await page.goto(path);
-  await page.getByLabel('管理员账号').fill(account);
+  await page.getByLabel('账号', { exact: true }).fill(account);
   await page.getByLabel('登录密码').fill(password);
-  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('button', { name: '登录' }).click();
 }
 
 async function mockCommerce(page: Page, forbidden = false) {
@@ -36,11 +36,13 @@ async function mockCommerce(page: Page, forbidden = false) {
       await route.fulfill({ json: { token: 'test-session', user: admin } });
     } else if (url.pathname === '/api/auth/me') {
       await route.fulfill({ json: admin });
+    } else if (url.pathname === '/api/hr/me') {
+      await route.fulfill({json:{admin:true,manage:true}});
     } else if (url.pathname.startsWith('/api/admin/console/')) {
       const list = /\/(?:employees|priorities|history|reviews)$/.test(url.pathname);
       await route.fulfill({ json: list ? { items: [], total: 0, nextCursor: 0 } : [] });
     } else if (forbidden) {
-      await route.fulfill({ status: 403, json: { message: '不在授权范围内', traceId: 'test-scope' } });
+      await route.fulfill({ status: 401, json: { message: '登录已失效', traceId: 'test-scope' } });
     } else if (url.pathname === '/api/commerce/overview') {
       await route.fulfill({ json: { orderCount: imported ? 1 : 0, groups: imported
         ? [{ orderCount: 1, status: 'PAID', currency: 'CNY', amount: sample.amount }] : [] } });
@@ -65,7 +67,7 @@ async function mockCommerce(page: Page, forbidden = false) {
     } else if (url.pathname === '/api/commerce/imports/orders/template') {
       await route.fulfill({ body: 'xlsx fixture', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     } else if (url.pathname === '/api/commerce/imports/orders/preview') {
-      await route.fulfill({ json: { id: 'preview-1', filename: 'orders.csv', invalid: 1, conflict: 0, rows: [
+      await route.fulfill({ json: { id: 'preview-1', filename: 'orders.csv', ready: imported ? 0 : 1, unchanged: imported ? 1 : 0, stale: 0, replayed: imported > 0, importId: imported ? receipt.id : undefined, invalid: 1, conflict: 0, rows: [
         { row: 2, externalOrderId: sample.externalOrderId, status: 'READY' },
         { row: 3, externalOrderId: 'bad', status: 'INVALID', field: 'amount', reason: '金额无效' },
       ] } });
@@ -104,15 +106,16 @@ test('商城导入回执、条件保留和金额来源', async ({ page }) => {
   await expect(page.getByText('没有符合条件的订单。')).toBeVisible();
 
   await page.getByRole('button', { name: '文件导入', exact: true }).click();
-  await page.getByRole('button', { name: 'JSON 快照导入' }).click();
-  await page.getByLabel('商城文件', { exact: true }).setInputFiles('public/commerce-import-example.json');
-  const submit = page.getByRole('button', { name: '开始导入' });
-  await submit.click();
-  await expect(page.getByRole('heading', { name: '导入完成' })).toBeVisible();
-  await submit.click();
-  await expect(page.getByRole('heading', { name: '此文件此前已导入' })).toBeVisible();
+  const sheet = {name:'orders.csv',mimeType:'text/csv',buffer:Buffer.from('externalOrderId,amount\nexample,12.34')};
+  await page.getByLabel('订单表格').setInputFiles(sheet);
+  await page.getByRole('checkbox', {name:'跳过问题行并仅导入可用行'}).check();
+  await page.getByRole('button', {name:'确认导入'}).click();
+  await expect(page.getByRole('heading', {name:'导入完成'})).toBeVisible();
+  await page.getByLabel('订单表格').setInputFiles(sheet);
+  await expect(page.getByText(/检测到相同文件重放/)).toBeVisible();
+  await expect(page.getByRole('button', {name:'确认导入'})).toBeDisabled();
 
-  await page.getByRole('button', { name: '查看经营概览' }).click();
+  await page.getByRole('button', { name: '经营概览', exact: true }).click();
   const from = page.getByRole('combobox', { name: '开始日期' });
   const to = page.getByRole('combobox', { name: '结束日期' });
   await expect(from).toHaveAttribute('placeholder', '选择开始日期');
@@ -268,16 +271,16 @@ test('商城沿用后台布局与登录，可往返全部既有栏目', async ({
   await fillLogin(page, 'admin', 'test-password', '/');
   await expect(page.getByRole('heading', { name: '员工与账号', exact: true })).toBeVisible();
 
-  const nav = page.getByRole('navigation', { name: '后台导航' });
+  const nav = page.getByRole('navigation', { name: '工作台导航' });
   const commerce = nav.getByRole('link', { name: '商城经营' });
   for (const section of ['公司重要事项', '修改记录', '申请与审核', '员工与账号']) {
     await commerce.click();
     await expect(page).toHaveURL(/\/commerce$/);
     await expect(commerce).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: '经营概览' })).toBeVisible();
-    await nav.getByRole('button', { name: section, exact: true }).click();
+    await nav.getByRole('link', { name: section, exact: true }).click();
     await expect(page.getByRole('heading', { name: section, exact: true })).toBeVisible();
-    await expect(nav.getByRole('button', { name: section, exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: section, exact: true })).toHaveAttribute('aria-current', 'page');
   }
   expect(await page.evaluate(() => sessionStorage.getItem('workpanel-token'))).toBe('test-session');
 });
@@ -287,11 +290,10 @@ test('商城导入异常可定位且 320px 页面无横向溢出', async ({ page
   await mockCommerce(page);
   await fillLogin(page, 'admin', 'test-password');
   await page.getByRole('button', { name: '文件导入', exact: true }).click();
-  await page.getByRole('button', { name: 'JSON 快照导入' }).click();
-  await page.getByLabel('商城文件', { exact: true }).setInputFiles({
-    name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('invalid'),
+  await page.route('**/api/commerce/imports/orders/preview', route => route.fulfill({status:400,json:{message:'金额须为非负十进制字符串',section:'orders',row:2,field:'amount',traceId:'test-row'}}));
+  await page.getByLabel('订单表格').setInputFiles({
+    name:'invalid.csv',mimeType:'text/csv',buffer:Buffer.from('externalOrderId,amount\nwrong,-1'),
   });
-  await page.getByRole('button', { name: '开始导入' }).click();
   await expect(page.getByRole('alert')).toContainText('订单列表 · 第 2 条 · 金额');
   await expect(page.getByRole('alert')).toContainText('test-row');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
@@ -300,10 +302,10 @@ test('商城导入异常可定位且 320px 页面无横向溢出', async ({ page
 test('商城授权失效时清理业务界面并回到登录', async ({ page }) => {
   await mockCommerce(page, true);
   await fillLogin(page, 'admin', 'test-password');
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('不在授权范围内');
+  await expect(page.getByRole('heading', { name: '登录潘多拉工作台' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('登录已失效');
   await expect(page.getByRole('navigation', { name: '商城经营' })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: '后台导航' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: '工作台导航' })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('workpanel-token'))).toBeNull();
 });
 
@@ -335,20 +337,6 @@ test('商城真实 HTTP 导入、重放、钻取和 CRM 回查 @commerce-live', 
   expect(binding.ok()).toBe(true);
 
   await page.getByRole('button', { name: '文件导入', exact: true }).click();
-  await page.getByRole('button', { name: 'JSON 快照导入' }).click();
-  const data = {
-    members: [{ externalMemberId: memberId, status: 'ACTIVE', sourceUpdatedAt: '2026-11-24T01:00:00+08:00' }],
-    orders: [{ externalOrderId: orderId, externalMemberId: memberId, status: 'PAID', currency: 'CNY',
-      amount: '12.34', orderedAt: '2026-11-24T00:00:00+08:00', sourceUpdatedAt: '2026-11-24T01:00:00+08:00' }],
-  };
-  await page.getByLabel('商城文件', { exact: true }).setInputFiles({
-    name: 'live.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
-  });
-  await page.getByRole('button', { name: '开始导入' }).click();
-  await expect(page.getByRole('heading', { name: '导入完成' })).toBeVisible();
-  await page.getByRole('button', { name: '开始导入' }).click();
-  await expect(page.getByRole('heading', { name: '此文件此前已导入' })).toBeVisible();
-  await page.getByRole('button', { name: /表格导入/ }).click();
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: /下载标准订单模板/ }).click();
   expect((await downloaded).suggestedFilename()).toMatch(/\.xlsx$/);
@@ -368,12 +356,14 @@ test('商城真实 HTTP 导入、重放、钻取和 CRM 回查 @commerce-live', 
   await page.getByRole('button', { name: '查看本批订单' }).click();
   await expect(page.getByRole('rowheader', { name: new RegExp(orderId) })).toBeVisible();
   await page.getByRole('button', { name: '文件导入', exact: true }).click();
-  await page.getByRole('button', { name: 'JSON 快照导入' }).click();
-  await page.getByLabel('商城文件', { exact: true }).setInputFiles({
-    name: 'live.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
+  await page.getByLabel('订单表格').setInputFiles({
+    name:'orders.csv',mimeType:'text/csv',buffer:Buffer.from('externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt\n'
+      + `${orderId},${memberId},已完成,CNY,24.68,2026-11-24 00:00:00,2026-11-24 02:00:00\n`
+      + 'invalid-order,,已支付,CNY,-1,2026-11-24 00:00:00,\n'),
   });
-  await page.getByRole('button', { name: '开始导入' }).click();
-  await page.getByRole('button', { name: '查看经营概览' }).click();
+  await expect(page.getByText(/检测到相同文件重放/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'确认导入'})).toBeDisabled();
+  await page.getByRole('button', { name: '经营概览', exact: true }).click();
   await page.getByLabel('客户编号').fill(customerId);
   await page.getByRole('button', { name: '查询', exact: true }).click();
   await page.getByRole('button', { name: '查看 1 笔明细' }).click();
@@ -386,9 +376,9 @@ test('商城真实 HTTP 导入、重放、钻取和 CRM 回查 @commerce-live', 
   await page.evaluate(() => sessionStorage.removeItem('workpanel-token'));
   await page.goto('/crm/customers/' + customerId + '?tab=orders');
   await page.getByLabel('账号', { exact: true }).fill(founder!);
-  await page.getByLabel('密码', { exact: true }).fill(secret!);
+  await page.getByLabel('登录密码', { exact: true }).fill(secret!);
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('heading', { name: '商城订单', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: new RegExp(orderId) }).click();
-  await expect(page.getByText(/原始订单金额 24\.6800? CNY/)).toBeVisible();
+  await expect(page.getByRole('cell',{name:orderId,exact:true})).toBeVisible();
+  await expect(page.getByRole('cell',{name:/24\.68.*CNY/})).toBeVisible();
 });

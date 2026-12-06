@@ -1,6 +1,12 @@
-> 当前审核规则（2026-11-06）：创始人权限内非MEMBERSHIP新操作免审，不因多创始人互审；部门经理仅由当前有效直属上级审批，其他创始人不可代审。V32作废旧FOUNDER_PEER待审及待审步骤并留审计/通知，必须重新提交，禁止reroute恢复或更换审核人；已决历史保留。MEMBERSHIP继续管理员确认。下文V28互审描述仅为历史，当前规格见openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
+> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 按本文线下业务章节执行独立审批，创始人不得免审或自审。部门经理仅由当前有效直属上级审批，其他创始人不可代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
 
 # 后端接口文档
+
+## 客户访问与审核分派
+
+`GET /api/customers/discovery` 是同公司有效员工的名称目录，仅投影 `id` 和 `name`；不更改正常 `/customers` 的可见客户。客户下的 `service-team` 由创始人查询和按独立团队版本保存，`sharing` 新增带生效时间、可选结束时间和资源范围的授权，旧 `grants` 契约保留。`access-requests` 仅申请读取，不授予写入或消费能力；新增命令使用 `Idempotency-Key`。审批按服务团队与当前权限单级分派，版本冲突须重新核对。
+
+`GET /api/reviews/routing-incidents?cursor=0&limit=20` 仅向配置的本公司有效 Web 管理账号返回待配置摘要，不返回客户名称、申请内容、理由或联系方式。处理关系修复后重用原申请；重建审核步骤不表示批准，也不改变业务目标版本。
 
 ## OSS文件与公开素材
 
@@ -258,23 +264,38 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 | `POST` | `/api/customers/{id}/change-requests` | 非创始人仅能申请已授权字段/条目或提议新增条目；必填 `Idempotency-Key`、`changeType/expectedVersion/reason/changes`，修改条目另需 `entryId`；202 返回 `reviewId,customerId,kind,status,expectedVersion,reviewerConfigured` |
 | `GET` | `/api/customers/{id}/change-requests` | 申请人查看本人历史、创始人查看本客户全部历史；无客户范围404 |
 | `GET` / `POST` | `/api/reviews?customerQueue=all\|mine\|assigned`、`/api/reviews/{id}`、`/api/reviews/{id}/withdraw-customer` | 使用统一审批；仅原申请人可撤回待审客户申请。直属上级仅见本次差异及按当前授权计算的客户显示名；不能自审，版本或待审冲突409 |
-| `GET` | `/api/customers/imports/template` | 仅 `FOUNDER`；下载 14 列模板，旧 6 列仍可上传 |
+| `GET` | `/api/customers/imports/template` | 仅 `FOUNDER`；下载含企业规模的 15 列模板与示例行，旧 6 列仍可上传；来源、等级、生命周期、企业规模支持中文枚举 |
 | `POST` | `/api/customers/imports/preview` | 仅 `FOUNDER`；multipart `file`（`.xlsx`/CSV，≤1MiB、≤500 条），返回逐行 `READY/DUPLICATE/INVALID`，1 小时有效不落库 |
 | `POST` | `/api/customers/imports/{id}/confirm` | 上传人本人；必填 `Idempotency-Key` 与 `skipInvalid`，公司锁内二次查重跳过重复项并原子建档 |
 | `GET` | `/api/customers/export` | 当前有效用户；沿用目录筛选，`format=xlsx`（默认）或 `csv`，最多 2,000 条，仅输出可见字段，响应 `no-store` |
 
 ## 二期线下业务与服务交付 `/api/offline-deliveries`
 
-产品规则见 [产品需求文档 7.9 节](../方案.md#79-线下业务与服务交付管理赛演私宴企业参访沙龙)（V41，支持 `PERFORMANCE` / `PRIVATE_BANQUET` / `COMPANY_VISIT` / `SALON`）。当前权限：同公司在职已改密 `ADMIN` 拥有建档、变更申请、审批与全公司读写；`FOUNDER` 拥有全公司客户/员工双视角只读；其余在职已改密员工拥有本人负责/参与记录的员工视角只读。
+产品规则见 [产品需求文档 7.9 节](../方案.md#79-线下业务与服务交付管理赛演私宴企业参访沙龙)（V41/V52，支持 `PERFORMANCE` / `PRIVATE_BANQUET` / `COMPANY_VISIT` / `SALON`）。同公司在职已改密 `ADMIN/FOUNDER` 可建档、申请变更及查询全公司客户/员工双视角；其余在职已改密员工只能读取本人负责/参与记录。审批须由同公司在职已改密、非申请人的 `ADMIN/FOUNDER` 执行，优先有效直属上级，再按创始人优先及稳定 ID 选择独立审核人；没有合资格人员时保留待审。`OFFLINE_DELIVERY` 不适用创始人免审。此权限不扩大 CRM 客户主档访问范围。
 
 | 方法 | 路径 | 契约说明 |
 | --- | --- | --- |
 | `GET` | `/api/offline-deliveries` | `?customerId=` 或 `?employeeId=` 互斥，支持 `pendingOnly=true`、`cursor`、`limit(1–100)`；非公司只读者仅可传 `employeeId=本人` |
 | `GET` | `/api/offline-deliveries/employees` | `ADMIN/FOUNDER` 可读；`search`、`activeOnly`（默认 true，false 含历史停用员工），返回 `id/name/status` |
 | `GET` | `/api/offline-deliveries/{id}` | 正式记录、版本、结束/交付时间及可选 `pendingReview`；非公司只读者须为负责人或参与人 |
-| `POST` | `/api/offline-deliveries` | 仅 `ADMIN`；`customerId/kind/title/businessDate/ownerId/participants` + `Idempotency-Key`，初始 `SCHEDULED/PENDING` |
-| `POST` | `/api/offline-deliveries/{id}/changes` | 仅 `ADMIN`；`action(EDIT/END_ACTIVITY/CONFIRM_DELIVERY)/version/reason` + `Idempotency-Key`，202 返回待审单，复用 `/api/reviews/{id}/decision` |
+| `POST` | `/api/offline-deliveries` | `ADMIN/FOUNDER`；`customerId/ownerId/participants` + `Idempotency-Key`；传 `activityId` 时必须为同公司活跃活动，类型/标题/日期取活动快照；兼容旧客户端不传 `activityId`、改传 `kind/title/businessDate`。初始 `SCHEDULED/PENDING` |
+| `POST` | `/api/offline-deliveries/{id}/changes` | `ADMIN/FOUNDER`；`action(EDIT/END_ACTIVITY/CONFIRM_DELIVERY)/version/reason` + `Idempotency-Key`，202 返回待审单，复用 `/api/reviews/{id}/decision`；结束获批仍待交付，之后另行申请确认交付 |
 | `POST` | `/api/reviews/{id}/withdraw-offline` | 原申请人或清理失权申请的同公司 `ADMIN` 撤回待审申请，置为 `SUPERSEDED` |
+
+## 二期线下活动库接口
+
+活动库由在职已改密 `ADMIN` 维护，`ADMIN/FOUNDER` 可查询。Android 新建线下业务必须选择 `ACTIVE` 活动；已登记记录保留快照，活动后续修改/归档不修改历史业务，存量空 `activity_id` 保持兼容。
+
+| 方法 | 路径 | 契约说明 |
+| --- | --- | --- |
+| `GET` | `/api/offline-activities` | `status=ACTIVE` 默认，可为空或 `ARCHIVED`；`kind`、`search`（≤128 字）、`cursor`（默认0）、`limit`（默认20，1–100）；返回 `items/total/nextCursor`，无版本或幂等键 |
+| `POST` | `/api/offline-activities` | 仅 `ADMIN`，必填 `kind/title/businessDate`；可选 `activityCode/location/description/status`，默认 ACTIVE。需 `Idempotency-Key`，返回201及档案，版本从1起 |
+| `PUT` | `/api/offline-activities/{id}` | 仅 `ADMIN`，部分更新或以 `status=ARCHIVED` 归档；需当前 `version`、`reason`、`Idempotency-Key`；跨公司404、旧版本409、活跃重复活动409 |
+| `GET` | `/api/offline-activities/imports/template?format=xlsx\|csv` | 仅 `ADMIN`，下载含示例的六列表格，无版本或幂等键，响应 no-store |
+| `POST` | `/api/offline-activities/imports/preview` | 仅 `ADMIN`，multipart `file`，≤1MiB、≤500条；表头为活动编码/业务类型/活动名称/活动日期/地点/说明，支持中文类型；返回 `id/ready/duplicate/invalid/rows/replayed`，预检1小时有效，不写活动。相同公司和文件 SHA-256 已导入时另附原 `importId/applied/skipped`，Web 直接显示回执 |
+| `POST` | `/api/offline-activities/imports/{id}/confirm` | 上传者 `ADMIN`，`{skipInvalid:boolean}` + `Idempotency-Key`；公司锁内二次查重，返回 `importId/applied/skipped/replayed`。问题行需明确跳过且至少写入1条；相同文件返回原批次，不同文件零写入则400并回滚空批次 |
+
+活动字段约束：编码≤128字、标题1–120字、地点≤256字、说明≤2000字；日期为有效 `YYYY-MM-DD`。无会话401、角色/状态不符403、他人或跨公司预检404、过期409、字段/表头/零写入400、文件超限413；写接口幂等键异参复用409。预检的行统计描述当前校验结果，`replayed=true` 时原批次写入/跳过数量以 `applied/skipped` 为准。
 
 ## 二期人事接口
 独立 `/api/hr`，权限与到期提醒规则见 [产品需求文档 7.10.3 节](../方案.md#7103-员工人事档案与劳动合同管理hr-独立入口)。GET `/me`、`/employees?cursor=0&limit=100`、`/contracts?cursor=0&limit=20`、`/contracts/{id}`、`/contracts/{id}/history`、`/reminders` 需要READ；POST `/contracts`、PUT `/contracts/{id}`、PUT `/employees/{id}/duties` 需要MANAGE。PUT `/grants/{id}` 和 POST `/reminders/run` 仅ADMIN。

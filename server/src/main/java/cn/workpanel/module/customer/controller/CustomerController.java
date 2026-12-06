@@ -19,7 +19,14 @@ import java.util.*;
 @RequestMapping("/api/customers")
 public class CustomerController {
     private final CustomerService service;
-    public CustomerController(CustomerService service) { this.service=service; }
+    private final cn.workpanel.module.customer.application.CustomerSharingService sharing;
+    public CustomerController(CustomerService service,cn.workpanel.module.customer.application.CustomerSharingService sharing) { this.service=service;this.sharing=sharing; }
+    /** 在职已改密员工按名称字面检索同公司未归档客户；只返回分页 ID/名称。无版本或幂等键；400 无效分页，403 身份无效。 */
+    @Operation(operationId="discoverCustomerNames",summary="名称发现目录，不授予档案读取权")
+    @GetMapping("/discovery")
+    public Map<String,Object> discovery(HttpServletRequest r,@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="20") int limit) {
+        query(r,"search","cursor","limit");return sharing.discovery(Actor.current(r),search,cursor,limit);
+    }
     static void query(HttpServletRequest r,String... names) {
         var allowed=Set.of(names);
         r.getParameterMap().forEach((name,values)->{if(!allowed.contains(name)||values.length!=1) throw ApiError.bad("UNKNOWN_FIELD","未知或重复查询参数");});

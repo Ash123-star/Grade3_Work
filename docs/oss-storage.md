@@ -12,7 +12,7 @@ RAM用户只授予Bucket的 `workpanel/*` 对象读写删除权限；用于迁�
 
 - 头像、任务附件、交付、AI材料、制度流程原文件均经attachment的存储端口读写。新文件正文只在OSS，元数据在数据库。
 - 既有统计CSV导出和模板预填产物先写OSS并读回；接口仍返回原二进制响应。`GET /api/generated-files/{id}`支持24小时内再次读取，每次核对本人身份及来源权限/版本；配置 `GENERATED_FILE_HOURS` 支持1–168小时。附件兼容下载入口也执行同一来源检查。
-- 图片、字体、许可证发布为不可变 manifest。项目运行时大体积素材源文件（`assets/fonts/GenSenRoundedTW-B.ttf`、`assets/generated_ui/sunshine/*`、`assets/icon_desktop.png`）已全部迁出 Git 并存放在私有 OSS 前缀 `workpanel/asset-sources/`；文档截图、原始 PRD 与归档素材存放在 `workpanel/repo-archive/`；仓库本地仅保留 Android 原生启动图标/启动页 XML、`mobile/assets/licenses/` 许可证文件、`server/src/main/resources/identity/county-codes.txt` 与 `web/public/commerce-import-example.json`。
+- 图片、字体、许可证发布为不可变 manifest。项目运行时大体积素材源文件（`assets/fonts/GenSenRoundedTW-B.ttf`、`assets/generated_ui/sunshine/*`、`assets/icon_desktop.png`）已全部迁出 Git 并存放在私有 OSS 前缀 `workpanel/asset-sources/`；文档截图、原始 PRD 与归档素材存放在 `workpanel/repo-archive/`；仓库本地保留 Android 原生启动图标/启动页 XML、`mobile/assets/licenses/` 许可证文件与 `server/src/main/resources/identity/county-codes.txt`。Web JSON 导入入口及其示例已移除，原 JSON API 仅作兼容保留。
 - Flutter 通过 `DefaultAssetBundle`（`OssAssetBundle`）与 `OssAssetImage` 接管 `assets/`、`fonts/` 资源，并在 `loadDisplayFont()` 中自动从远程清单加载 `TuantuanDisplay`（`assets/fonts/GenSenRoundedTW-B.ttf`），离线或测试环境缺失时平滑回退系统字体/图标；Web 仅在 `/legacy` 旧 AI 工作台按需加载标题字体（默认管理后台不再拉取 16MB 字体）。`forui`/`flutter_svg`/`cute_ui` 与未引用素材已从客户端移除。
 - 业务文件使用 `workpanel/business/{companyId}/{id}`；静态发布使用 `workpanel/static/{release}/{hash}/{logicalPath}`；源素材与文档归档分别使用 `workpanel/asset-sources/` 与 `workpanel/repo-archive/`。客户端仅知道公开逻辑路径，不能传任意 OSS Key。
 

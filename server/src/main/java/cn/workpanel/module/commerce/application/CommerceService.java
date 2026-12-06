@@ -136,6 +136,9 @@ public class CommerceService {
 
     private Outcome importOrder(String company, String batch, Row<Order> row) {
         Outcome outcome=classify(company,row);
+        String member=row.snapshot().externalMemberId();
+        if(outcome==Outcome.APPLIED && member!=null && repository.member(company,member).isEmpty())
+            throw CommerceImportRejected.invalid("orders",row.number(),"externalMemberId","当前公司未导入此会员");
         if(outcome==Outcome.APPLIED)repository.saveOrder(company,batch,row);
         return outcome;
     }
@@ -155,8 +158,6 @@ public class CommerceService {
                 if (next.equals(current)) return Outcome.UNCHANGED;
                 throw versionConflict("orders", row.number());
             }
-        } else if (next.externalMemberId() != null && repository.member(company, next.externalMemberId()).isEmpty()) {
-            throw CommerceImportRejected.invalid("orders", row.number(), "externalMemberId", "当前公司未导入此会员");
         }
         return Outcome.APPLIED;
     }

@@ -104,9 +104,11 @@ void main() {
       expect(find.text('通过申请'), findsOneWidget);
       await t.tap(find.text('驳回'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(FilledButton, '驳回申请'));
+      await t.tap(find.text('确认驳回'));
       await t.pumpAndSettle();
       expect(find.text('请填写驳回原因'), findsOneWidget);
+      await t.tap(find.text('取消'));
+      await t.pumpAndSettle();
       c.read(sessionProvider.notifier).state = const Session(
         id: 'u2',
         name: '陈一诺',

@@ -2,6 +2,37 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 客户授权与审核修订（2026-12-06，Issue #130）
+
+本地 Windows 工作树基于 `ca85807`，含 Web 草稿冲突修复；隔离数据库不使用生产客户数据。
+
+| 检查 | 结果及边界 |
+| --- | --- |
+| `scripts/test-backend.ps1` | Maven 668 项，0 失败、0 错误、3 跳过；隔离 PostgreSQL 执行 V54/V55，客户集成测试 20 项通过；见 `output/phase2-backend-acceptance.log`。 |
+| Flutter `analyze --no-pub`、`scripts/test-flutter.ps1` | 分析通过；HTTP 契约 95 项通过，Mock 模式 492 项通过、4 跳过。不代表设备离线通知送达。 |
+| Web `npm run build`、Playwright | 构建通过；Admin 76 通过/2 跳过，Legacy 48 通过/6 跳过，CRM 12 通过/1 跳过。覆盖版本冲突后保留草稿并人工核对，以及授权到期、重查未返回时立即移除资料和编辑框。未启用的真实 HTTP 用例不计通过。 |
+| `c965f48` 真实 HTTP，隔离 PostgreSQL、Redis 与本机 JAR | `@crm-live` 1/1：员工提审、主负责人批准、员工回读及隐藏字段核查；`@commerce-live` 2/2：桌面与窄屏七列模板导入、跳过无效行、重放、钻取、CRM 订单回查。仅用合成账号，未测试 20 列金额台账。 |
+| `openspec.cmd validate --all --strict` | 54 项通过；规格通过不等价于业务签收。 |
+
+金额导入及台账、公司标签任务、事后活动关联、合同草稿与唯一管理账号权限仍按[二期计划](phase2-closure-development-plan.md)分别验收。此处不代表生产部署、正式设备或私有附件签收。
+
+## 二期活动重放与本地闭环（2026-12-04，Issue #130 / PR #131）
+
+本次基于 `8f811bfa5715e3ad6c35d67767c49ce7fbe6a5cc` 增量修复活动预检回显原批次，并同步接口、V52/V53 数据库说明与产品计划。环境为 Windows、Java 21、本地 Docker PostgreSQL/Redis/Neo4j、Chromium 及 Pixel_8_Pro 模拟器；全部新增业务样本均为本地合成数据。本次没有更改移动端代码或已发布迁移，使用前轮已安装的真实 API 调试 APK。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests DeliveryIntegrationTest` | 退出0，7项通过、无跳过；从空库执行迁移并成功打包。覆盖正常导入、原文件回执、不同文件全重复回滚、跨公司与上传者隔离、归档后原文件识别及交付独立审批。日志 `output/local-docker/closure-backend.log` |
+| `npm.cmd run build`；`npx.cmd playwright test --config playwright.admin.config.ts activities.spec.ts --workers=2` | 均退出0，类型检查/生产构建通过；桌面与390px共4项通过。覆盖同文件重传回显原批次、跳过数量、确认禁用及无可导入行提示。日志 `closure-web-build.log`、`closure-web-tests.log` 位于同一忽略目录 |
+| `node output/local-docker/closure-live.cjs` | 退出0，24项真实本地 HTTP/浏览器检查通过。实际上传与重传活动文件；CRM 非法手机号、重复检测、组合筛选、中文模板导入、单联系人提审、隐藏字段保护、空理由驳回拒绝、批准回读与撤权；年卡核销后剩余2次且同键不多扣；创始人分别申请结束和交付、本人自审403、独立创始人批准后员工回读同记录；订单会员引用、CRM订单关联及筛选XLSX导出。报告 `output/local-docker/closure-live.json` |
+| 导出内容与运行环境 | XLSX 内37位订单号、27位会员号均为文本单元格，前导零和完整值与导入一致；当前筛选导出仅含对应订单。API/Web已重建且容器健康；活动库补入沙龙、赛演、企业参访、私宴共4条合成演示活动 |
+| Android 观察 | 在线模拟器员工“线下活动”列表显示实际新增的“冬日艺术沙龙（演示）”及“活动已结束/服务已交付”，对应本次真实API审批记录。截图 `output/local-docker/closure-android-current.png`；仅证明该页面回读，不作为整套Android交互或实体机推送验收 |
+| `openspec.cmd validate --all --strict`；`git diff --check` | 退出0，54项规范通过，差异无空白错误 |
+
+安全验证覆盖跨公司/角色/字段隔离、越权直改和自审拒绝；可靠性验证覆盖同文件重放、核销幂等及空批次回滚；窄屏页面提供可操作性证据。浏览器实际回执截图在 `output/local-docker/closure-activities-replay.png`。
+
+仍未签收：本机API没有OSS访问凭据或实例角色，上传/私有附件、合同归档修订与历史下载无法走真实对象存储；推送凭据及实体手机未配置，无法验证锁屏/后台/进程回收通知；正式供应商文件、岗位字段矩阵和共享环境签收也未提供。本轮不重跑全量回归或等待CI，不把上述环境依赖标记为完成。
+
 ## 二期 CRM、客户修改审核与订单表格（2026-12-01 / 2026-12-02 复验，Issue #105 / #107）
 
 本批基于 `e37199a116b4c4d4996dcdcc6da8059aa4237f5d`（PR #128 已合并至 `main` `56d2c57`），并于 2026-12-02 在 `ca702ad` + 本地 Vite 代理调整（`web/vite.config.ts`）上完成全栈复验。环境为 Windows、Java 21、隔离 Docker PostgreSQL 16 / Redis 7 / Neo4j 和 Chromium，使用合成客户、订单及临时账号。只追加 Flyway V49–V51，未修改 V1–V48。

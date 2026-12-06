@@ -5,7 +5,8 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 class PushRulesTest {
  @Test void onlyNecessaryEventsAndMembershipApproval() {
-  for(String ignored:List.of("LOG_SUBMITTED","LOG_COMMENT","TASK_COMMENT","AI_READY","REVIEW_APPROVED")) assertNull(PushRules.notice(ignored,Map.of(),false));
+  for(String ignored:List.of("LOG_SUBMITTED","LOG_COMMENT","TASK_COMMENT","AI_READY")) assertNull(PushRules.notice(ignored,Map.of(),false));
+  assertEquals(new PushRules.Notice("reviews","你的申请已通过"),PushRules.notice("REVIEW_APPROVED",Map.of("reason","不得出现在锁屏"),false));
   for(String action:List.of("RECEIVED","FEEDBACK","ACCEPTED","ARCHIVED")) assertNull(PushRules.notice("TASK_EVENT",Map.of("action",action),false));
   assertNotNull(PushRules.notice("REVIEW_APPROVED",Map.of(),true));
   assertEquals("tasks",PushRules.notice("TASK_EVENT",Map.of("action","RETURNED"),false).category());
