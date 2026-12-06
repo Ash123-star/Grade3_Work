@@ -72,6 +72,39 @@ async function logIn(page: Page, path = '/crm', account = 'fixture.account', pas
   await page.getByRole('button', { name: '登录', exact: true }).click();
 }
 
+test('标签被并发更新后必须重新选择，以服务器版本提交绑定',async({page})=>{
+  await fixture(page,'founder');
+  let version=2,bound=false;
+  const writes:unknown[]=[];
+  await page.route('**/api/customers/customer-1/task-labels',r=>r.fulfill({json:[{id:'label',category:'项目',name:'接待',version,bound}]}));
+  await page.route('**/api/customers/customer-1/task-labels/label',r=>{
+    writes.push(r.request().postDataJSON());version++;
+    if(writes.length===1)return r.fulfill({status:409,json:{code:'VERSION_CONFLICT'}});
+    bound=true;return r.fulfill({json:{version}});
+  });
+  await logIn(page);
+  await page.getByRole('button',{name:'管理任务标签绑定'}).click();
+  await page.getByLabel('当前结果中的客户').selectOption(customer.id);
+  const choice=page.getByLabel('公司任务标签'),save=page.getByRole('button',{name:'绑定标签',exact:true});
+  await choice.selectOption('label');await save.click();
+  await expect(page.getByRole('alert')).toContainText('请重新选择');
+  await expect(save).toBeDisabled();
+  await choice.selectOption('label');await save.click();
+  await expect(page.getByRole('status')).toHaveText('已绑定');
+  expect(writes).toEqual([{version:2,bound:true},{version:3,bound:true}]);
+});
+
+test('员工关联任务分页入口只读并从原任务接口读取内容', async ({page})=>{
+  await fixture(page,'employee');
+  await page.route('**/api/customers/customer-1/tasks?*',r=>r.fulfill({json:{items:[{id:'t1',title:'合成接待任务',phase:'RECEIVED',ownerName:'员工甲',deadline:'2026-12-10T10:00:00Z'}],total:1,nextCursor:null}}));
+  await page.route('**/api/tasks/t1',r=>r.fulfill({json:{id:'t1',title:'合成接待任务',participants:[{name:'员工甲'}],fields:{content:'核对接待名单'},deadline:'2026-12-10T10:00:00Z'}}));
+  await logIn(page,`/crm/customers/${customer.id}?tab=tasks`);
+  await expect(page.getByRole('cell',{name:'进行中'})).toBeVisible();
+  await page.getByRole('button',{name:'合成接待任务'}).click();
+  await expect(page.getByText('核对接待名单')).toBeVisible();
+  await expect(page.getByRole('button',{name:/派发任务|绑定标签|新建任务/})).toHaveCount(0);
+});
+
 test('创始人确认疑似重复建档，新分享保留同一员工已有范围', async ({ page }) => {
   const calls = await fixture(page, 'founder'); await logIn(page);
   await page.getByRole('button', { name: '新建客户' }).click();

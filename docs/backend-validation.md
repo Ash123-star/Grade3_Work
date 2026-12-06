@@ -16,7 +16,9 @@
 | `c965f48` 真实 HTTP，隔离 PostgreSQL、Redis 与本机 JAR | `@crm-live` 1/1：员工提审、主负责人批准、员工回读及隐藏字段核查；`@commerce-live` 2/2：桌面与窄屏七列模板导入、跳过无效行、重放、钻取、CRM 订单回查。仅用合成账号，未测试 20 列金额台账。 |
 | `openspec.cmd validate --all --strict` | 54 项通过；规格通过不等价于业务签收。 |
 
-金额导入及台账、公司标签任务、事后活动关联、合同草稿与唯一管理账号权限仍按[二期计划](phase2-closure-development-plan.md)分别验收。此处不代表生产部署、正式设备或私有附件签收。
+客户关联任务增量：隔离 PostgreSQL 16 迁移至 V57，`scripts/test-backend.ps1 -Tests CustomerIntegrationTest` 21/21，覆盖稳定绑定、同名排除、去重、双重权限和授权失效。Web 生产构建及 CRM Playwright 14 项通过（1 项 live 在独立环境运行）；Flutter CRM 分析通过，`USE_MOCK=false test/crm_sharing_test.dart` HTTP 夹具 8/8，验证 320dp、1.5 倍字、只读打开和权限到期清除。隔离 API 浏览器回归 `@crm-live` 1/1、`@commerce-live` 2/2；后者仍是七列导入。OpenSpec 严格校验 54/54。
+
+金额导入及台账、合同草稿与唯一管理账号权限仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
 
 ## 二期活动重放与本地闭环（2026-12-04，Issue #130 / PR #131）
 

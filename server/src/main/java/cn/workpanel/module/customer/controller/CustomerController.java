@@ -31,6 +31,21 @@ public class CustomerController {
         var allowed=Set.of(names);
         r.getParameterMap().forEach((name,values)->{if(!allowed.contains(name)||values.length!=1) throw ApiError.bad("UNKNOWN_FIELD","未知或重复查询参数");});
     }
+    /** 有效客户授权与原任务读权限交集。分页 items/total/nextCursor；非法分页 400，无客户权限 404。只读，无版本/幂等键。 */
+    @Operation(operationId="listCustomerLinkedTasks",summary="客户关联任务，只读")
+    @GetMapping("/{id}/tasks") public Map<String,Object> tasks(HttpServletRequest r,@PathVariable String id,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="20") int limit) {
+        query(r,"cursor","limit");return sharing.linkedTasks(Actor.current(r),id,cursor,limit);
+    }
+    /** 创始人读取该客户可绑定的公司级标签及版本；非创始人 403，跨公司 404。只读，无幂等键。 */
+    @Operation(operationId="listCustomerTaskLabels",summary="读取可绑定的公司级任务标签")
+    @GetMapping("/{id}/task-labels") public List<Map<String,Object>> labels(HttpServletRequest r,@PathVariable String id) {
+        query(r);return sharing.taskLabels(Actor.current(r),id);
+    }
+    /** 创始人按标签当前 version 绑定或解除 bound，返回新版本。旧版本、占用或重复操作 409，不重复写；无需幂等键。 */
+    @Operation(operationId="bindCustomerTaskLabel",summary="维护稳定客户标签关联")
+    @PutMapping("/{id}/task-labels/{label}") public Map<String,Object> bind(HttpServletRequest r,@PathVariable String id,@PathVariable String label,@RequestBody Map<String,Object> body) {
+        query(r);return sharing.bindTaskLabel(Actor.current(r),id,label,body);
+    }
     /** 本公司客户分页；search匹配姓名/电话/邮箱/外部ID，kind可选，cursor>=0，limit 1–100。 */
     @Operation(operationId="listCustomers",summary="分页查询客户",description="ACTIVE且已改密；创始人查看本公司，其他人员仅显式授权客户及字段。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
         parameters={@Parameter(name="tier",in=ParameterIn.QUERY,schema=@Schema(type="string")),

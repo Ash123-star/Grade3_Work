@@ -148,6 +148,25 @@ class _Fixture {
               'status': withdrawn ? 'SUPERSEDED' : 'PENDING',
             },
         ]);
+      case ('GET', '/customers/c/tasks'):
+        ok({
+          'items': [
+            {
+              'id': 't',
+              'title': '接待任务',
+              'phase': 'RECEIVED',
+              'ownerName': '负责人',
+            },
+          ],
+          'total': 1,
+        });
+      case ('GET', '/tasks/t'):
+        ok({
+          'id': 't',
+          'title': '接待任务',
+          'participants': [],
+          'fields': {'content': '核对接待名单'},
+        });
       case ('POST', '/reviews/review/withdraw-customer'):
         withdrawn = true;
         ok({'id': 'review', 'status': 'SUPERSEDED'});
@@ -486,6 +505,21 @@ void main() {
     expect(fixture.grantWrites.single['version'], 2);
     expect(fixture.grantWrites.single['resources'], ['field:name']);
     expect(fixture.grantWrites.single['reason'], '限时协作');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('客户内打开的关联任务只读，到期后清除已打开的任务正文', (tester) async {
+    final fixture = _Fixture()..lifetimeSeconds = 30;
+    await _mount(tester, fixture, width: 320, scale: 1.5);
+    await tap(tester, '山海客户');
+    await tap(tester, '任务');
+    await tap(tester, '接待任务');
+    expect(find.text('核对接待名单'), findsOneWidget);
+    expect(find.text('派发任务'), findsNothing);
+    fixture.expired = true;
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(find.text('核对接待名单'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

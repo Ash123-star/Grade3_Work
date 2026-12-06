@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import AccessDirectory from './AccessDirectory.vue';
+import TaskLabelBinding from './TaskLabelBinding.vue';
+const mapping=ref(false),mappingId=ref('');
 const discovery=ref(false);
 import {ref,onMounted} from 'vue';import {useRoute,useRouter} from 'vue-router';import {useCrm,query,type Row} from './api';import {directoryAdvancedKeys,labels,options,show} from './contract';import ProfileEditor from './ProfileEditor.vue';import PeoplePicker from './PeoplePicker.vue';
 const {scope,call,run,busy,error,download}=useCrm(),route=useRoute(),router=useRouter(),founder=scope.user.role==='FOUNDER';
@@ -29,5 +31,8 @@ function load(){return run(async()=>{page.value=await call('/customers?'+query({
 </form>
 <div class="crm-actions crm-directory-actions"><button v-if="founder" @click="editor=true">新建客户</button><label>导出格式<select v-model="format"><option value="xlsx">Excel</option><option value="csv">CSV</option></select></label><button :disabled="busy" @click="run(()=>download('/customers/export?'+query({...applied,format}),'客户资料.'+format))">导出当前筛选</button></div>
 <ProfileEditor v-if="editor&&founder" @close="editor=false" @saved="r=>router.push(detail(r.id))"/>
+<template v-if="founder&&page?.items.length"><button type="button" :aria-expanded="mapping" @click="mapping=!mapping">管理任务标签绑定</button>
+<section v-if="mapping"><label>当前结果中的客户<select v-model="mappingId"><option value="">选择客户</option><option v-for="r in page.items" :key="r.id" :value="r.id">{{r.name}} · {{r.id}}</option></select></label>
+<template v-for="r in page.items" :key="r.id"><TaskLabelBinding v-if="r.id===mappingId" :customer="r"/></template></section></template>
 <p role="alert" v-if="error">{{error}} <button @click="load">重试</button></p><p v-if="busy" role="status">正在读取…</p>
 <template v-if="page"><p>共 {{page.total}} 位客户</p><ul class="crm-list"><li v-for="r in page.items" :key="r.id"><RouterLink class="crm-person" :to="detail(r.id)"><strong>{{r.name||'客户 #'+r.id}}</strong><span v-if="r.kind">{{show('kind',r.kind)}}</span><span v-if="r.tier">{{show('tier',r.tier)}}</span><span>{{r.ownerName}}</span></RouterLink></li></ul><p v-if="!page.items.length">暂无可查看的客户，或当前筛选无匹配结果。</p><nav class="crm-actions"><button v-if="cursor" @click="navigate(Math.max(0,cursor-20))">上一页</button><button v-if="page.nextCursor" @click="navigate(Number(page.nextCursor))">下一页</button></nav></template></template></template>
