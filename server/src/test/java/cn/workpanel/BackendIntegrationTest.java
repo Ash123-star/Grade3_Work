@@ -64,6 +64,7 @@ class BackendIntegrationTest {
     final String date=LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
+        cn.workpanel.support.QueueTestSchema.register(r);
         r.add("app.deepseek-url",()->"http://127.0.0.1:"+provider.getAddress().getPort());
     }
     static HttpServer startProvider() {

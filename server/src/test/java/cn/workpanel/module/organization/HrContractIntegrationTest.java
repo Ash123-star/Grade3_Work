@@ -4,8 +4,12 @@ import cn.workpanel.module.memory.application.*;
 import cn.workpanel.module.memory.infrastructure.*;
 import cn.workpanel.support.IntegrationTestSupport;
 import cn.workpanel.*;import cn.workpanel.module.organization.application.ContractReminders;import org.springframework.beans.factory.annotation.Autowired;import org.springframework.boot.test.context.SpringBootTest;import org.junit.jupiter.api.Test;import java.time.*;import java.util.*;import static org.junit.jupiter.api.Assertions.*;
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026","app.admin-phone=13900000001"})
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026","app.admin-phone=13900000001","app.jobs-enabled=false"})
 class HrContractIntegrationTest extends IntegrationTestSupport {
+ @org.springframework.test.context.DynamicPropertySource
+ static void isolateQueues(org.springframework.test.context.DynamicPropertyRegistry properties) {
+  cn.workpanel.support.QueueTestSchema.register(properties);
+ }
  private static final String HR_ACCOUNT="hr-fixture-"+Db.id();
  @org.springframework.boot.test.context.TestConfiguration
  static class HrFixtureConfig {
