@@ -73,6 +73,15 @@ onMounted(()=>{
 });
 onBeforeUnmount(()=>{document.removeEventListener('visibilitychange',recheck);clearSensitive()});
 function saved(){if(!editing.value||!current(generation))return;editing.value=false;notice.value=founder?'已保存':'申请已提交，正式资料尚未改变';void run(load)}
+async function refreshEditor(){
+ const ticket=generation,before=data.value;
+ await load();
+ if(!current(ticket)||!before||!data.value)return;
+ if(!founder&&(['editableFields','editableContactIds'] as const).some(k=>JSON.stringify(before[k])!==JSON.stringify(data.value?.[k]))){
+   editing.value=false;notice.value='可编辑范围已变更，请重新打开资料';return;
+ }
+ return data.value;
+}
 function saveEntry(){void run(async()=>{
  const ticket=generation,e=entry.value!, changes={title:e.title,content:e.content};
  const body=founder?{...changes,version:e.version||0}:{changes,reason:reason.value,changeType:e.id?'ENTRY_UPDATE':'ENTRY_CREATE',expectedVersion:e.id?e.version:data.value!.expectedVersion,...(e.id?{entryId:e.id}:{})};
@@ -105,7 +114,7 @@ function attachment(f:Row){void run(async()=>{const ticket=generation;try{await 
 <template v-if="tab==='deliveries'"><details v-for="r in rows" :key="r.id"><summary>{{r.title}} · {{r.businessDate}}</summary><p>{{r.ownerName}} · {{(r.participantDetails||[]).map((v:Row)=>v.name).join('、')}} · {{show('activityStatus',r.activityStatus)}} / {{show('deliveryStatus',r.deliveryStatus)}}</p></details></template>
 <button v-if="offset" @click="run(()=>page(offset-20))">上一页</button><button v-if="offset+20<total" @click="run(()=>page(offset+20))">下一页</button></div></section>
 <div v-else-if="tab==='reviews'" class="detail-module"><Reviews :customer="id"/></div></div></div>
-<ProfileEditor v-if="editing" :profile="data.customer" :version="data.expectedVersion" :editable="founder?undefined:data.editableFields" @saved="saved" @close="editing=false"/></template><p v-else-if="busy" class="detail-empty" role="status">正在读取客户资料…</p></div></template>
+<ProfileEditor v-if="editing" :profile="data.customer" :version="data.expectedVersion" :refresh="refreshEditor" :editable="founder?undefined:data.editableFields" @saved="saved" @close="editing=false"/></template><p v-else-if="busy" class="detail-empty" role="status">正在读取客户资料…</p></div></template>
 <style scoped>
 .crm-detail{--detail-green:#246d53;--detail-ink:#263a31;--detail-muted:#7a8880;max-width:1400px;margin-inline:auto;min-width:0;color:var(--detail-ink)}
 .crm-detail svg{display:inline-block;width:17px;height:17px;flex:none;vertical-align:middle}

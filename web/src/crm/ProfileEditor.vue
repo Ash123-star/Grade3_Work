@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import {computed,onMounted,ref,watch} from 'vue';import {useCrm,commandKey,RequestError,type Row} from './api';import {labels,options,enterprise} from './contract';import PeoplePicker from './PeoplePicker.vue';
-const p=defineProps<{profile?:Row;editable?:string[];version?:number}>(),emit=defineEmits<{close:[];saved:[row:Row]}>();
+const p=defineProps<{profile?:Row;editable?:string[];version?:number;refresh?:()=>Promise<Row|undefined>}>(),emit=defineEmits<{close:[];saved:[row:Row]}>();
 const {call,run,error,busy}=useCrm(),key=commandKey(),review=!!p.editable,reason=ref(''),duplicate=ref(false),matches=ref<Row[]>([]),dirty=ref(false);
 const dialog=ref<HTMLDialogElement>(),editor=ref<HTMLFormElement>();
 onMounted(()=>dialog.value?.showModal());
-const form=ref<Row>({...structuredClone(JSON.parse(JSON.stringify(p.profile||{}))),kind:p.profile?.kind||'INDIVIDUAL',contacts:JSON.parse(JSON.stringify(p.profile?.contacts||[])),tags:(p.profile?.tags||[]).join('、')});
+function formValues(profile:Row={}):Row{return {...JSON.parse(JSON.stringify(profile)),kind:profile.kind||'INDIVIDUAL',contacts:JSON.parse(JSON.stringify(profile.contacts||[])),tags:(profile.tags||[]).join('、')}}
+const baseline=ref(formValues(p.profile)),form=ref(formValues(p.profile));
+const conflict=ref(false),comparison=ref<string[]>([]),version=ref(p.version??p.profile?.version);
 const fieldErrors=ref<Record<string,string>>({});
 watch(form,()=>{duplicate.value=false;matches.value=[]},{deep:true,flush:'sync'});
 const fields=computed(()=>review?p.editable||[]:Object.keys(labels).filter(k=>!['ownerName','lastFollowUpAt','title','content'].includes(k)&&(p.profile||k!=='status')&&(form.value.kind==='ENTERPRISE'?!['gender','birthDate'].includes(k):!enterprise.includes(k))));
@@ -56,12 +58,23 @@ function primary(index:number){
  if(form.value.contacts[index].isPrimary)form.value.contacts.forEach((contact:Row,i:number)=>{if(i!==index)contact.isPrimary=false});
 }
 function close(){if(!dirty.value||window.confirm('放弃未保存的修改？'))emit('close')}
-function save(confirmed=false){if(!validate())return;void run(async()=>{const body:Row={};for(const k of fields.value){let v=form.value[k];if(k==='tags')v=tags(v);if(typeof v==='string')v=v.trim();if(v!==undefined&&(!review||JSON.stringify(v??'')!==JSON.stringify(p.profile?.[k]??(k==='tags'?[]:''))))body[k]=v}
+async function compareLatest(){
+ const draft=form.value,original=baseline.value;
+ const latest=await p.refresh?.();
+ if(!latest)return;
+ const fresh=formValues(latest.customer);
+ const changed=fields.value.filter(k=>(!review||latest.editableFields?.includes(k))&&JSON.stringify(draft[k])!==JSON.stringify(original[k]));
+ form.value={...fresh,...Object.fromEntries(changed.map(k=>[k,draft[k]]))};
+ baseline.value=fresh;version.value=latest.expectedVersion;comparison.value=changed;
+}
+function displayValue(value:unknown){return typeof value==='object'?JSON.stringify(value):String(value??'未填写')}
+function save(confirmed=false){if(conflict.value||!validate())return;void run(async()=>{const body:Row={};for(const k of fields.value){let v=form.value[k];if(k==='tags')v=tags(v);if(typeof v==='string')v=v.trim();if(v!==undefined&&(!review||JSON.stringify(v??'')!==JSON.stringify(p.profile?.[k]??(k==='tags'?[]:''))))body[k]=v}
  if(review&&!Object.keys(body).length)throw new Error('没有实际修改');
  const path='/customers'+(p.profile?'/'+encodeURIComponent(p.profile.id):'');
- const payload=review?{expectedVersion:p.version,changeType:'PROFILE',reason:reason.value.trim(),changes:body}:p.profile?{...body,version:p.profile.version}:{...body,...(confirmed?{confirmDuplicate:true}:{})};
+ const payload=review?{expectedVersion:version.value,changeType:'PROFILE',reason:reason.value.trim(),changes:body}:p.profile?{...body,version:version.value}:{...body,...(confirmed?{confirmDuplicate:true}:{})};
  try{emit('saved',await call(path+(review?'/change-requests':''),payload,p.profile&&!review?'PUT':'POST',key(payload)))}
  catch(e){
+  if(e instanceof RequestError&&e.code==='VERSION_CONFLICT'&&p.refresh){conflict.value=true;comparison.value=[];await compareLatest();return}
   if(!(e instanceof RequestError)||e.code!=='CUSTOMER_POSSIBLE_DUPLICATE')throw e;
   duplicate.value=true;
   const terms=[...new Set([body.name,body.phone,body.email,body.creditCode].filter(Boolean))];
@@ -82,7 +95,12 @@ function save(confirmed=false){if(!validate())return;void run(async()=>{const bo
 <h3 id="duplicate-title" role="alert">可能已有同一客户</h3>
 <div class="crm-actions"><RouterLink v-for="m in matches" :key="m.id" :to="'/crm/customers/'+encodeURIComponent(m.id)">{{m.name}} · 查看已有客户</RouterLink><button type="button" @click="duplicate=false">取消</button><button type="button" :disabled="busy" @click="save(true)">确认仍新建</button></div>
 </section>
-<div class="crm-actions"><button class="crm-button-primary" :disabled="busy">{{review?'提交审核':'保存客户'}}</button><button type="button" @click="close">取消</button></div></form></dialog></template>
+<section v-if="conflict" class="duplicate-notice" aria-label="版本核对">
+<h3 role="alert">客户资料已由其他人更新</h3>
+<dl v-for="k in comparison" :key="k"><dt>{{labels[k]}}</dt><dd>服务器：{{displayValue(baseline[k])}}</dd><dd>草稿：{{displayValue(form[k])}}</dd></dl>
+<button type="button" :disabled="busy" @click="conflict=false">已核对，继续编辑</button>
+</section>
+<div class="crm-actions"><button class="crm-button-primary" :disabled="busy||conflict">{{review?'提交审核':'保存客户'}}</button><button type="button" @click="close">取消</button></div></form></dialog></template>
 <style scoped>
 .field-error{color:#a32121;font-size:.875rem}
 input[aria-invalid="true"]{border-color:#a32121}

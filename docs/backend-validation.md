@@ -2,6 +2,19 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 客户授权与审核修订（2026-12-06，Issue #130）
+
+本地 Windows 工作树基于 `ca85807`，含 Web 草稿冲突修复；隔离数据库不使用生产客户数据。
+
+| 检查 | 结果及边界 |
+| --- | --- |
+| `scripts/test-backend.ps1` | Maven 668 项，0 失败、0 错误、3 跳过；隔离 PostgreSQL 执行 V54/V55，客户集成测试 20 项通过；见 `output/phase2-backend-acceptance.log`。 |
+| Flutter `analyze --no-pub`、`scripts/test-flutter.ps1` | 分析通过；HTTP 契约 95 项通过，Mock 模式 492 项通过、4 跳过。不代表设备离线通知送达。 |
+| Web `npm run build`、Playwright | 构建通过；Admin 76 通过/2 跳过，Legacy 48 通过/6 跳过，CRM 12 通过/1 跳过。覆盖版本冲突后保留草稿并人工核对，以及授权到期、重查未返回时立即移除资料和编辑框。未启用的真实 HTTP 用例不计通过。 |
+| `openspec.cmd validate --all --strict` | 54 项通过；规格通过不等价于业务签收。 |
+
+金额导入及台账、公司标签任务、事后活动关联、合同草稿与唯一管理账号权限仍按[二期计划](phase2-closure-development-plan.md)分别验收。此处不代表生产部署、正式设备或私有附件签收。
+
 ## 二期活动重放与本地闭环（2026-12-04，Issue #130 / PR #131）
 
 本次基于 `8f811bfa5715e3ad6c35d67767c49ce7fbe6a5cc` 增量修复活动预检回显原批次，并同步接口、V52/V53 数据库说明与产品计划。环境为 Windows、Java 21、本地 Docker PostgreSQL/Redis/Neo4j、Chromium 及 Pixel_8_Pro 模拟器；全部新增业务样本均为本地合成数据。本次没有更改移动端代码或已发布迁移，使用前轮已安装的真实 API 调试 APK。

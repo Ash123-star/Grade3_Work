@@ -102,6 +102,56 @@ test('创始人确认疑似重复建档，新分享保留同一员工已有范�
   await expect(page.getByRole('button', { name: '撤销全部授权' })).toHaveCount(0);
 });
 
+test('并发修改保留草稿，显式核对后才按新版本提交', async ({page})=>{
+  await fixture(page,'employee');
+  let version=4;
+  const writes:unknown[]=[];
+  await page.route('**/api/customers/customer-1',route=>route.fulfill({json:{
+    customer:{id:customer.id,name:customer.name,wechat:version===4?'原微信':'同事更新的微信'},
+    expectedVersion:version,editableFields:['wechat'],entries:[],progress:[],
+  }}));
+  await page.route('**/api/customers/customer-1/change-requests',route=>{
+    writes.push(route.request().postDataJSON());
+    if(writes.length===1){version=5;return route.fulfill({status:409,json:{code:'VERSION_CONFLICT'}})}
+    return route.fulfill({status:202,json:{reviewId:'review-2'}});
+  });
+  await logIn(page,'/crm/customers/customer-1');
+  await page.getByRole('button',{name:'申请修改资料'}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByLabel('微信号').fill('我的草稿');
+  await dialog.getByLabel('修改理由').fill('客户确认');
+  await dialog.getByRole('button',{name:'提交审核'}).click();
+  await expect(dialog.getByText('服务器：同事更新的微信')).toBeVisible();
+  await expect(dialog.getByLabel('微信号')).toHaveValue('我的草稿');
+  await expect(dialog.getByRole('button',{name:'提交审核'})).toBeDisabled();
+  await dialog.getByRole('button',{name:'已核对，继续编辑'}).click();
+  await dialog.getByRole('button',{name:'提交审核'}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([4,5].map(expectedVersion=>({expectedVersion,changeType:'PROFILE',reason:'客户确认',changes:{wechat:'我的草稿'}})));
+});
+
+test('授权到期立即关闭编辑并在重查未返回时清理资料',async({page})=>{
+  await fixture(page,'employee');
+  await page.clock.install();
+  let loaded=false;
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve});
+  await page.route('**/api/customers/customer-1',async route=>{
+    if(loaded){await pending;await route.fulfill({status:404,json:{message:'无权限'}});return}
+    loaded=true;
+    await route.fulfill({json:{customer:{id:customer.id,name:customer.name,wechat:'到期后不可见'},editableFields:['wechat'],expectedVersion:4,entries:[],progress:[],accessCheckedAt:'2026-12-06T00:00:00Z',nextAccessChangeAt:'2026-12-06T00:10:00Z'}});
+  });
+  try{
+    await logIn(page,'/crm/customers/customer-1');
+    await page.getByRole('button',{name:'申请修改资料'}).click();
+    await expect(page.getByRole('dialog').getByLabel('微信号')).toHaveValue('到期后不可见');
+    await page.clock.fastForward('10:01');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('到期后不可见')).toHaveCount(0);
+  }finally{release()}
+  await expect(page.getByText('无权限',{exact:true})).toBeVisible();
+});
+
 test('从名称目录申请只读权限，无需打开客户详情', async ({ page }) => {
   const calls = await fixture(page, 'employee'); await logIn(page);
   await page.getByRole('button', { name: '申请访问客户' }).click();
