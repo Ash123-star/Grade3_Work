@@ -10,6 +10,25 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SpreadsheetFilesTest {
+    @Test void ignoresOnlyEmptyTrailingColumnsInBothFormats() throws Exception {
+        var fields=Collections.nCopies(20,"001");
+        for(String end:List.of("","\r\n")) {
+            String row=String.join(",",fields)+",, ";
+            assertEquals(fields,SpreadsheetFiles.read("a.csv",(row+end).getBytes()).getFirst());
+            assertThrows(ApiError.class,()->SpreadsheetFiles.read("a.csv",(row+",extra"+end).getBytes()));
+        }
+        try(var book=new XSSFWorkbook()){
+            var row=book.createSheet().createRow(0);
+            for(int c=0;c<20;c++)row.createCell(c).setCellValue("001");
+            var extra=row.createCell(30);
+            extra.setCellValue(" ");
+            var bytes=new ByteArrayOutputStream();book.write(bytes);
+            assertEquals(fields,SpreadsheetFiles.read("a.xlsx",bytes.toByteArray()).getFirst());
+            extra.setCellFormula("1+1");
+            bytes.reset();book.write(bytes);
+            assertThrows(ApiError.class,()->SpreadsheetFiles.read("a.xlsx",bytes.toByteArray()));
+        }
+    }
     @Test void handlesQuotedCsvBomAndEmbeddedNewlines(){
         var rows=SpreadsheetFiles.read("客户.csv","\uFEFF客户名称,备注\r\n\"张,三\",\"第一行\n第二行\"\r\n".getBytes(StandardCharsets.UTF_8));
         assertEquals(List.of("张,三","第一行\n第二行"),rows.get(1));

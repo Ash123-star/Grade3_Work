@@ -182,7 +182,10 @@ class BackendIntegrationTest {
         post("/auth/password","integration-admin",Map.of("oldPassword","Initial-test-password-2026","newPassword",PASSWORD));
         call(401,"GET","/auth/me","integration-admin",null,null);
         login("integration-admin",PASSWORD);
-        bootstrap.run(null); assertEquals(1,db.count("SELECT count(*) FROM users WHERE role='ADMIN'"));
+        long adminCount=db.count("SELECT count(*) FROM users WHERE role='ADMIN'");
+        bootstrap.run(null);
+        assertEquals(adminCount,db.count("SELECT count(*) FROM users WHERE role='ADMIN'"));
+        assertEquals(ids.get("integration-admin"),db.one("SELECT id FROM users WHERE role='ADMIN' AND account=?","integration-admin").get("id"));
         call(400,"POST","/auth/register",null,Map.of("account","forged","role","ADMIN"),null);
         call(400,"GET","/tasks?limit=101","integration-admin",null,null);
         call(400,"POST","/tasks","integration-admin",taskBody("未指定幂等键","integration-admin"),null);

@@ -11,6 +11,7 @@ import java.util.zip.*;
 
 /** 有界表格读取与纯文本导出；不执行公式、不解析外部链接。 */
 public final class SpreadsheetFiles {
+    private static final int MAX_COLUMNS = 20;
     public record File(String filename,String contentType,byte[] bytes) {}
     private SpreadsheetFiles() {}
     public static File write(String name,String format,List<String> headers,List<List<String>> rows) {
@@ -72,8 +73,14 @@ public final class SpreadsheetFiles {
                 for(int r=0;r<=sheet.getLastRowNum();r++) {
                     var source=sheet.getRow(r);var row=new ArrayList<String>();
                     int columns=source==null?0:source.getLastCellNum();
-                    if(columns>20) throw ApiError.bad("IMPORT_LIMIT","表格最多20列，请使用模板");
-                    for(int c=0;c<columns;c++) {
+                    if(columns>MAX_COLUMNS) {
+                        for(var cell:source) {
+                            if(cell.getColumnIndex()<MAX_COLUMNS || cell.getCellType()==CellType.BLANK) continue;
+                            if(cell.getCellType()!=CellType.STRING || !cell.getStringCellValue().isBlank())
+                                throw columnLimit();
+                        }
+                    }
+                    for(int c=0;c<Math.min(columns,MAX_COLUMNS);c++) {
                         var cell=source.getCell(c);
                         if(cell!=null&&cell.getCellType()==CellType.FORMULA) throw ApiError.bad("IMPORT_FORMULA","第"+(r+1)+"行含公式，请粘贴为值后导入");
                         String value=cell==null?"":formatter.formatCellValue(cell);
@@ -98,8 +105,7 @@ public final class SpreadsheetFiles {
                 else if(cell.isEmpty()&&!closed) quoted=true;
                 else throw ApiError.bad("INVALID_IMPORT_FILE","CSV引号不匹配");
             } else if(!quoted&&(ch==','||ch=='\r'||ch=='\n')) {
-                row.add(cell.toString());cell.setLength(0);closed=false;
-                if(row.size()>20) throw ApiError.bad("IMPORT_LIMIT","表格最多20列");
+                addCsvCell(row,cell);cell.setLength(0);closed=false;
                 if(ch!=','){rows.add(row);row=new ArrayList<>();if(ch=='\r'&&i+1<text.length()&&text.charAt(i+1)=='\n')i++;}
                 if(rows.size()>501) throw ApiError.bad("IMPORT_LIMIT","每批最多500条记录");
             } else {
@@ -108,8 +114,16 @@ public final class SpreadsheetFiles {
             }
         }
         if(quoted)throw ApiError.bad("INVALID_IMPORT_FILE","CSV引号不匹配");
-        if(!cell.isEmpty()||!row.isEmpty()||closed){row.add(cell.toString());rows.add(row);}
+        if(!cell.isEmpty()||!row.isEmpty()||closed){addCsvCell(row,cell);rows.add(row);}
         if(rows.size()>501)throw ApiError.bad("IMPORT_LIMIT","每批最多500条记录");
         return rows;
+    }
+    private static void addCsvCell(List<String> row,StringBuilder cell) {
+        String value=cell.toString();
+        if(row.size()<MAX_COLUMNS) row.add(value);
+        else if(!value.isBlank()) throw columnLimit();
+    }
+    private static ApiError columnLimit() {
+        return ApiError.bad("IMPORT_LIMIT","表格最多20列，请使用模板");
     }
 }
