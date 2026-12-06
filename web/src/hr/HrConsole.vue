@@ -9,7 +9,7 @@ const staffSearch=ref(''), contractSearch=ref('');
 const uploadKey=ref(0);
 const reminders=ref<Row[]>([]), selected=ref<Row|null>(null), history=ref<Row[]>([]);
 const detailHeading=ref<HTMLElement|null>(null), formHeading=ref<HTMLElement|null>(null);
-const form=ref<Row>({employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',recipients:[],version:0}), editing=ref('');
+const form=ref<Row>({employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0}), editing=ref('');
 let operation: AbortController | undefined;
 let detailTrigger: HTMLElement | undefined;
 let editTrigger: HTMLElement | undefined;
@@ -44,7 +44,7 @@ async function act(fn:()=>Promise<void>){
 }
 async function load(next=cursor.value){
   const access=await api('/hr/me');
-  if((capability.value?.manage&&!access.manage)||(capability.value?.admin&&!access.admin))clearPrivate();
+  if(access.admin!==true||access.manage!==true){clearPrivate();emit('access',undefined);throw new Error('仅管理账号可以访问员工档案');}
   const staff:Row[]=[];
   for(let offset=0;;offset+=100){const batch=await api('/hr/employees?cursor='+offset+'&limit=100');staff.push(...batch);if(batch.length<100)break;}
   const notifications=await api('/hr/reminders');
@@ -57,7 +57,7 @@ function daysLabel(end:string){
   return days<0?'已到期':days===0?'今日到期':days<=7?'7天内':days<=30?'30天内':'';
 }
 function scan(){void act(async()=>{const r=await api('/hr/reminders/run','POST');await load();message.value=`扫描完成，新增 ${r.queued} 条提醒`})}
-function reset(){formOpen.value=false;editTrigger=undefined;uploadKey.value++;editing.value='';form.value={employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',recipients:[],version:0};}
+function reset(){formOpen.value=false;editTrigger=undefined;uploadKey.value++;editing.value='';form.value={employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0};}
 async function cancelEdit(){
   const trigger=editTrigger;
   reset();
@@ -92,13 +92,12 @@ async function edit(row:Row,event:MouseEvent){
   await act(async()=>{
     const d=await api('/hr/contracts/'+row.id);
     editing.value=d.id;editTrigger=trigger;formOpen.value=true;
-    form.value={employeeId:d.employee_id,title:d.title,startsOn:String(d.starts_on).slice(0,10),endsOn:String(d.ends_on).slice(0,10),attachmentId:d.attachment_id,recipients:d.recipients,version:d.version};
+    form.value={employeeId:d.employee_id,title:d.title,startsOn:String(d.starts_on).slice(0,10),endsOn:String(d.ends_on).slice(0,10),attachmentId:d.attachment_id,version:d.version};
     await nextTick();
     if(mounted)reveal(formHeading.value);
   });
 }
 async function download(row:Row){await act(async()=>{const blob=await request('/attachments/'+row.attachment_id,{},r=>r.blob());const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='合同附件';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
-async function grant(person:Row,event:Event){const level=(event.target as HTMLSelectElement).value;await act(async()=>{await api('/hr/grants/'+person.id,'PUT',{access:level,version:person.grant_version});await load();message.value='授权已更新';});}
 async function duties(person:Row){await act(async()=>{await api('/hr/employees/'+person.id+'/duties','PUT',{duties:person.duties,version:person.duties_version});await load();message.value='职责已保存';});}
 async function page(delta:number){await act(()=>load(Math.max(0,cursor.value+delta)));}
 onMounted(()=>act(load));
@@ -109,7 +108,7 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
 <template v-if="capability">
 <section class="hr-panel"><div class="hr-panel-head"><h2>我的合同提醒（{{reminders.length}}）</h2><button v-if="capability.admin" :disabled="busy" @click="scan">立即检查到期提醒</button></div><p v-if="!reminders.length" class="hr-muted">暂无到期提醒</p><div v-else class="hr-reminder-list"><p v-for="n in reminders" :key="n.id" class="hr-reminder-row"><button :disabled="busy" @click="view(n.object_id,$event)">{{n.title}} · 到期日 <time>{{String(n.ends_on).slice(0,10)}}</time> <span class="hr-pill">{{daysLabel(String(n.ends_on))}}</span></button></p></div></section>
 <section class="hr-panel">
-  <div class="hr-panel-head"><div><h2>员工档案</h2><p class="hr-muted">统一维护部门岗位职责与合同访问授权。</p></div><input v-model.trim="staffSearch" class="hr-filter" type="search" aria-label="筛选员工档案" placeholder="按姓名或部门快速筛选…"></div>
+  <div class="hr-panel-head"><h2>员工档案</h2><input v-model.trim="staffSearch" class="hr-filter" type="search" aria-label="筛选员工档案" placeholder="按姓名或部门快速筛选…"></div>
   <p v-if="!people.length" class="hr-muted">暂无员工</p>
   <div v-else class="hr-card-grid">
   <article v-for="p in people.filter(item => !staffSearch || `${item.name ?? ''}${item.department_name ?? ''}`.toLowerCase().includes(staffSearch.toLowerCase()))" :key="p.id">
@@ -117,16 +116,6 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     <p class="hr-meta">部门：{{ p.department_name || '未分配' }} · 岗位：{{ ({NONE:'未设置',GENERAL_MANAGER:'总经理',DEPUTY_GENERAL_MANAGER:'副总经理'} as Record<string,string>)[p.business_position] ?? p.business_position }}</p>
     <label>工作职责<textarea v-model="p.duties" :readonly="!capability.manage || busy" maxlength="4000"/></label>
     <button v-if="capability.manage" :disabled="busy" @click="duties(p)">保存职责</button>
-    <template v-if="capability.admin">
-      <p v-if="p.is_admin" class="hr-meta">合同权限：{{ p.status === 'ACTIVE' ? '管理员（角色授权）' : '管理员（账号未启用）' }}</p>
-      <label v-else>合同权限
-        <select :value="p.access" :disabled="busy" @change="grant(p,$event)">
-          <option value="NONE">无授权</option>
-          <option value="READ">只读</option>
-          <option value="MANAGE">管理</option>
-        </select>
-      </label>
-    </template>
   </article>
   </div>
 </section>
@@ -146,11 +135,6 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
       </div>
       <label v-if="!editing">合同专用附件<input :key="uploadKey" type="file" @change="upload"></label>
       <p v-if="form.attachmentId" class="hr-ready">附件已就绪</p>
-      <label>提醒接收人（可多选）<select v-model="form.recipients" multiple required>
-        <option v-for="p in people.filter(p => p.status === 'ACTIVE' && (p.access !== 'NONE' || p.is_admin))"
-          :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select></label>
-      <p class="hr-muted">接收人必须拥有合同访问权限，服务器会再次检查。</p>
       <button :disabled="!form.attachmentId">保存合同</button>
       <button type="button" @click="cancelEdit">取消</button>
     </fieldset>

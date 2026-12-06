@@ -18,7 +18,9 @@
 
 客户关联任务增量：隔离 PostgreSQL 16 迁移至 V57，`scripts/test-backend.ps1 -Tests CustomerIntegrationTest` 21/21，覆盖稳定绑定、同名排除、去重、双重权限和授权失效。Web 生产构建及 CRM Playwright 14 项通过（1 项 live 在独立环境运行）；Flutter CRM 分析通过，`USE_MOCK=false test/crm_sharing_test.dart` HTTP 夹具 8/8，验证 320dp、1.5 倍字、只读打开和权限到期清除。隔离 API 浏览器回归 `@crm-live` 1/1、`@commerce-live` 2/2；后者仍是七列导入。OpenSpec 严格校验 54/54。
 
-金额导入及台账、合同草稿与唯一管理账号权限仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
+人事访问修订：`npm run build` 通过，`playwright test --config playwright.admin.config.ts hr.spec.ts --workers=2` 桌面/窄屏 14/14，OpenSpec 54/54。`mvn -q -f server/pom.xml test-compile` 通过；本机 Docker 命名管道超时，未将编译计为数据库权限验收。数据库测试及合并结论以本修订的 PR 门禁为准。
+
+金额导入及台账、合同草稿、正式管理账号及私有 OSS 仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
 
 移动员工修改申请增量：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart` 在 Windows 上通过 12/12 项。新增用例覆盖 409 后保留已改值、同步未改值并要求人工核对，字段失权而客户仍可见，授权到期关闭已展开的日期弹层，以及联系人重排后仍修改原 ID。这是 HTTP 契约夹具，不是生产写入或真机验收。
 

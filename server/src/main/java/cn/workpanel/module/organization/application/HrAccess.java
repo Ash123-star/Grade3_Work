@@ -3,28 +3,27 @@ package cn.workpanel.module.organization.application;
 import cn.workpanel.core.Actor;
 import cn.workpanel.core.ApiError;
 import cn.workpanel.module.organization.infrastructure.HrRepository;
+import cn.workpanel.module.organization.infrastructure.HrAdministrator;
 import cn.workpanel.shared.application.CurrentActors;
 import org.springframework.stereotype.Service;
 
-/** 公司级显式人事权限；岗位、直属上级与上传者身份均不授予合同权限。 */
+/** 员工档案与合同读写均限本公司配置的唯一管理账号。 */
 @Service
 public class HrAccess {
     private final HrRepository repo;
     private final CurrentActors actors;
 
-    public HrAccess(HrRepository repo, CurrentActors actors) {
+    private final HrAdministrator administrator;
+    public HrAccess(HrRepository repo, CurrentActors actors, HrAdministrator administrator) {
         this.repo = repo;
         this.actors = actors;
+        this.administrator = administrator;
     }
 
-    public Actor require(Actor request, boolean write) {
+    public Actor require(Actor request) {
         Actor actor = actors.fresh(request);
-        if (!allowed(actor.company(), actor.id(), write)) throw ApiError.forbidden();
+        if (!administrator.allows(actor.company(), actor.id())) throw ApiError.forbidden();
         return actor;
-    }
-
-    public boolean allowed(String company, String user, boolean write) {
-        return repo.allowed(company, user, write);
     }
 
     public boolean isContract(String attachment) {
@@ -32,7 +31,7 @@ public class HrAccess {
     }
 
     public void attachment(Actor actor, String id) {
-        require(actor, false);
+        require(actor);
         repo.requireCompanyAttachment(actor.company(), id);
     }
 }

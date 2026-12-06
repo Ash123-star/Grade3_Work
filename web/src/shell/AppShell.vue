@@ -14,7 +14,7 @@ const ctrl=new AbortController();onBeforeUnmount(()=>ctrl.abort());
 const admin=computed(()=>user.value?.role==='ADMIN'),path=computed(()=>route.path.replace(/\/$/,'')||'/');
 const sections:Record<string,string>={'/':'employees','/items':'priorities','/audit':'history','/reviews':'reviews'};
 const adminLinks=[['/','员工与账号'],['/items','公司重要事项'],['/audit','修改记录'],['/reviews','申请与审核'],['/commerce','商城经营'],['/activities','线下活动管理']];
-const links=computed(()=>[...(admin.value?adminLinks:[]),['/crm','客户管理'],['/crm/reviews','客户修改审核'],...(admin.value||hr.value?[['/hr','人事与合同']]:[])]);
+const links=computed(()=>[...(admin.value?adminLinks:[]),['/crm','客户管理'],['/crm/reviews','客户修改审核']]);
 const authPage=computed(()=>['/login','/change-password'].includes(path.value));
 function clear(){token.value='';user.value=undefined;hr.value=undefined;hrError.value='';sessionStorage.removeItem(tokenKey);password.value='';replacement.value=''}
 async function guard(){
@@ -58,10 +58,12 @@ async function logout(){const t=token.value;clear();message.value='';await guard
 <RouterLink v-for="[url,label] in links" :key="url" class="sidebar-link" :class="{active:path===url||url==='/crm'&&path.startsWith('/crm/customers/')}" :to="url">{{label}}</RouterLink></nav>
 <div class="sidebar-bottom">{{user.name}} <button class="logout" @click="logout">退出登录</button></div></aside>
 <div class="console-main" :key="token">
+<nav v-if="admin&&hr?.admin===true&&(path==='/'||path==='/employees/contracts')" aria-label="员工管理"><RouterLink to="/">员工目录</RouterLink> · <RouterLink to="/employees/contracts">档案与合同</RouterLink></nav>
 <Admin v-if="admin&&sections[path]" :key="path" :section="sections[path]" :user="user" :token="token" @denied="denied"/>
 <section v-else-if="admin&&path==='/commerce'" class="page-content"><Commerce @access-lost="denied"/></section>
 <Activities v-else-if="admin&&path==='/activities'" :token="token" @denied="denied"/>
-<Hr v-else-if="path==='/hr'||path.startsWith('/hr/')" :token="token" @denied="denied" @access="v=>hr=v"/>
+<Hr v-else-if="path==='/employees/contracts'&&admin&&hr?.admin===true" :token="token" @denied="denied" @access="v=>hr=v"/>
+<p v-else-if="path==='/employees/contracts'" role="alert">{{hrError||'仅管理账号可以访问员工档案'}}</p>
 <main v-else-if="route.name?.toString().startsWith('crm-')" class="crm crm-main"><Crm :token="token" :user="user" @denied="denied"/></main>
 <p v-else-if="!authPage" role="alert">页面不存在或未授权。</p></div></div></template>
 <style scoped>.shell-auth{max-width:420px;margin:12vh auto;padding:24px}.console-main{min-width:0}.crm-main{padding:24px}</style>

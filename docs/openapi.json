@@ -2083,7 +2083,9 @@
     "/api/hr/grants/{id}" : {
       "put" : {
         "tags" : [ "hr-controller" ],
+        "description" : "已停用的分级授权接口；有效请求返回403，不修改授权。",
         "operationId" : "hr_grant",
+        "deprecated" : true,
         "parameters" : [ {
           "name" : "id",
           "in" : "path",

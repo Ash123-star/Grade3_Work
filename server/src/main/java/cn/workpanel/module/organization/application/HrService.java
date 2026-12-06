@@ -22,63 +22,46 @@ public class HrService {
     }
 
     public List<Map<String, Object>> reminders(Actor request) {
-        return repo.reminders(access.require(request, false));
+        return repo.reminders(access.require(request));
     }
 
     public Map<String, Object> me(Actor request) {
-        Actor actor = access.require(request, false);
-        return Map.of("admin", actor.admin(), "manage", access.allowed(actor.company(), actor.id(), true));
+        access.require(request);
+        return Map.of("admin", true, "manage", true);
     }
 
     public List<Map<String, Object>> people(Actor request, int cursor, int limit) {
         Business.page(cursor, limit);
-        return repo.people(access.require(request, false), cursor, limit);
-    }
-
-    @Transactional
-    public void grant(Actor request, String id, Map<String, Object> body) {
-        Actor actor = access.require(request, true);
-        actor.requireAdmin();
-        Db.fields(body, "access", "version");
-        String level = Db.required(body, "access");
-        if (!Set.of("NONE", "READ", "MANAGE").contains(level))
-            throw ApiError.bad("INVALID_ACCESS", "请选择权限");
-        int version = Db.version(body);
-        repo.lockPendingReminders(actor.company(), id);
-        repo.lockEmployee(actor.company(), id, true);
-        access.require(actor, true).requireAdmin();
-        Db.conflict(repo.saveGrant(actor.company(), id, level, version));
-        if (level.equals("NONE")) repo.discardReminders(actor.company(), id);
-        repo.audit(actor, "HR_GRANT_CHANGED", id, Map.of("access", level), "人事授权");
+        return repo.people(access.require(request), cursor, limit);
     }
 
     @Transactional
     public void duties(Actor request, String id, Map<String, Object> body) {
-        Actor actor = access.require(request, true);
+        Actor actor = access.require(request);
         Db.fields(body, "duties", "version");
         String text = Db.required(body, "duties");
         if (text.length() > 4000) throw ApiError.bad("INVALID_DUTIES", "职责最多4000字");
         int version = Db.version(body);
         for (String person : new TreeSet<>(List.of(actor.id(), id))) repo.lockEmployee(actor.company(), person, false);
-        access.require(actor, true);
+        access.require(actor);
         Db.conflict(repo.saveDuties(actor.company(), id, text, version));
         repo.audit(actor, "EMPLOYEE_DUTIES_UPDATED", id, Map.of("version", version + 1), "工作职责");
     }
 
     public Map<String, Object> list(Actor request, int cursor, int limit) {
-        Actor actor = access.require(request, false);
+        Actor actor = access.require(request);
         Business.page(cursor, limit);
         return Map.of("items", repo.contracts(actor, cursor, limit), "total", repo.contractCount(actor.company()));
     }
 
     public List<Map<String, Object>> history(Actor request, String id) {
-        Actor actor = access.require(request, false);
+        Actor actor = access.require(request);
         repo.contract(actor, id, false);
         return repo.versions(id);
     }
 
     public Map<String, Object> get(Actor request, String id) {
-        return detail(access.require(request, false), id);
+        return detail(access.require(request), id);
     }
 
     private Map<String, Object> detail(Actor actor, String id) {
@@ -89,7 +72,7 @@ public class HrService {
 
     @Transactional
     public Map<String, Object> save(Actor request, String id, Map<String, Object> body) {
-        Actor actor = access.require(request, true);
+        Actor actor = access.require(request);
         Db.fields(body, "employeeId", "title", "startsOn", "endsOn", "attachmentId", "recipients", "version");
         int version = Db.version(body);
         String employee = Db.required(body, "employeeId");
@@ -100,23 +83,14 @@ public class HrService {
         var end = ContractDates.date(body, "endsOn");
         if (end.isBefore(start)) throw ApiError.bad("INVALID_CONTRACT_DATE", "到期日不能早于开始日");
 
-        if (!(body.get("recipients") instanceof List<?> raw) || raw.isEmpty() || raw.size() > 50)
-            throw ApiError.bad("INVALID_RECIPIENTS", "请选择1至50名授权接收人");
-        var recipients = new TreeSet<String>();
-        for (Object value : raw) {
-            if (!(value instanceof String user) || !access.allowed(actor.company(), user, false))
-                throw invalidRecipient();
-            recipients.add(user);
-        }
+        var recipients = Set.of(actor.id());
+        if (body.containsKey("recipients") && !List.of(actor.id()).equals(body.get("recipients")))
+            throw ApiError.bad("INVALID_RECIPIENTS", "合同提醒仅发送至本公司管理账号");
 
-        // User locks precede attachment locks and serialize writes with grant revocation.
-        var people = new TreeSet<>(recipients);
-        people.add(actor.id());
-        people.add(employee);
+        // Serialize with account disablement and then recheck before archiving.
+        var people = new TreeSet<>(List.of(actor.id(), employee));
         for (String person : people) repo.lockEmployee(actor.company(), person, false);
-        access.require(actor, true);
-        for (String recipient : recipients)
-            if (!access.allowed(actor.company(), recipient, false)) throw invalidRecipient();
+        access.require(actor);
 
         if (id == null) {
             if (version != 0) throw ApiError.conflict();
@@ -139,7 +113,4 @@ public class HrService {
         return saved;
     }
 
-    private static ApiError invalidRecipient() {
-        return ApiError.bad("INVALID_RECIPIENTS", "接收人必须为有效授权人员");
-    }
 }

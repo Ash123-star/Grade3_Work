@@ -17,14 +17,6 @@ public class HrRepository {
         this.db = db;
     }
 
-    public boolean allowed(String company, String user, boolean manage) {
-        return db.count("""
-            SELECT count(*) FROM users u LEFT JOIN hr_grants g ON g.company_id=u.company_id AND g.user_id=u.id
-            WHERE u.company_id=? AND u.id=? AND u.status='ACTIVE' AND NOT u.must_change_password
-              AND (u.role='ADMIN' OR g.access='MANAGE' OR (NOT ? AND g.access='READ'))
-            """, company, user, manage) > 0;
-    }
-
     public void lockEmployee(String company, String id, boolean exclusive) {
         db.one("SELECT id FROM users WHERE company_id=? AND id=?" + (exclusive ? " FOR UPDATE" : " FOR SHARE"),
             company, id);
@@ -33,22 +25,13 @@ public class HrRepository {
     public List<Map<String, Object>> people(Actor actor, int cursor, int limit) {
         return db.rows("""
             SELECT u.id,u.name,u.department_id,dep.name department_name,u.business_position,u.status,
-              u.role='ADMIN' AS is_admin,COALESCE(d.duties,'') duties,COALESCE(d.version,0) duties_version,
-              COALESCE(g.access,'NONE') access,COALESCE(g.version,0) grant_version
+              u.id=? AS is_admin,COALESCE(d.duties,'') duties,COALESCE(d.version,0) duties_version,
+              CASE WHEN u.id=? THEN 'MANAGE' ELSE 'NONE' END access,0 AS grant_version
             FROM users u
             LEFT JOIN departments dep ON dep.id=u.department_id AND dep.company_id=u.company_id
             LEFT JOIN employee_duties d ON d.company_id=u.company_id AND d.employee_id=u.id
-            LEFT JOIN hr_grants g ON g.company_id=u.company_id AND g.user_id=u.id
             WHERE u.company_id=? ORDER BY u.name,u.id LIMIT ? OFFSET ?
-            """, actor.company(), limit, cursor);
-    }
-
-    public int saveGrant(String company, String employee, String level, int version) {
-        return version == 0
-            ? db.update("INSERT INTO hr_grants(company_id,user_id,access) VALUES (?,?,?) ON CONFLICT DO NOTHING",
-                company, employee, level)
-            : db.update("UPDATE hr_grants SET access=?,version=version+1 WHERE company_id=? AND user_id=? AND version=?",
-                level, company, employee, version);
+            """, actor.id(), actor.id(), actor.company(), limit, cursor);
     }
 
     public int saveDuties(String company, String employee, String duties, int version) {
@@ -142,7 +125,6 @@ public class HrRepository {
         return db.rows("""
             SELECT n.id,n.object_id,c.title,c.ends_on,n.created_at FROM notifications n
             JOIN employee_contracts c ON c.company_id=n.company_id AND c.id=n.object_id
-            JOIN contract_recipients r ON r.contract_id=c.id AND r.user_id=n.recipient_id
             WHERE n.company_id=? AND n.recipient_id=? AND n.type='CONTRACT_EXPIRY' ORDER BY n.sequence DESC LIMIT 100
             """, actor.company(), actor.id());
     }
@@ -159,21 +141,6 @@ public class HrRepository {
             INSERT INTO outbox_events(id,company_id,recipient_id,type,object_id,body,dedup_key)
             VALUES (?,?,?,'CONTRACT_EXPIRY',?,'{}',?) ON CONFLICT(dedup_key) DO NOTHING
             """, Db.id(), company, user, contract, key);
-    }
-
-    public void lockPendingReminders(String company, String user) {
-        db.rows("""
-            SELECT id FROM outbox_events WHERE company_id=? AND recipient_id=? AND type='CONTRACT_EXPIRY'
-              AND delivered_at IS NULL ORDER BY created_at FOR UPDATE
-            """, company, user);
-    }
-
-    public void discardReminders(String company, String user) {
-        db.update("DELETE FROM notifications WHERE company_id=? AND recipient_id=? AND type='CONTRACT_EXPIRY'", company, user);
-        db.update("""
-            UPDATE outbox_events SET delivered_at=now() WHERE company_id=? AND recipient_id=?
-              AND type='CONTRACT_EXPIRY' AND delivered_at IS NULL
-            """, company, user);
     }
 
     public void audit(Actor actor, String type, String id, Map<String, Object> metadata, String reason) {
