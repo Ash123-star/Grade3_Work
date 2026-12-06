@@ -462,6 +462,36 @@ class CommerceIntegrationTest {
             assertEquals("120.00",appended.path("balance").asText());
         } finally {db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
     }
+    @Test void separateGroupsRequireCompleteOrdersAndAnAuditedSnapshotDecision() throws Exception {
+        String first=createCustomer(admin),second=createCustomer(admin),root="/commerce/member-value/",adminId=userId(admin);
+        String header=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS);
+        String row="\n1,来源甲,2028/1/1,,2,0,0,010,,,仅甲地址,,,,会员,10,10,已完成,已支付,2020/1/1";
+        String other=row.replace("来源甲","来源乙").replace(",010,",",030,").replace("仅甲地址","仅乙地址");
+        String file=header+row+row.replace(",010,",",020,").replace(",,2,",",,3,")+other;
+        var a=Map.of("orderNo","010","memberProduct",true,"memberPaid","10");
+        var b=Map.of("orderNo","020","memberProduct",true,"memberPaid","10");
+        var c=Map.of("orderNo","030","memberProduct",true,"memberPaid","10");
+        var command=new java.util.HashMap<String,Object>(Map.of("completeHistory",true,"cutoffNote","合成原表","orders",List.of(a)));
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
+        try {
+            importValue(400,admin,root+first,file,command,"incomplete-group");
+            command.put("orders",List.of(a,b,c));importValue(400,admin,root+first,file,command,"mixed");
+            command.put("orders",List.of(a,b));importValue(400,admin,root+first,file,command,"source-conflict");
+            command.put("snapshot",Map.of("openingUsed","3","expiresOn","2028-01-01","reason"," "));
+            importValue(400,admin,root+first,file,command,"missing-reason");
+            command.put("snapshot",Map.of("openingUsed","3","expiresOn","2028-01-01","reason","已与来源凭据核实"));
+            importValue(400,admin,root+first,file.replace("已支付","支付未知"),command,"not-payment-override");
+            importValue(400,admin,root+first,file.replace(",030,",",010,"),command,"ambiguous-order");
+            assertEquals(0,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=?",company));
+            var applied=importValue(200,admin,root+first,file,command,"selected");
+            assertEquals("17.00",applied.path("balance").asText());
+            assertEquals(applied,importValue(200,admin,root+first,file,command,"selected"));
+            var evidence=db.one("SELECT source_rows::text AS rows,decisions->'snapshot'->>'reason' AS basis FROM member_value_sources WHERE customer_id=?",first);
+            assertFalse(evidence.get("rows").toString().contains("仅乙地址"));assertEquals("已与来源凭据核实",evidence.get("basis"));
+            command.remove("snapshot");command.put("orders",List.of(c));
+            assertEquals("8.00",importValue(200,admin,root+second,file,command,"other-group").path("balance").asText());
+        } finally {db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+    }
     private String userId(String token){return (String)db.one("SELECT user_id FROM sessions WHERE token_hash=?",Db.hash(token)).get("user_id");}
     private HttpRequest jsonCommand(String path,String token,Object body,String key)throws Exception{
         return request(path,token).header("Content-Type","application/json").header("Idempotency-Key",key)

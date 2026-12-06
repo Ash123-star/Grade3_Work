@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {onBeforeUnmount,ref} from 'vue';
+import {computed,onBeforeUnmount,ref} from 'vue';
 import {commerceApi,CommerceError,commerceErrorMessage,downloadCommerce} from './api';
 import MemberValueConfirm from './MemberValueConfirm.vue';
 
@@ -10,6 +10,9 @@ interface Order {
 const emit=defineEmits<{denied:[message:string]}>();
 const result=ref<{sourceRows:number;orders:Order[]}>(),busy=ref(false),error=ref('');
 const source=ref<File>();
+const selectedGroup=ref('');
+const groups=computed(()=>[...new Set(result.value?.orders.map(o=>o.userName)??[])]);
+const groupOrders=computed(()=>result.value?.orders.filter(o=>o.userName===selectedGroup.value)??[]);
 let current:AbortController|undefined;
 async function run(action:(signal:AbortSignal)=>Promise<void>){
   current?.abort();
@@ -24,13 +27,16 @@ async function run(action:(signal:AbortSignal)=>Promise<void>){
 }
 function choose(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value='';
-  current?.abort();result.value=undefined;source.value=undefined;error.value='';
+  current?.abort();result.value=undefined;source.value=undefined;selectedGroup.value='';error.value='';
   if(!file)return;
   if(file.size>1048576){error.value='文件大小上限为 1 MiB';return;}
   const body=new FormData();body.append('file',file);
   void run(async signal=>{
     const preview=await commerceApi<{sourceRows:number;orders:Order[]}>('/imports/member-orders/preview',signal,{},body);
-    if(!signal.aborted){result.value=preview;source.value=file;}
+    if(!signal.aborted){
+      result.value=preview;source.value=file;
+      if(groups.value.length===1)selectedGroup.value=groups.value[0];
+    }
   });
 }
 onBeforeUnmount(()=>current?.abort());
@@ -52,6 +58,10 @@ onBeforeUnmount(()=>current?.abort());
         </tr></tbody>
       </table>
     </div>
-    <MemberValueConfirm v-if="source" :file="source" :orders="result.orders" @denied="m=>{result=undefined;emit('denied',m)}"/>
+    <label v-if="groups.length>1">来源用户组<select v-model="selectedGroup">
+      <option value="">请选择要核对的来源用户</option>
+      <option v-for="g in groups" :key="g" :value="g" :disabled="!g">{{g||'缺少用户名'}}</option>
+    </select></label>
+    <MemberValueConfirm v-if="source&&selectedGroup" :key="selectedGroup" :file="source" :orders="groupOrders" @denied="m=>{result=undefined;emit('denied',m)}"/>
   </template>
 </template>

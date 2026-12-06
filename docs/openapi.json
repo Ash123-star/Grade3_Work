@@ -38100,6 +38100,23 @@
             "items" : {
               "$ref" : "#/components/schemas/MemberValueOrderDecision"
             }
+          },
+          "snapshot" : {
+            "$ref" : "#/components/schemas/MemberValueSnapshotDecision"
+          }
+        }
+      },
+      "MemberValueSnapshotDecision" : {
+        "type" : "object",
+        "properties" : {
+          "openingUsed" : {
+            "type" : "string"
+          },
+          "expiresOn" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
           }
         }
       },

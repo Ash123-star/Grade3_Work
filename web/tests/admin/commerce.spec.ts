@@ -368,14 +368,20 @@ test('会员原表真实服务核对后经营概览不变 @member-sheet-live', a
     const id='ledger-'+testInfo.project.name;
     // Replace the preview with a distinct source order for each real customer.
     await page.getByLabel('会员订单原表',{exact:true}).setInputFiles({name:'member.csv',mimeType:'text/csv',
-      buffer:Buffer.from((await template.text()).trimEnd()+'\n'+row.replace('000000000000000000001',id))});
+      buffer:Buffer.from((await template.text()).trimEnd()+'\n'+row.replace('000000000000000000001',id).replace(',,2000,',',,,')+'\n'+row.replace('合成客户','其他来源用户').replace('000000000000000000001','other-'+id))});
+    await expect(page.getByRole('button',{name:'核对客户并入账'})).toHaveCount(0);
+    await page.getByLabel('来源用户组').selectOption('合成客户');
     await page.getByRole('button',{name:'核对客户并入账'}).click();
     await page.getByLabel('客户名称',{exact:true}).fill(id);
     await page.getByRole('button',{name:'查找客户'}).click();
     await page.getByLabel('目标客户').selectOption(id);
     await page.getByRole('combobox',{name:id+' · 会员',exact:true}).selectOption('member');
+    await page.getByLabel('人工核对客户累计已省与期限').check();
+    await page.getByLabel('核实的累计已省（元）').fill('2000');
+    await page.getByLabel('核实的会员到期日（未知留空）').fill('2026-01-02');
+    await page.getByLabel('核对依据',{exact:true}).fill('合成完整历史已核对');
     await page.getByLabel('数据截止及核对说明').fill('合成完整历史');
-    await page.getByRole('checkbox',{name:/已核对本表/}).check();
+    await page.getByRole('checkbox',{name:/已核对本组/}).check();
     await page.getByRole('button',{name:'确认会员权益入账'}).click();
     await expect(page.getByText(/新增 1 笔；余额 8000.00 元/)).toBeVisible();
     await page.getByRole('button',{name:'权益流水',exact:true}).click();
@@ -385,6 +391,7 @@ test('会员原表真实服务核对后经营概览不变 @member-sheet-live', a
     const ledgerDownload=page.waitForEvent('download');
     await page.getByRole('button',{name:'导出查询结果'}).click();
     expect((await ledgerDownload).suggestedFilename()).toBe('会员权益流水.xlsx');
+    await page.screenshot({path:testInfo.outputPath('member-ledger-audit.png')});
   }
   await page.reload();
   await expect(result).toHaveCount(0);

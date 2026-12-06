@@ -31,7 +31,8 @@ public class MemberValueService implements cn.workpanel.module.commerce.api.Memb
     @Transactional
     public Map<String,Object> confirm(Actor request,String customer,String filename,byte[] file,MemberValueImport.Confirmation confirmation,String key){
         var a=actors.fresh(request);requireAdmin(a);
-        var rows=sheets.source(a,filename,file);var prepared=MemberValueImport.reconcile(rows,confirmation);
+        var rows=MemberValueImport.sourceGroup(sheets.source(a,filename,file),confirmation);
+        var prepared=MemberValueImport.reconcile(rows,confirmation);
         ledger.lockImport(a);ledger.lockCustomer(a,customer);a=actors.locked(a);requireAdmin(a);
         final Actor actor=a;String sha=Db.hash(file);
         return keys.execute(a,"MEMBER_VALUE_IMPORT",key,Map.of("customer",customer,"sha",sha,"decisions",confirmation),()->{
