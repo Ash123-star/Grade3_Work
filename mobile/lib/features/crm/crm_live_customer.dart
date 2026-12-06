@@ -207,7 +207,7 @@ class _CustomerContentState extends State<_CustomerContent> {
   Future<void> edit(CrmRow row) async {
     final saved = await widget.scope.open<CrmRow>(
       context,
-      _ProfileForm(widget.scope, profile: row),
+      _ProfileForm(widget.scope, profile: row, refreshDetail: refreshDetail),
     );
     if (!mounted || saved == null) return;
     widget.profileChanged();
@@ -526,7 +526,7 @@ class _CustomerContentState extends State<_CustomerContent> {
       ],
       crmSection(
         row['kind'] == 'ENTERPRISE' ? '企业资料' : '客户资料',
-        action: widget.scope.founder
+        action: widget.scope.founder && data['canEditProfile'] != false
             ? CrmButton('编辑档案', () => edit(row), plain: true)
             : row['status'] != 'ARCHIVED' &&
                   (data['editableFields'] as List? ?? []).any(

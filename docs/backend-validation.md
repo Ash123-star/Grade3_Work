@@ -6,6 +6,8 @@
 
 本地 Windows 工作树基于 `ca85807`，含 Web 草稿冲突修复；隔离数据库不使用生产客户数据。
 
+移动端创始人编辑冲突：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_release_entry_test.dart` 4/4，`flutter analyze --no-pub` 通过。HTTP 夹具验证新版联系人重排、远端改电话与本地改职务同时保留、核对后才提交及失权后清空。Windows 本机隔离 PostgreSQL 18 空库迁移至 V57，`mvn -B -f server/pom.xml -Dtest=CustomerIntegrationTest test` 21/21，验证详情中的编辑能力区分创始人与员工。未使用生产资料，未做真机签收。
+
 活动历史增量（基于 `1ed39bb`）：`scripts/test-backend.ps1 -Tests DeliveryIntegrationTest` 在新建数据库迁移至 V56，8/8 通过。HTTP 覆盖独立登记后明确关联、部分失败回滚、去重名单、跨租户和权限边界；重放无重复审计、原日期/标题/交付状态不变。`npm run test:e2e -- activities.spec.ts --workers=2` 桌面和窄屏合计 6/6，通过的是浏览器契约夹具（包含 409 后丢弃过期选择），不是生产业务数据。Web 生产构建及 OpenSpec 严格校验 54/54 通过。
 
 | 检查 | 结果及边界 |

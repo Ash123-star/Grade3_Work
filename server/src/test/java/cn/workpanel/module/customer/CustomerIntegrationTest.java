@@ -244,6 +244,8 @@ class CustomerIntegrationTest {
         call(403,"POST",rp+"/decision","secondFounder",decision,null);
         call(200,"POST",rp+"/decision","colleague",decision,null);
         var detail=call(200,"GET",path,"employee",null,null);
+        assertFalse(detail.path("canEditProfile").asBoolean(true));
+        assertTrue(call(200,"GET",path,"secondFounder",null,null).path("canEditProfile").asBoolean());
         assertFalse(detail.path("canAppendProgress").asBoolean(true));
         assertFalse(detail.path("canProposeEntry").asBoolean(true));
         assertTrue(detail.path("customer").has("phone"));assertFalse(detail.path("customer").has("email"));
