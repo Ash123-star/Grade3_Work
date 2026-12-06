@@ -16,6 +16,11 @@ public final class CustomerSharing {
     }
     private CustomerSharing() {}
     public static boolean founder(Actor a) { return "FOUNDER".equals(a.role()); }
+    public static boolean allowsFollowup(String resource) {
+        return resource.startsWith("field:") && !resource.equals("field:name")
+            || resource.startsWith("contact:") || resource.startsWith("entry:") || resource.startsWith("progress:")
+            || Set.of("collection:entries","collection:progress").contains(resource);
+    }
     public static void requireFounder(Actor a) { if(!founder(a)) throw ApiError.forbidden(); }
     public static Map<String,Object> project(Map<String,Object> customer,Set<String> grants) {
         var result=new LinkedHashMap<String,Object>();
@@ -50,7 +55,7 @@ public final class CustomerSharing {
     public static Set<String> requestable(Object raw) {
         var items=resources(raw);
         if(items.isEmpty()||items.stream().anyMatch(k->!(k.startsWith("field:")&&FIELDS.contains(k.substring(6)))
-                &&!Set.of("collection:entries","collection:progress").contains(k)))
+                &&!Set.of("collection:entries","collection:progress","collection:memberSummary","collection:memberHistory").contains(k)))
             throw ApiError.bad("INVALID_RESOURCES","请选择可申请的资料类别");
         return items;
     }

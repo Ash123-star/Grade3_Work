@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {onBeforeUnmount,ref} from 'vue';
 import {commerceApi,CommerceError,commerceErrorMessage,downloadCommerce} from './api';
+import MemberValueConfirm from './MemberValueConfirm.vue';
 
 interface Order {
   orderId:string; rows:number[]; products:string[]; userName:string;
@@ -8,6 +9,7 @@ interface Order {
 }
 const emit=defineEmits<{denied:[message:string]}>();
 const result=ref<{sourceRows:number;orders:Order[]}>(),busy=ref(false),error=ref('');
+const source=ref<File>();
 let current:AbortController|undefined;
 async function run(action:(signal:AbortSignal)=>Promise<void>){
   current?.abort();
@@ -22,13 +24,13 @@ async function run(action:(signal:AbortSignal)=>Promise<void>){
 }
 function choose(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value='';
-  current?.abort();result.value=undefined;error.value='';
+  current?.abort();result.value=undefined;source.value=undefined;error.value='';
   if(!file)return;
   if(file.size>1048576){error.value='文件大小上限为 1 MiB';return;}
   const body=new FormData();body.append('file',file);
   void run(async signal=>{
     const preview=await commerceApi<{sourceRows:number;orders:Order[]}>('/imports/member-orders/preview',signal,{},body);
-    if(!signal.aborted)result.value=preview;
+    if(!signal.aborted){result.value=preview;source.value=file;}
   });
 }
 onBeforeUnmount(()=>current?.abort());
@@ -50,5 +52,6 @@ onBeforeUnmount(()=>current?.abort());
         </tr></tbody>
       </table>
     </div>
+    <MemberValueConfirm v-if="source" :file="source" :orders="result.orders" @denied="m=>{result=undefined;emit('denied',m)}"/>
   </template>
 </template>

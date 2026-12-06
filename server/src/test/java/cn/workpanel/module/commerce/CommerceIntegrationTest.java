@@ -362,6 +362,119 @@ class CommerceIntegrationTest {
         return decode(status,http.send(request("/commerce/imports/"+kind+"/preview",token).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString()));
     }
 
+    @Test void memberValueIsTenantScopedConservesMoneyAndRechecksGrantsOnReplay()throws Exception{
+        String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
+        String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
+            +"\n1,合成客户,2020/1/1,,2000,0,0,001,,,,,,,会员,10000,10000,已完成,已支付,2020/1/1";
+        var confirm=Map.of("completeHistory",true,"cutoffNote","隔离测试历史完整","orders",
+            List.of(Map.of("orderNo","001","memberProduct",true,"memberPaid","10000.00")));
+        var debit=Map.of("amount","500.00","businessAt",ORDERED,"type","SERVICE","content","合成服务","quantity",1,"reason","兑现服务");
+        importValue(403,admin,root,csv,confirm,"unauthorized");
+        String adminId=userId(admin),employeeId=userId(employee);
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
+        try{
+            importValue(409,admin,root,csv.replace(",,2000,",",,12000,"),confirm,"incomplete");
+            assertEquals(0,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=?",company));
+            var first=importValue(200,admin,root,csv,confirm,"init");
+            assertEquals("8000.00",first.path("balance").asText());
+            assertEquals("2020-01-01",first.path("expiresOn").asText());
+            assertEquals(first,importValue(200,admin,root,csv,confirm,"init"));
+            assertEquals(0,importValue(200,admin,root,csv,confirm,"new-key").path("applied").asInt());
+            assertEquals(0,importValue(200,admin,root,csv+"\n",confirm,"new-file").path("applied").asInt());
+            importValue(409,admin,root,csv.replace("已完成","已支付"),confirm,"changed");
+            importValue(409,admin,"/commerce/member-value/"+createCustomer(admin),csv,confirm,"other-customer");
+            get(403,root,employee);get(403,root,otherAdmin);
+            String window=Db.id();
+            db.update("""
+                INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,reason,starts_at)
+                VALUES (?,?,?,?,?,'合成测试',now()-interval '2 days')
+                """,window,company,customer,employeeId,adminId);
+            db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,'collection:memberSummary')",window);
+            var detail=get(200,"/customers/"+customer,employee);
+            assertEquals("8000.00",detail.at("/memberValue/balance").asText());
+            assertFalse(detail.at("/memberValue/canDebit").asBoolean(true));
+            assertFalse(detail.path("canAppendProgress").asBoolean(true));
+            get(403,root+"/entries",employee);
+            decode(403,http.send(jsonCommand(root+"/debits",employee,debit,"spend"),HttpResponse.BodyHandlers.ofString()));
+            db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,'collection:memberDebit')",window);
+            assertTrue(get(200,"/customers/"+customer,employee).at("/memberValue/canDebit").asBoolean());
+            var order=jsonCommand(root+"/debits",employee,debit,"spend");
+            var paid=decode(200,http.send(order,HttpResponse.BodyHandlers.ofString()));
+            assertEquals("7500.00",paid.path("balance").asText());
+            assertEquals(paid,decode(200,http.send(order,HttpResponse.BodyHandlers.ofString())));
+            String reversal=root+"/debits/"+paid.path("id").asText()+"/reversal";
+            decode(403,http.send(jsonCommand(reversal,employee,Map.of("reason","合成冲正"),"bad"),HttpResponse.BodyHandlers.ofString()));
+            var high=new java.util.HashMap<>(debit);high.put("amount","7000");
+            var t1=http.sendAsync(jsonCommand(root+"/debits",employee,high,"concurrent-a"),HttpResponse.BodyHandlers.ofString());
+            var t2=http.sendAsync(jsonCommand(root+"/debits",employee,high,"concurrent-b"),HttpResponse.BodyHandlers.ofString());
+            assertEquals(List.of(200,409),java.util.stream.Stream.of(t1.get().statusCode(),t2.get().statusCode()).sorted().toList());
+            assertEquals("500.00",get(200,root,admin).path("balance").asText());
+            var reversed=decode(200,http.send(jsonCommand(reversal,admin,Map.of("reason","合成冲正"),"reverse"),HttpResponse.BodyHandlers.ofString()));
+            assertEquals("1000.00",reversed.path("balance").asText());
+            decode(409,http.send(jsonCommand(reversal,admin,Map.of("reason","重复"),"twice"),HttpResponse.BodyHandlers.ofString()));
+            assertEquals(5,get(200,root+"/entries",admin).size());
+            String audit="/commerce/member-value-audit";
+            assertEquals(2,get(200,audit+"?kind=DEBIT&actorId="+employeeId+"&customerId="+customer,admin).size());
+            assertEquals(0,get(200,audit+"?from=2040-01-01",admin).size());
+            get(400,audit+"?from=2040-01-01&to=2030-01-01",admin);
+            get(403,audit,employee);get(403,audit+"/export",employee);
+            var csvAudit=http.send(request(audit+"/export?kind=REVERSAL&format=csv",admin).GET().build(),HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,csvAudit.statusCode());assertEquals(2,csvAudit.body().lines().count());
+            assertTrue(csvAudit.body().contains("合成冲正"));
+            assertEquals(9000,db.count("SELECT sum(amount)::bigint FROM member_value_allocations WHERE company_id=?",company));
+            db.update("DELETE FROM customer_share_items WHERE window_id=?",window);
+            db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,'collection:memberHistory')",window);
+            var historyOnly=get(200,"/customers/"+customer,employee);
+            assertTrue(historyOnly.path("canReadMemberHistory").asBoolean());
+            assertFalse(historyOnly.has("memberValue"));
+            var entries=get(200,root+"/entries",employee);
+            assertEquals(5,entries.size());assertFalse(entries.get(0).has("balanceAfter"));
+            get(403,root,employee);
+            db.update("UPDATE customer_share_windows SET ends_at=now()-interval '1 minute' WHERE id=?",window);
+            get(403,root+"/entries",employee);
+            decode(403,http.send(order,HttpResponse.BodyHandlers.ofString()));get(403,root,employee);
+            assertEquals("1000.00",get(200,root,admin).path("balance").asText());
+        }finally{db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+    }
+    @Test void memberOpeningAllocatesOldestCreditFirstAndLaterBatchOnlyAddsNewCredit() throws Exception {
+        String customer=createCustomer(admin),root="/commerce/member-value/"+customer,adminId=userId(admin);
+        String header=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS);
+        String early="\n1,合成客户,2020/1/1,,60,0,0,010,,,,,,,会员,40,40,已完成,已支付,2020/1/1";
+        String later="\n2,合成客户,2020/1/1,,60,0,0,020,,,,,,,会员,70,70,已完成,已支付,2020/1/2";
+        var a=Map.of("orderNo","010","memberProduct",true,"memberPaid","40");
+        var b=Map.of("orderNo","020","memberProduct",true,"memberPaid","70");
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
+        try {
+            var opening=importValue(200,admin,root,header+later+early,Map.of("completeHistory",true,"cutoffNote","初始完整历史","orders",List.of(b,a)),"opening");
+            assertEquals("50.00",opening.path("balance").asText());
+            var allocations=db.rows("""
+                SELECT credit.order_no,p.amount::text AS amount FROM member_value_allocations p
+                JOIN member_value_entries credit ON credit.id=p.credit_id
+                WHERE p.customer_id=? ORDER BY credit.order_no
+                """,customer);
+            assertEquals(List.of(Map.of("order_no","010","amount","40.00"),Map.of("order_no","020","amount","20.00")),allocations);
+            String next=later.replace(",020,",",030,").replace("2020/1/2","2020/1/3");
+            var c=Map.of("orderNo","030","memberProduct",true,"memberPaid","70");
+            var appended=importValue(200,admin,root,header+(early+next).replace(",,60,",",,65,"),
+                Map.of("completeHistory",false,"cutoffNote","含重复历史与新增订单","orders",List.of(a,c)),"append");
+            assertEquals(1,appended.path("applied").asInt());assertFalse(appended.path("openingCreated").asBoolean(true));
+            assertEquals("65.00",appended.path("sourceUsed").asText());assertEquals("60.00",appended.path("used").asText());
+            assertEquals("120.00",appended.path("balance").asText());
+        } finally {db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+    }
+    private String userId(String token){return (String)db.one("SELECT user_id FROM sessions WHERE token_hash=?",Db.hash(token)).get("user_id");}
+    private HttpRequest jsonCommand(String path,String token,Object body,String key)throws Exception{
+        return request(path,token).header("Content-Type","application/json").header("Idempotency-Key",key)
+            .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
+    }
+    private JsonNode importValue(int status,String token,String root,String csv,Object confirm,String key)throws Exception{
+        String b="ledger-"+Db.id();
+        String parts="--"+b+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"source.csv\"\r\nContent-Type: text/csv\r\n\r\n"+csv
+            +"\r\n--"+b+"\r\nContent-Disposition: form-data; name=\"confirmation\"\r\nContent-Type: application/json\r\n\r\n"+json.writeValueAsString(confirm)+"\r\n--"+b+"--\r\n";
+        return decode(status,http.send(request(root+"/imports",token).header("Idempotency-Key",key)
+            .header("Content-Type","multipart/form-data; boundary="+b).POST(HttpRequest.BodyPublishers.ofString(parts)).build(),HttpResponse.BodyHandlers.ofString()));
+    }
+
     private JsonNode confirmOrders(int status,String id,String token,boolean skip,String key)throws Exception{
         var req=request("/commerce/imports/orders/"+id+"/confirm",token).header("Content-Type","application/json").header("Idempotency-Key",key)
             .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("skipInvalid",skip)))).build();
@@ -373,6 +486,12 @@ class CommerceIntegrationTest {
         var response = http.send(request("/openapi", null).GET().build(), HttpResponse.BodyHandlers.ofString());
         var openapi = decode(200, response);
         var paths = openapi.path("paths");
+        assertEquals("#/components/schemas/MemberValueConfirmation", paths.path("/api/commerce/member-value/{customer}/imports")
+            .at("/post/requestBody/content/multipart~1form-data/schema/properties/confirmation/$ref").asText());
+        assertEquals("#/components/schemas/Confirmation", paths.path("/api/customers/imports/{id}/confirm")
+            .at("/post/requestBody/content/application~1json/schema/$ref").asText());
+        assertTrue(openapi.at("/components/schemas/Confirmation/properties").has("skipInvalid"));
+        assertTrue(openapi.at("/components/schemas/MemberValueConfirmation/properties").has("orders"));
         assertEquals("#/components/schemas/MemberSourcePreview", paths.path("/api/commerce/imports/member-orders/preview")
             .at("/post/responses/200/content/application~1json/schema/$ref").asText());
         var imports = paths.path("/api/commerce/imports").path("post");

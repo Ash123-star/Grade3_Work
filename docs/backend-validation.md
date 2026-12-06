@@ -28,7 +28,9 @@
 
 同批 Web 构建、后端打包及 OpenSpec 严格校验（54/54）通过。Admin Playwright `hr.spec.ts` 桌面/窄屏 16/16，含 409 后人工对照并重提。`hr-draft-live.spec.ts --workers=1` 在上述隔离环境另跑 2/2，浏览器经真实 API 完成登录、填写及回读；两个视口共用临时库，非安卓真机。运行时 OpenAPI 的草稿 GET/PUT 已同步到静态契约。
 
-金额导入及台账、合同文件生成与签署状态、正式管理账号及私有 OSS 仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
+会员台账（V59，基于 `c05138c`）：Windows 隔离 PostgreSQL 18 / Redis，`CommerceIntegrationTest,MemberOrderSheetTest,SpreadsheetFilesTest,CustomerIntegrationTest` 41/41 通过。合成订单实付 10000、期初已用 2000，余额 8000；到期后扣 500 余 7500；两笔并发 7000 仅一笔成功。跨批测试验证期初按先后两笔分摊、重复订单跳过、来源已省变化不重复扣款。另验失权拒绝重放、明细权限不返回余额、全额冲正及管理员导出。真实隔离浏览器使用两个合成客户跑 `@member-sheet-live`，桌面/窄屏 2/2 完成预检、手选客户、确认、查看流水并下载 XLSX；Flutter HTTP 夹具 `crm_sharing_test.dart` 15/15、分析通过。旧七列导入和次数权益未迁移、未删除。
+
+本机该批全库首次运行非全绿：有 Neo4j 不可用、PostgreSQL 连接耗尽，以及反向日期筛选错误；日期错误已修复并由定向集覆盖，不以定向通过替代全库。多客户混合源表、人工差额补正、参与记录与扣款联动、合同文件及签署状态、正式管理账号和私有 OSS 仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
 
 移动员工修改申请增量：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart` 在 Windows 上通过 12/12 项。新增用例覆盖 409 后保留已改值、同步未改值并要求人工核对，字段失权而客户仍可见，授权到期关闭已展开的日期弹层，以及联系人重排后仍修改原 ID。这是 HTTP 契约夹具，不是生产写入或真机验收。
 

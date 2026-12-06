@@ -1,0 +1,119 @@
+package cn.workpanel.module.commerce.infrastructure;
+
+import cn.workpanel.core.*;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class MemberValueRepository {
+    private final Db db;
+    public MemberValueRepository(Db db){this.db=db;}
+    public void lockCustomer(Actor a,String customer){
+        var row=db.one("SELECT status FROM customers WHERE company_id=? AND id=? FOR UPDATE",a.company(),customer);
+        if(!"ACTIVE".equals(row.get("status")))throw new ApiError(409,"CUSTOMER_ARCHIVED","客户已归档");
+    }
+    public void lockImport(Actor a){
+        db.one("SELECT pg_advisory_xact_lock(hashtextextended(?,0))","member-value-import:"+a.company());
+    }
+    public boolean createAccount(Actor a,String customer,LocalDate end){
+        return db.update("INSERT INTO member_value_accounts VALUES (?,?,?) ON CONFLICT DO NOTHING",a.company(),customer,end)==1;
+    }
+    public String source(Actor a,String customer,String sha,String note,Object rows,Object decisions){
+        String id=Db.id();
+        db.update("""
+            INSERT INTO member_value_sources(id,company_id,customer_id,sha256,actor_id,cutoff_note,source_rows,decisions)
+            VALUES (?,?,?,?,?,?,?::jsonb,?::jsonb)
+            """,id,a.company(),customer,sha,a.id(),note,db.write(rows),db.write(decisions));
+        return id;
+    }
+    public List<Map<String,Object>> previousSource(Actor a,String customer,String sha,Object decisions){
+        return db.rows("SELECT id,decisions=?::jsonb AS same FROM member_value_sources WHERE company_id=? AND customer_id=? AND sha256=?",
+            db.write(decisions),a.company(),customer,sha);
+    }
+    public List<Map<String,Object>> findOrder(Actor a,String no){
+        return db.rows("SELECT customer_id,order_hash FROM member_value_entries WHERE company_id=? AND order_no=?",a.company(),no);
+    }
+    public Map<String,Object> summary(Actor a,String customer){
+        return findSummary(a,customer).orElseThrow(ApiError::notFound);
+    }
+    public Optional<Map<String,Object>> findSummary(Actor a,String customer){
+        return db.rows("""
+            SELECT s.customer_id AS "customerId",s.expires_on::text AS "expiresOn",v.total::text AS "total",
+                v.used::text AS "used",(v.total-v.used)::text AS "balance" FROM member_value_accounts s
+            CROSS JOIN LATERAL (SELECT coalesce(sum(amount) FILTER (WHERE kind='CREDIT'),0.00) AS total,
+              coalesce(sum(CASE WHEN kind IN ('OPENING_USED','DEBIT') THEN amount WHEN kind='REVERSAL' THEN -amount ELSE 0.00 END),0.00) AS used
+              FROM member_value_entries e WHERE (e.company_id,e.customer_id)=(s.company_id,s.customer_id)) v
+            WHERE s.company_id=? AND s.customer_id=?
+            """,a.company(),customer).stream().findFirst();
+    }
+    public BigDecimal balance(Actor a,String customer){return new BigDecimal(Db.str(summary(a,customer),"balance"));}
+    public record Entry(String kind, BigDecimal amount, BigDecimal before, BigDecimal after, OffsetDateTime occurred,
+                        Object detail,String key,String source,String order,String hash,String original){}
+    public String append(Actor a,String customer,Entry e){
+        String id=Db.id();
+        db.update("""
+            INSERT INTO member_value_entries(id,company_id,customer_id,kind,amount,balance_before,balance_after,actor_id,
+                actor_name,business_at,detail,request_key,source_id,order_no,order_hash,reversal_of)
+            SELECT ?,?,?,?,?,?,?,id,name,?,?::jsonb,?,?,?,?,? FROM users WHERE company_id=? AND id=?
+            """,id,a.company(),customer,e.kind(),e.amount(),e.before(),e.after(),e.occurred(),db.write(e.detail()),e.key(),
+            e.source(),e.order(),e.hash(),e.original(),a.company(),a.id());
+        return id;
+    }
+    public Map<String,Object> debit(Actor a,String customer,String id){
+        return db.one("""
+            SELECT d.amount, EXISTS(SELECT 1 FROM member_value_entries r WHERE r.reversal_of=d.id) AS reversed
+            FROM member_value_entries d WHERE company_id=? AND customer_id=? AND id=? AND kind='DEBIT'
+            """,a.company(),customer,id);
+    }
+    public void allocate(Actor a,String customer,String entry,BigDecimal remaining){
+        if(remaining.signum()==0)return;
+        var orders=db.rows("""
+            SELECT e.id,e.amount-coalesce(sum(p.amount),0) AS available FROM member_value_entries e
+            LEFT JOIN member_value_allocations p ON p.credit_id=e.id WHERE e.company_id=? AND e.customer_id=? AND e.kind='CREDIT'
+            GROUP BY e.id HAVING e.amount>coalesce(sum(p.amount),0) ORDER BY e.business_at,e.created_at,e.id
+            """,a.company(),customer);
+        for(var order:orders){
+            var part=remaining.min((BigDecimal)order.get("available"));
+            db.update("INSERT INTO member_value_allocations VALUES (?,?,?,?,?)",a.company(),customer,entry,order.get("id"),part);
+            remaining=remaining.subtract(part);if(remaining.signum()==0)return;
+        }
+        throw new IllegalStateException("Member ledger allocation imbalance");
+    }
+    public void reverseAllocation(Actor a,String customer,String reversal,String debit){
+        db.update("""
+            INSERT INTO member_value_allocations SELECT company_id,customer_id,?,credit_id,-amount
+            FROM member_value_allocations WHERE company_id=? AND customer_id=? AND entry_id=?
+            """,reversal,a.company(),customer,debit);
+    }
+    public List<Map<String,Object>> entries(Actor a,String customer,int cursor,int limit){
+        return db.rows("""
+            SELECT id,kind,amount::text,"balance_before"::text AS "balanceBefore",balance_after::text AS "balanceAfter",
+                actor_name AS "actorName",business_at AS "businessAt",created_at AS "createdAt",detail,
+                reversal_of AS "reversalOf" FROM member_value_entries
+            WHERE company_id=? AND customer_id=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?
+            """,a.company(),customer,limit,cursor);
+    }
+    public List<Map<String,Object>> audit(Actor a,String customer,String actor,String kind,LocalDate from,LocalDate to,int cursor,int limit){
+        var sql=new StringBuilder("""
+            SELECT e.id,e.customer_id AS "customerId",c.name AS "customerName",e.kind,e.amount::text,
+              e.balance_before::text AS "balanceBefore",e.balance_after::text AS "balanceAfter",e.actor_id AS "actorId",
+              e.actor_name AS "actorName",e.business_at AS "businessAt",e.created_at AS "createdAt",
+              e.detail->>'content' AS content,e.detail->>'quantity' AS quantity,e.detail->>'reason' AS reason,
+              e.order_no AS "orderNo",e.reversal_of AS "reversalOf",
+              EXISTS(SELECT 1 FROM member_value_entries r WHERE r.reversal_of=e.id) AS reversed
+            FROM member_value_entries e JOIN customers c ON (c.company_id,c.id)=(e.company_id,e.customer_id)
+            WHERE e.company_id=?
+            """);
+        var args=new ArrayList<Object>();args.add(a.company());
+        if(customer!=null&&!customer.isBlank()){sql.append(" AND e.customer_id=?");args.add(customer);}
+        if(actor!=null&&!actor.isBlank()){sql.append(" AND e.actor_id=?");args.add(actor);}
+        if(kind!=null&&!kind.isBlank()){sql.append(" AND e.kind=?");args.add(kind);}
+        var zone=ZoneId.of("Asia/Shanghai");
+        if(from!=null){sql.append(" AND e.business_at>=?");args.add(from.atStartOfDay(zone).toOffsetDateTime());}
+        if(to!=null){sql.append(" AND e.business_at<?");args.add(to.plusDays(1).atStartOfDay(zone).toOffsetDateTime());}
+        sql.append(" ORDER BY e.created_at DESC,e.id LIMIT ? OFFSET ?");args.add(limit);args.add(cursor);
+        return db.rows(sql.toString(),args.toArray());
+    }
+}

@@ -40,6 +40,13 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 `GET /api/commerce/imports/member-orders/template?format=xlsx|csv` 和 `POST /api/commerce/imports/member-orders/preview`（multipart `file`）仅允许指定 Web 管理员。二十列原表按表头读取，最多 1 MiB / 500 行；结果为 `sourceRows` 与 `orders`，包含来源行号、文本订单编号、商品、实付、来源累计已省及待核对项，不含收货资料。金额冲突或不可用为 `null`。预检不确认客户、会员身份或额度，不修改原七列导入或 JSON 接口。无权限 403，表头或数值编号不安全 400，文件超限 413。
 
+`/api/commerce/member-value/{customer}` 面向已人工确认的单个客户，金额为人民币十进制字符串。以下写操作均要求 `Idempotency-Key`，同键不同内容或余额/归属冲突 409；权限 403、缺账户 404 或输入错误 400。无客户端余额与版本参数。
+
+- `POST /imports`：指定管理员；multipart `file` 与 JSON `confirmation={completeHistory,cutoffNote,orders:[{orderNo,memberProduct,memberPaid}]}`。单客户原表须每单明确分类；混合订单填已确认的会员实付分摊。初次历史不全或累计已省大于有效实付拒绝整笔；后续快照不覆盖已用。回执含 `sourceId/applied/openingCreated/sourceUsed/total/used/balance/expiresOn`。当前不自动匹配重名或更新到期日。
+- `GET` 根路径为金额摘要；`GET /entries?cursor=0&limit=50` 为独立明细授权，均不返回原始收货资料。新服务端在 CRM 详情返回 `memberValueEnabled`，已有账户按权限分别附 `memberValue` 和 `canReadMemberHistory`。仅有明细授权时流水不返回变动前后余额，手机也不显示摘要和扣减入口。
+- `POST /debits`：有效客户消费授权（不是只读授权）；输入 `amount/businessAt/type/content/quantity/reason`，类型 `ACTIVITY/SERVICE/GOODS/OTHER`。事务校验余额，返回 `id/balance`。`POST /debits/{id}/reversal`：仅指定管理员，`{reason}` 全额冲正一次。两者均保留操作人、余额与原单分摊，非现金退款。
+- 客户详情 `memberValue.canDebit` 仅对当前直接扣减授权为真。金额类范围本身不授予跟进写入。指定管理员另可用 `GET /api/commerce/member-value-audit` 和 `GET /api/commerce/member-value-audit/export` 核查、导出；两口共用 `customerId/actorId/kind/from/to`（上海业务日期，含首末两日）。查询使用 `cursor/limit`，导出 `format=xlsx|csv`，超过 2000 行须缩小条件，不静默截断。
+
 Web 管理后台的「商城经营」栏目对应 `/commerce`，也可用该地址直接进入，复用原有后台登录。商城管理接口要求已改初始密码的 ACTIVE ADMIN，公司取自会话。例外仅为`GET /api/commerce/orders`：ACTIVE且已改密的FOUNDER可指定本公司customerId回查关联订单，不得省略客户或使用externalMemberId；未绑定会员为空页。导入、概览、会员目录、批次和导出仍仅ADMIN。会话失效401，角色/待确认账号403，不可见客户或批次404。接口成功响应禁止缓存。关联 Issue #107 及 [OpenSpec](../openspec/changes/phase2-commerce-overview/specs/commerce-overview/spec.md)。
 
 本地启动 Web 时将 `VITE_API_TARGET` 指向已运行并完成迁移的本地后端，并把实际 Vite 源加入后端 `CORS_ORIGINS`（如 `http://127.0.0.1:5173`）。登录后可在 `/commerce` 操作。

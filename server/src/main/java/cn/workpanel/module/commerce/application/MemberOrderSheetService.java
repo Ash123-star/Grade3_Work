@@ -22,9 +22,12 @@ public class MemberOrderSheetService {
         return SpreadsheetFiles.write("会员订单原表",format,MemberOrderSheet.HEADERS,List.of());
     }
     public MemberOrderSheet.Preview preview(Actor actor,String name,byte[] bytes){
+        return MemberOrderSheet.preview(source(actor,name,bytes));
+    }
+    public List<MemberOrderSheet.Source> source(Actor actor,String name,byte[] bytes){
         require(actor);
         if(name==null||name.isBlank()||name.length()>255)throw ApiError.bad("INVALID_IMPORT_FILE","文件名无效");
         if(bytes.length>1024*1024)throw new ApiError(413,"COMMERCE_FILE_TOO_LARGE","文件上限为1 MiB");
-        return MemberOrderSheet.preview(MemberOrderSheet.rows(SpreadsheetFiles.read(name,bytes,TYPES)));
+        return MemberOrderSheet.rows(SpreadsheetFiles.read(name,bytes,TYPES));
     }
 }

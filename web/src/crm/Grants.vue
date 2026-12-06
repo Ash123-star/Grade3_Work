@@ -20,7 +20,7 @@ const notice = ref('');
 
 const holders = computed(() => [...new Map(rows.value.map(row => [row.recipientId, row])).values()]);
 const groups = computed<Record<string, Record<string, string>>>(() => ({
-  集合: collections,
+  集合: {...collections,'collection:memberDebit':'允许登记会员消费'},
   基础字段: Object.fromEntries(Object.entries(labels)
     .filter(([key]) => !['title', 'content'].includes(key)
       && (props.data.customer.kind === 'ENTERPRISE'
