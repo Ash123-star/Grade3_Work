@@ -8,9 +8,12 @@ const lifetime=new AbortController(),key=commandKey();
 onBeforeUnmount(()=>lifetime.abort());
 const search=ref(''),customers=ref<{id:string;name:string}[]>([]),customer=ref(''),note=ref('');
 const confirmed=ref(false),busy=ref(false),error=ref(''),opened=ref(false);
+const override=ref(false),used=ref(''),expires=ref(''),basis=ref('');
 const result=ref<{sourceId:string;balance:string;sourceUsed:string;used:string;applied:number}>();
 const choices=ref(props.orders.map(o=>({orderNo:o.orderId,choice:'',amount:o.products.length===1?o.paidAmount??'':''})));
-const blocked=computed(()=>props.orders.some(o=>o.issues.some(i=>i!=='多商品订单须确认会员实付分摊')));
+const snapshotIssues=new Set(['同单会员到期日不一致','会员到期日无法识别','同单会员权益已省金额不一致','会员权益已省金额须为非负金额，最多两位小数']);
+const needsDecision=computed(()=>props.orders.some(o=>o.issues.some(i=>snapshotIssues.has(i))));
+const blocked=computed(()=>props.orders.some(o=>o.issues.some(i=>i!=='多商品订单须确认会员实付分摊'&&!snapshotIssues.has(i))));
 async function run(fn:()=>Promise<void>){
   if(busy.value)return;
   busy.value=true;error.value='';
@@ -32,9 +35,10 @@ function find(){
   });
 }
 function save(){
-  if(!confirmed.value||!customer.value||blocked.value)return;
+  if(!confirmed.value||!customer.value||blocked.value||(needsDecision.value&&!override.value))return;
   void run(async()=>{
-    const confirmation={completeHistory:confirmed.value,cutoffNote:note.value,orders:choices.value.map(o=>({
+    const confirmation={completeHistory:confirmed.value,cutoffNote:note.value,
+      ...(override.value?{snapshot:{openingUsed:used.value,expiresOn:expires.value,reason:basis.value}}:{}),orders:choices.value.map(o=>({
       orderNo:o.orderNo,memberProduct:o.choice==='member',memberPaid:o.choice==='member'?o.amount:'0'
     }))};
     const body=new FormData();body.append('file',props.file);
@@ -54,9 +58,16 @@ function save(){
           <label>{{o.orderNo}} · {{props.orders[i].products.join('、')}}<select v-model="o.choice" required><option value="">请选择</option><option value="member">有效会员购买</option><option value="exclude">非会员或非有效支付</option></select></label>
           <label v-if="o.choice==='member'">会员实付（元）<input v-model="o.amount" required inputmode="decimal" pattern="[0-9]{1,14}(\.[0-9]{1,2})?"></label>
         </div>
+        <label><input type="checkbox" v-model="override">人工核对客户累计已省与期限</label>
+        <template v-if="override">
+          <label>核实的累计已省（元）<input v-model="used" required inputmode="decimal" pattern="[0-9]{1,14}(\.[0-9]{1,2})?"></label>
+          <label>核实的会员到期日（未知留空）<input type="date" v-model="expires"></label>
+          <label>核对依据<textarea v-model.trim="basis" maxlength="500" required/></label>
+        </template>
+        <p v-if="needsDecision&&!override" role="status">该组累计已省或期限有待核对项。</p>
         <label>数据截止及核对说明<textarea v-model.trim="note" maxlength="500" required/></label>
-        <label><input v-model="confirmed" type="checkbox" required>已核对本表均属于所选客户；首次接入已包含完整会员购买历史及期初累计已省</label>
-        <button :disabled="!confirmed||!customer">确认会员权益入账</button>
+        <label><input v-model="confirmed" type="checkbox" required>已核对本组全部订单均属于所选客户；首次接入已包含完整会员购买历史及期初累计已省</label>
+        <button :disabled="!confirmed||!customer||(needsDecision&&!override)">确认会员权益入账</button>
       </fieldset></form>
     </template>
     <p v-else role="status">入账回执 {{result.sourceId}}，新增 {{result.applied}} 笔；余额 {{result.balance}} 元。来源累计已省 {{result.sourceUsed}} 元，本地累计已用 {{result.used}} 元。</p>

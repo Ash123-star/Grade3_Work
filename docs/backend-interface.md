@@ -42,7 +42,7 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 `/api/commerce/member-value/{customer}` 面向已人工确认的单个客户，金额为人民币十进制字符串。以下写操作均要求 `Idempotency-Key`，同键不同内容或余额/归属冲突 409；权限 403、缺账户 404 或输入错误 400。无客户端余额与版本参数。
 
-- `POST /imports`：指定管理员；multipart `file` 与 JSON `confirmation={completeHistory,cutoffNote,orders:[{orderNo,memberProduct,memberPaid}]}`。单客户原表须每单明确分类；混合订单填已确认的会员实付分摊。初次历史不全或累计已省大于有效实付拒绝整笔；后续快照不覆盖已用。回执含 `sourceId/applied/openingCreated/sourceUsed/total/used/balance/expiresOn`。当前不自动匹配重名或更新到期日。
+- `POST /imports`：指定管理员；multipart `file` 与 JSON `confirmation={completeHistory,cutoffNote,orders:[{orderNo,memberProduct,memberPaid}]}`。以明确选择的订单集合定位一个完整来源用户名组，不以用户名绑定 CRM 客户。多组分次确认；跨组重号、漏选同组订单或空白用户名拒绝。重名异人须在来源侧核清，不能据姓名拆账。混合商品填写会员实付分摊。可选 `snapshot={openingUsed,expiresOn,reason}` 表示人工核实的累计已省、期限（未知传空串）及依据，与原始行同时归档；不会放行有问题的支付或订单字段。初次历史不全或累计已省大于有效实付拒绝整笔；后续快照不覆盖已用或自动更新到期日。回执含 `sourceId/applied/openingCreated/sourceUsed/total/used/balance/expiresOn`。
 - `GET` 根路径为金额摘要；`GET /entries?cursor=0&limit=50` 为独立明细授权，均不返回原始收货资料。新服务端在 CRM 详情返回 `memberValueEnabled`，已有账户按权限分别附 `memberValue` 和 `canReadMemberHistory`。仅有明细授权时流水不返回变动前后余额，手机也不显示摘要和扣减入口。
 - `POST /debits`：有效客户消费授权（不是只读授权）；输入 `amount/businessAt/type/content/quantity/reason`，类型 `ACTIVITY/SERVICE/GOODS/OTHER`。事务校验余额，返回 `id/balance`。`POST /debits/{id}/reversal`：仅指定管理员，`{reason}` 全额冲正一次。两者均保留操作人、余额与原单分摊，非现金退款。
 - 客户详情 `memberValue.canDebit` 仅对当前直接扣减授权为真。金额类范围本身不授予跟进写入。指定管理员另可用 `GET /api/commerce/member-value-audit` 和 `GET /api/commerce/member-value-audit/export` 核查、导出；两口共用 `customerId/actorId/kind/from/to`（上海业务日期，含首末两日）。查询使用 `cursor/limit`，导出 `format=xlsx|csv`，超过 2000 行须缩小条件，不静默截断。
