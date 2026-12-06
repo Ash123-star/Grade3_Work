@@ -639,6 +639,7 @@ class _ValueForm extends StatefulWidget {
     this.submitLabel = '保存',
     this.dateRange,
     this.onConflict,
+    this.reloadDraft,
     this.inSheet = false,
   });
   final String title, submitLabel;
@@ -647,6 +648,7 @@ class _ValueForm extends StatefulWidget {
   final (String, String)? dateRange;
   final Future<void> Function(CrmRow, String) submit;
   final VoidCallback? onConflict;
+  final Future<CrmRow?> Function()? reloadDraft;
   final bool inSheet;
   @override
   State<_ValueForm> createState() => _ValueFormState();
@@ -662,6 +664,8 @@ class _ValueFormState extends State<_ValueForm> {
       ),
   };
   late final initial = jsonEncode(payload());
+  late CrmRow baseline = Map.of(widget.initial);
+  CrmRow? comparison;
   bool busy = false, stale = false;
   String? error;
 
@@ -718,6 +722,34 @@ class _ValueFormState extends State<_ValueForm> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
+      if (widget.reloadDraft != null && e is ApiFailure) {
+        if ([401, 403, 404].contains(e.statusCode)) {
+          setState(() => stale = true);
+          await widget.reloadDraft!();
+          if (mounted) Navigator.of(context).pop(false);
+          return;
+        }
+        if (e.code == 'VERSION_CONFLICT') {
+          setState(() => stale = true);
+          final latest = await widget.reloadDraft!();
+          if (!mounted) return;
+          if (latest == null) {
+            Navigator.of(context).pop(false);
+            return;
+          }
+          for (final f in widget.fields.where((f) => f.key != 'reason')) {
+            if (text[f.key]!.text == _formText(baseline[f.key])) {
+              text[f.key]!.text = _formText(latest[f.key]);
+            }
+          }
+          setState(() {
+            baseline = Map.of(latest);
+            comparison = latest;
+            requests.clear();
+          });
+          return;
+        }
+      }
       setState(() {
         error = _error(e);
         stale =
@@ -741,56 +773,81 @@ class _ValueFormState extends State<_ValueForm> {
         primary: true,
       ),
     );
-    final body = Form(
-      key: form,
-      autovalidateMode: AutovalidateMode.onUserInteraction,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (error != null) ...[crmHint(error!, error: true), crmGap],
-          for (final field in widget.fields)
-            if (field.choices.isEmpty || field.choices.length > 3) ...[
-              _field(field, text[field.key]!, !busy),
-              if (field.suggestions.isNotEmpty) ...[
-                ValueListenableBuilder(
-                  valueListenable: text[field.key]!,
-                  builder: (_, value, _) => Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final level in field.suggestions)
-                        ChoiceChip(
-                          label: Text(level),
-                          selected: value.text == level,
-                          onSelected: busy
-                              ? null
-                              : (selected) => text[field.key]!.text = selected
-                                    ? level
-                                    : '',
-                        ),
-                    ],
+    final body = busy && stale && widget.reloadDraft != null
+        ? const LinearProgressIndicator()
+        : Form(
+            key: form,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null) ...[crmHint(error!, error: true), crmGap],
+                if (comparison case final latest?) ...[
+                  crmSection('资料已更新，请核对最新值'),
+                  crmFields([
+                    for (final f in widget.fields.where(
+                      (f) => f.key != 'reason',
+                    ))
+                      (
+                        f.label,
+                        f.choices[_formText(latest[f.key])] ??
+                            _shown(latest, f.key),
+                      ),
+                  ]),
+                  CrmButton(
+                    '已核对，继续编辑',
+                    () => setState(() {
+                      stale = false;
+                      comparison = null;
+                    }),
+                    plain: true,
                   ),
-                ),
-                crmGap,
+                  crmGap,
+                ],
+                for (final field in widget.fields)
+                  if (field.choices.isEmpty || field.choices.length > 3) ...[
+                    _field(field, text[field.key]!, !busy),
+                    if (field.suggestions.isNotEmpty) ...[
+                      ValueListenableBuilder(
+                        valueListenable: text[field.key]!,
+                        builder: (_, value, _) => Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final level in field.suggestions)
+                              ChoiceChip(
+                                label: Text(level),
+                                selected: value.text == level,
+                                onSelected: busy
+                                    ? null
+                                    : (selected) => text[field.key]!.text =
+                                          selected ? level : '',
+                              ),
+                          ],
+                        ),
+                      ),
+                      crmGap,
+                    ],
+                  ] else ...[
+                    crmSection(field.label),
+                    CrmSegments(
+                      field.choices.values.toList(),
+                      field.choices.keys.toList().indexOf(
+                        text[field.key]!.text,
+                      ),
+                      (index) {
+                        if (!busy) {
+                          setState(
+                            () => text[field.key]!.text = field.choices.keys
+                                .elementAt(index),
+                          );
+                        }
+                      },
+                    ),
+                    crmGap,
+                  ],
               ],
-            ] else ...[
-              crmSection(field.label),
-              CrmSegments(
-                field.choices.values.toList(),
-                field.choices.keys.toList().indexOf(text[field.key]!.text),
-                (index) {
-                  if (!busy) {
-                    setState(
-                      () => text[field.key]!.text = field.choices.keys
-                          .elementAt(index),
-                    );
-                  }
-                },
-              ),
-              crmGap,
-            ],
-        ],
-      ),
-    );
+            ),
+          );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {

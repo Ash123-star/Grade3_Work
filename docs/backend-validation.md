@@ -20,6 +20,8 @@
 
 金额导入及台账、合同草稿与唯一管理账号权限仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
 
+移动员工修改申请增量：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart` 在 Windows 上通过 12/12 项。新增用例覆盖 409 后保留已改值、同步未改值并要求人工核对，字段失权而客户仍可见，授权到期关闭已展开的日期弹层，以及联系人重排后仍修改原 ID。这是 HTTP 契约夹具，不是生产写入或真机验收。
+
 ## 二期活动重放与本地闭环（2026-12-04，Issue #130 / PR #131）
 
 本次基于 `8f811bfa5715e3ad6c35d67767c49ce7fbe6a5cc` 增量修复活动预检回显原批次，并同步接口、V52/V53 数据库说明与产品计划。环境为 Windows、Java 21、本地 Docker PostgreSQL/Redis/Neo4j、Chromium 及 Pixel_8_Pro 模拟器；全部新增业务样本均为本地合成数据。本次没有更改移动端代码或已发布迁移，使用前轮已安装的真实 API 调试 APK。
