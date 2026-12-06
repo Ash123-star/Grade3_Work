@@ -160,6 +160,12 @@ class LiveCrmApi {
   Future<CrmPage> customers(int cursor, String search, String kind) =>
       _page('/customers', cursor, {'search': search, 'kind': kind});
 
+  Future<CrmPage> discover(int cursor, String search) =>
+      _page('/customers/discovery', cursor, {'search': search});
+
+  Future<CrmRow> requestAccess(String id, CrmRow body, String key) =>
+      _request('${_customer(id)}/access-requests', body: body, key: key);
+
   Future<CrmPage> activities(int cursor, String search, String kind) => _page(
     '/offline-activities',
     cursor,
@@ -291,16 +297,11 @@ class LiveCrmApi {
   Future<List<CrmRow>> grants(String id) async =>
       crmRows(await _read<List<dynamic>>('${_customer(id)}/grants'));
 
-  Future<CrmRow> saveGrants(
-    String id,
-    String recipient,
-    int version,
-    Set<String> resources,
-  ) => _request(
-    '${_customer(id)}/grants/${Uri.encodeComponent(recipient)}',
-    body: {'version': version, 'resources': resources.toList()..sort()},
-    method: 'PUT',
-  );
+  Future<List<CrmRow>> shareWindows(String id) async =>
+      crmRows(await _read<List<dynamic>>('${_customer(id)}/sharing'));
+
+  Future<CrmRow> share(String id, CrmRow body, String key) =>
+      _request('${_customer(id)}/sharing', body: body, key: key);
 
   Future<CrmPage> people(int cursor, String search) =>
       _page('/organization/people', cursor, {'search': search});

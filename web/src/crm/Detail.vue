@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onMounted,ref} from 'vue';
+import {computed,onMounted,onBeforeUnmount,ref} from 'vue';
 import {useRoute} from 'vue-router';
 import {ArrowLeft,OfficeBuilding,User,EditPen,Plus,Phone,Message,ChatDotRound,Document} from '@element-plus/icons-vue';
 import {useCrm,commandKey,RequestError,type Row} from './api';
@@ -32,24 +32,60 @@ const directoryQuery=Object.fromEntries(directoryKeys.filter(k=>typeof route.que
 const contactChannels=[{field:'phone',label:'电话',icon:Phone},{field:'email',label:'邮箱',icon:Message},{field:'wechat',label:'微信',icon:ChatDotRound}];
 const tabCounts=computed<Record<string,number>>(()=>({entries:data.value?.entries?.length,progress:data.value?.progress?.length}));
 function tabLink(name:string){return {path:route.path,query:{...directoryQuery,tab:name}}}
-let key=commandKey();
-async function load(){try{data.value=await call(base)}catch(e){data.value=undefined;rows.value=[];throw e}}
-async function page(n:number){rows.value=[];const r=await call((tab==='orders'?'/commerce/orders':'/offline-deliveries')+'?'+new URLSearchParams({customerId:p.id,limit:'20',cursor:String(n)}));rows.value=r.items;offset.value=n;total.value=r.total}
-onMounted(()=>run(async()=>{if(!Object.prototype.hasOwnProperty.call(tabs,tab))throw new Error('此分区不存在或未授权');await load();if(['orders','deliveries'].includes(tab))await page(0)}));
-function saved(){editing.value=false;notice.value=founder?'已保存':'申请已提交，正式资料尚未改变';void run(load)}
+let key=commandKey(),generation=0,loadNumber=0,timer:ReturnType<typeof setTimeout>|undefined;
+const canAppend=computed(()=>active.value&&(founder||data.value?.canAppendProgress===true));
+function current(ticket:number){return ticket===generation&&!!data.value&&(founder||!document.hidden)}
+function clearSensitive(){
+  generation++;loadNumber++;clearTimeout(timer);data.value=undefined;rows.value=[];total.value=0;
+  editing.value=false;entry.value=undefined;reason.value='';notice.value='';stage.value='';note.value='';
+  next.value='';method.value='OTHER';uploads.value=[];uploaded.value=0;key=commandKey();
+}
+async function load(){
+  if(!founder&&document.hidden)return;
+  const ticket=++loadNumber,started=performance.now();
+  try {
+    const result=await call(base);
+    if(ticket!==loadNumber)return;
+    clearTimeout(timer);
+    if(result.nextAccessChangeAt!=null){
+      const remaining=Date.parse(result.nextAccessChangeAt)-Date.parse(result.accessCheckedAt)-(performance.now()-started);
+      if(!Number.isFinite(remaining))throw new Error('无法核实授权期限，请刷新');
+      if(remaining<=0){clearSensitive();timer=setTimeout(recheck,0);return}
+      timer=setTimeout(recheck,Math.min(remaining,2147483647));
+    }
+    data.value=result;
+  }catch(e){if(ticket===loadNumber){clearSensitive();error.value=e instanceof Error?e.message:'无法核实客户权限'}}
+}
+async function page(n:number){
+  const ticket=generation;rows.value=[];const r=await call((tab==='orders'?'/commerce/orders':'/offline-deliveries')+'?'+new URLSearchParams({customerId:p.id,limit:'20',cursor:String(n)}));
+  if(ticket!==generation||!data.value)return;rows.value=r.items;offset.value=n;total.value=r.total;
+}
+async function loadTab(){await load();if(data.value&&['orders','deliveries'].includes(tab))await page(0)}
+function recheck(){
+  clearSensitive();
+  if(document.hidden)return;
+  const ticket=generation;error.value='';
+  void loadTab().catch(e=>{if(current(ticket))error.value=e instanceof Error?e.message:'无法核实客户权限'});
+}
+onMounted(()=>{
+  if(!founder)document.addEventListener('visibilitychange',recheck);
+  void run(async()=>{if(!Object.prototype.hasOwnProperty.call(tabs,tab))throw new Error('此分区不存在或未授权');await loadTab()});
+});
+onBeforeUnmount(()=>{document.removeEventListener('visibilitychange',recheck);clearSensitive()});
+function saved(){if(!editing.value||!current(generation))return;editing.value=false;notice.value=founder?'已保存':'申请已提交，正式资料尚未改变';void run(load)}
 function saveEntry(){void run(async()=>{
- const e=entry.value!, changes={title:e.title,content:e.content};
+ const ticket=generation,e=entry.value!, changes={title:e.title,content:e.content};
  const body=founder?{...changes,version:e.version||0}:{changes,reason:reason.value,changeType:e.id?'ENTRY_UPDATE':'ENTRY_CREATE',expectedVersion:e.id?e.version:data.value!.expectedVersion,...(e.id?{entryId:e.id}:{})};
- await call(base+(founder?'/entries'+(e.id?'/'+encodeURIComponent(e.id):''):'/change-requests'),body,founder&&e.id?'PUT':'POST',key(body));key=commandKey();entry.value=undefined;reason.value='';notice.value=founder?'条目已保存':'条目申请已提交';await load();
+ await call(base+(founder?'/entries'+(e.id?'/'+encodeURIComponent(e.id):''):'/change-requests'),body,founder&&e.id?'PUT':'POST',key(body));if(!current(ticket))return;key=commandKey();entry.value=undefined;reason.value='';notice.value=founder?'条目已保存':'条目申请已提交';await load();
 })}
 function selectFiles(list:FileList|null){if(!list)return;const files=Array.from(list);if(files.length+uploads.value.length>5||files.some(f=>f.size>10*1024*1024)){error.value='最多 5 个附件，每个不超过 10 MiB';return}uploads.value.push(...files.map(file=>({file})))}
-function progress(){void run(async()=>{uploaded.value=0;for(const u of uploads.value){if(!u.id){const form=new FormData();form.append('file',u.file);u.id=(await call('/attachments',form)).id}uploaded.value++}
+function progress(){void run(async()=>{const ticket=generation;uploaded.value=0;for(const u of uploads.value){if(!u.id){const form=new FormData();form.append('file',u.file);u.id=(await call('/attachments',form)).id}if(ticket!==generation)return;uploaded.value++}
  const body={stage:stage.value,note:note.value,followUpType:method.value,nextFollowUpAt:next.value?new Date(next.value).toISOString():null,attachmentIds:uploads.value.map(u=>u.id)};
- await call(base+'/progress',body,'POST',key(body));key=commandKey();uploads.value=[];stage.value='';note.value='';next.value='';notice.value='跟进已记录';await load()})}
-function attachment(f:Row){void run(async()=>{try{await download('/attachments/'+encodeURIComponent(f.id),f.filename)}catch(e){if(e instanceof RequestError&&e.status===404)await load();throw e}})}
+ await call(base+'/progress',body,'POST',key(body));if(!current(ticket))return;key=commandKey();uploads.value=[];stage.value='';note.value='';next.value='';notice.value='跟进已记录';await load()})}
+function attachment(f:Row){void run(async()=>{const ticket=generation;try{await download('/attachments/'+encodeURIComponent(f.id),f.filename,()=>current(ticket))}catch(e){if(!current(ticket))return;if(e instanceof RequestError&&e.status===404)await load();throw e}})}
 </script>
 <template><div class="crm-detail"><div class="detail-breadcrumb"><RouterLink class="detail-back" :to="{path:'/crm',query:directoryQuery}"><ArrowLeft aria-hidden="true"/>客户目录</RouterLink><span>/</span><span>客户详情</span></div><p v-if="error" role="alert" class="detail-alert">{{error}}</p><p v-if="notice" role="status" class="detail-notice">{{notice}}</p>
-<template v-if="data"><div class="detail-shell"><header class="detail-header"><div class="detail-identity"><div class="detail-company-mark"><component :is="data.customer.kind==='ENTERPRISE'?OfficeBuilding:User" aria-hidden="true"/></div><div class="detail-title"><div class="detail-eyebrow">{{show('kind',data.customer.kind)}}<span v-if="data.customer.industry"> · {{data.customer.industry}}</span></div><h1>{{data.customer.name||'客户 #'+id}}</h1><div class="detail-badges"><span v-for="k in ['tier','lifecycleStage','status'].filter(k=>data!.customer[k])" :key="k" :class="'badge-'+k"><i v-if="k==='status'"/>{{show(k,data.customer[k])}}</span></div></div></div><div class="detail-header-actions"><button v-if="tab==='profile'&&(founder||(active&&data.editableFields?.length))" class="detail-edit" @click="editing=true"><EditPen aria-hidden="true"/>{{founder?'编辑资料':'申请修改资料'}}</button><RouterLink v-if="active" class="detail-primary" :to="tabLink('progress')"><Plus aria-hidden="true"/>记录跟进</RouterLink></div></header>
+<template v-if="data"><div class="detail-shell"><header class="detail-header"><div class="detail-identity"><div class="detail-company-mark"><component :is="data.customer.kind==='ENTERPRISE'?OfficeBuilding:User" aria-hidden="true"/></div><div class="detail-title"><div class="detail-eyebrow">{{show('kind',data.customer.kind)}}<span v-if="data.customer.industry"> · {{data.customer.industry}}</span></div><h1>{{data.customer.name||'客户 #'+id}}</h1><div class="detail-badges"><span v-for="k in ['tier','lifecycleStage','status'].filter(k=>data!.customer[k])" :key="k" :class="'badge-'+k"><i v-if="k==='status'"/>{{show(k,data.customer[k])}}</span></div></div></div><div class="detail-header-actions"><button v-if="tab==='profile'&&(founder||(active&&data.editableFields?.length))" class="detail-edit" @click="editing=true"><EditPen aria-hidden="true"/>{{founder?'编辑资料':'申请修改资料'}}</button><RouterLink v-if="canAppend" class="detail-primary" :to="tabLink('progress')"><Plus aria-hidden="true"/>记录跟进</RouterLink></div></header>
 <nav class="detail-tabs" aria-label="客户业务分区"><RouterLink v-for="(label,k) in tabs" :key="k" :aria-current="k===tab?'page':undefined" :to="tabLink(k)">{{label}}<span v-if="tabCounts[k]!==undefined" class="detail-tab-count">{{tabCounts[k]}}</span></RouterLink></nav>
 <div class="detail-content"><section v-if="tab==='profile'" class="detail-profile">
 <div v-for="column in ['main','aside']" :key="column" :class="'detail-column-'+column">
@@ -58,10 +94,10 @@ function attachment(f:Row){void run(async()=>{try{await download('/attachments/'
 <dl class="detail-contact-channels"><template v-for="channel in contactChannels" :key="channel.field"><div v-if="contact[channel.field]"><dt><component :is="channel.icon" aria-hidden="true"/>{{channel.label}}</dt><dd>{{contact[channel.field]}}</dd></div></template></dl><p v-if="contact.note" class="detail-contact-note">{{contact.note}}</p></article></div></section>
 <section v-for="group in profileGroups.filter(g=>g.column===column)" :key="group.title" class="detail-panel"><div class="detail-section-heading"><h2><component :is="group.icon" aria-hidden="true"/>{{group.title}}</h2><RouterLink v-if="group.title==='我方跟进信息'" :to="tabLink('progress')" class="detail-text-link">查看记录</RouterLink></div><dl class="detail-facts"><div v-for="field in group.fields" :key="field" :class="[{'detail-wide':longFields.has(field)},'field-'+field]"><dt>{{profileLabel(field)}}</dt><dd v-if="field==='tags'&&Array.isArray(data.customer[field])" class="detail-tags"><span v-for="tag in data.customer[field]" :key="tag" class="detail-tag">{{tag}}</span><span v-if="!data.customer[field].length">未填写</span></dd><dd v-else-if="field==='ownerName'" class="detail-owner"><span class="detail-avatar" aria-hidden="true">{{String(data.customer[field]||'未').slice(0,1)}}</span>{{show(field,data.customer[field])}}</dd><dd v-else>{{show(field,data.customer[field])}}</dd></div></dl></section>
 </div></section>
-<section v-else-if="tab==='entries'" class="detail-module detail-entries"><div class="detail-module-heading"><div><h2>补充条目</h2><p>合作背景、服务约定与客户补充资料</p></div><button v-if="active" @click="entry={title:'',content:''};reason=''">{{founder?'新增条目':'提议新增补充条目'}}</button></div><p v-if="!data.entries.length" class="detail-empty">暂无可见条目</p><article v-for="e in data.entries" :key="e.id"><div class="detail-entry-heading"><h3><Document aria-hidden="true"/>{{e.title}}</h3><button v-if="active" @click="entry={...e};reason=''">{{founder?'编辑条目':'申请修改条目'}}</button></div><p>{{e.content}}</p></article>
+<section v-else-if="tab==='entries'" class="detail-module detail-entries"><div class="detail-module-heading"><div><h2>补充条目</h2><p>合作背景、服务约定与客户补充资料</p></div><button v-if="active&&(founder||data.canProposeEntry)" @click="entry={title:'',content:''};reason=''">{{founder?'新增条目':'提议新增补充条目'}}</button></div><p v-if="!data.entries.length" class="detail-empty">暂无可见条目</p><article v-for="e in data.entries" :key="e.id"><div class="detail-entry-heading"><h3><Document aria-hidden="true"/>{{e.title}}</h3><button v-if="active&&(founder||data.editableEntryIds?.includes(e.id))" @click="entry={...e};reason=''">{{founder?'编辑条目':'申请修改条目'}}</button></div><p>{{e.content}}</p></article>
 <form v-if="entry" @submit.prevent="saveEntry"><label>标题<input v-model.trim="entry.title" required maxlength="100"></label><label>内容<textarea v-model.trim="entry.content" required maxlength="4000"/></label><label v-if="!founder">修改理由<textarea required v-model.trim="reason"/></label><button :disabled="busy">{{founder?'保存条目':'提交审核'}}</button><button type="button" @click="entry=undefined">取消</button></form></section>
 <div v-else-if="tab==='grants'&&founder" class="detail-module"><Grants :id="id" :data="data" @saved="run(load)"/></div>
-<section v-else-if="tab==='progress'" class="detail-module detail-progress" :class="{'is-archived':!active}"><div v-if="active" class="detail-progress-composer"><div class="detail-module-heading"><div><h2>记录跟进</h2><p>记录沟通内容，安排下一次联系</p></div></div><form @submit.prevent="progress"><div class="crm-grid"><label>跟进方式<select v-model="method"><option v-for="(s,v) in options.followUpType" :value="v">{{s}}</option></select></label><label>阶段<input v-model.trim="stage" required maxlength="100" list="stages"><datalist id="stages"><option>初次联系</option><option>需求确认</option><option>服务回访</option></datalist></label><label>下次跟进时间<input type="datetime-local" v-model="next"></label></div><label>跟进内容<textarea v-model.trim="note" maxlength="1000"/></label><label @dragover.prevent @drop.prevent="selectFiles($event.dataTransfer?.files??null)">跟进附件<input type="file" multiple :disabled="busy" @change="selectFiles(($event.target as HTMLInputElement).files);($event.target as HTMLInputElement).value=''"></label><ul v-if="uploads.length"><li v-for="(u,i) in uploads">{{u.file.name}} {{u.id?'已上传':''}} <button type="button" :disabled="busy" @click="uploads.splice(i,1)">移除</button></li></ul><p class="detail-form-hint">提交后不可修改或删除，不改变正式档案。</p><button class="crm-button-primary" :disabled="busy">{{busy?'正在保存 '+uploaded+'/'+uploads.length:'保存跟进'}}</button></form></div>
+<section v-else-if="tab==='progress'" class="detail-module detail-progress" :class="{'is-archived':!canAppend}"><div v-if="canAppend" class="detail-progress-composer"><div class="detail-module-heading"><div><h2>记录跟进</h2><p>记录沟通内容，安排下一次联系</p></div></div><form @submit.prevent="progress"><div class="crm-grid"><label>跟进方式<select v-model="method"><option v-for="(s,v) in options.followUpType" :value="v">{{s}}</option></select></label><label>阶段<input v-model.trim="stage" required maxlength="100" list="stages"><datalist id="stages"><option>初次联系</option><option>需求确认</option><option>服务回访</option></datalist></label><label>下次跟进时间<input type="datetime-local" v-model="next"></label></div><label>跟进内容<textarea v-model.trim="note" maxlength="1000"/></label><label @dragover.prevent @drop.prevent="selectFiles($event.dataTransfer?.files??null)">跟进附件<input type="file" multiple :disabled="busy" @change="selectFiles(($event.target as HTMLInputElement).files);($event.target as HTMLInputElement).value=''"></label><ul v-if="uploads.length"><li v-for="(u,i) in uploads">{{u.file.name}} {{u.id?'已上传':''}} <button type="button" :disabled="busy" @click="uploads.splice(i,1)">移除</button></li></ul><p class="detail-form-hint">提交后不可修改或删除，不改变正式档案。</p><button class="crm-button-primary" :disabled="busy">{{busy?'正在保存 '+uploaded+'/'+uploads.length:'保存跟进'}}</button></form></div>
 <div class="detail-progress-history"><div class="detail-module-heading"><div><h2>跟进记录</h2><p>已记录 {{data.progress.length}} 次沟通</p></div></div><p v-if="!data.progress.length" class="detail-empty">暂无跟进记录</p><article v-for="r in data.progress" :key="r.id" class="detail-progress-record"><header><h3>{{r.stage}}</h3><span class="detail-tag">{{show('followUpType',r.followUpType)}}</span></header><time>{{show('createdAt',r.createdAt)}}</time><p>{{r.note}}</p><p v-if="r.nextFollowUpAt" class="detail-next-followup">下次跟进：{{show('nextFollowUpAt',r.nextFollowUpAt)}}</p><div v-if="r.attachments?.length" class="detail-record-files"><button v-for="f in r.attachments" :key="f.id" @click="attachment(f)"><Document aria-hidden="true"/>{{f.filename}}</button></div></article></div></section>
 <div v-else-if="tab==='membership'" class="detail-module"><Membership :base="base" :data="data" @saved="run(load)"/></div>
 <section v-else-if="tab==='orders'||tab==='deliveries'" class="detail-module detail-business"><div class="detail-module-heading"><h2>{{tabs[tab]}}</h2></div><p v-if="!busy&&!rows.length" class="detail-empty">暂无记录</p><div class="detail-business-table">

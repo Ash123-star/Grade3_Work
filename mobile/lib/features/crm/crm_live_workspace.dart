@@ -21,6 +21,7 @@ import 'crm_components.dart';
 import 'crm_live_api.dart';
 
 part 'crm_live_customer.dart';
+part 'crm_live_access.dart';
 part 'crm_live_forms.dart';
 part 'crm_live_sharing.dart';
 part 'crm_live_transfer.dart';
@@ -458,7 +459,7 @@ class _DirectoryState extends State<_Directory> {
 
   Future<void> openCustomer(CrmRow row) => widget.scope.open<void>(
     context,
-    _Customer(widget.scope, row, () {
+    _Customer(widget.scope, crmValue(row, 'id'), () {
       if (mounted) setState(() => revision++);
     }),
   );
@@ -524,6 +525,12 @@ class _DirectoryState extends State<_Directory> {
             Wrap(
               children: [
                 CrmButton('筛选客户', filter, plain: true),
+                if (!scope.founder)
+                  CrmButton(
+                    '申请访问客户',
+                    () => scope.open<void>(context, _Discovery(scope)),
+                    plain: true,
+                  ),
                 if (filters.isNotEmpty)
                   CrmButton(
                     '清除筛选',
@@ -995,6 +1002,7 @@ class _ChangeState extends State<_Change> {
   );
   final reason = TextEditingController();
   CrmRow? activity;
+  String? kind;
   late CrmRow? owner = widget.current == null
       ? null
       : {
@@ -1081,11 +1089,12 @@ class _ChangeState extends State<_Change> {
       setState(() => error = '请检查表单中的必填项和日期格式。');
       return;
     }
-    if (creating && activity == null) {
-      setState(() => error = '请从活动库选择活动。');
+    final standalone = creating && activity == null;
+    if (standalone && kind == null) {
+      setState(() => error = '请选择业务类型。');
       return;
     }
-    if (widget.action == 'EDIT' && date.text.isEmpty) {
+    if ((standalone || widget.action == 'EDIT') && date.text.isEmpty) {
       setState(() => error = '请选择业务日期。');
       return;
     }
@@ -1095,14 +1104,14 @@ class _ChangeState extends State<_Change> {
     }
     final body = <String, dynamic>{
       if (widget.customerId != null) 'customerId': widget.customerId,
-      if (creating) 'activityId': activity!['id'],
+      if (creating && activity != null) 'activityId': activity!['id'],
       if (widget.action != null) ...{
         'action': widget.action,
         'reason': reason.text.trim(),
         'version': widget.current!['version'],
       },
-      if (widget.action == 'EDIT') ...{
-        'kind': widget.current!['kind'],
+      if (standalone || widget.action == 'EDIT') ...{
+        'kind': standalone ? kind : widget.current!['kind'],
         'title': title.text.trim(),
         'businessDate': date.text.trim(),
       },
@@ -1201,15 +1210,38 @@ class _ChangeState extends State<_Change> {
                   activity == null ? '选择活动' : '更换活动',
                   busy ? null : pickActivity,
                 ),
-                if (activity case final row?)
+                if (activity case final row?) ...[
                   crmFields([
                     ('活动', crmValue(row, 'title')),
                     ('类型', _kinds[row['kind']] ?? '线下业务'),
                     ('日期', crmValue(row, 'businessDate')),
                   ]),
-              ] else if (linked) ...[
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() => activity = null),
+                    child: const Text('不关联活动'),
+                  ),
+                ],
+              ],
+              if (linked) ...[
                 crmFields([('活动', title.text), ('日期', date.text)]),
-              ] else ...[
+              ] else if (!creating || activity == null) ...[
+                if (creating)
+                  DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(labelText: '业务类型'),
+                    items: [
+                      for (final item in _kinds.entries)
+                        DropdownMenuItem(
+                          value: item.key,
+                          child: Text(item.value),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (value) => setState(() => kind = value),
+                    initialValue: kind,
+                  ),
                 input(title, '业务标题', 120),
                 CrmButton(
                   date.text.isEmpty ? '选择业务日期' : '业务日期：${date.text}',

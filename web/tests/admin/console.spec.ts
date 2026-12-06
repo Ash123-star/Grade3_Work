@@ -80,6 +80,19 @@ test('本人申请无自审按钮，无审核人明确提示', async ({ page }) 
   await fixture(page); await login(page); await page.getByRole('link', { name: '申请与审核', exact: true }).click(); await page.getByRole('button', { name: '查看详情' }).click();
   await expect(page.getByRole('dialog')).toContainText('尚未分配有效审核人'); await expect(page.getByRole('button', { name: '通过审核' })).toHaveCount(0);
 });
+test('配置异常不开放客户审批正文，组织配置回到对应员工', async ({page})=>{
+  await fixture(page);
+  const item={id:'crm-review',kind:'CUSTOMER_ACCESS',applicant_name:employee.name,cause:'请创始人配置客户服务团队',opened_at:'2026-12-05T00:00:00Z'};
+  await page.route('**/api/reviews/routing-incidents?**',r=>r.fulfill({json:{items:[item,{...item,id:'org-review',kind:'COMPANY_ITEM',cause:'请核对员工直属关系'}],total:2}}));
+  await login(page);
+  await page.getByRole('link',{name:'申请与审核',exact:true}).click();
+  await page.getByRole('button',{name:'待分派 / 配置异常'}).click();
+  const crm=page.getByRole('row').filter({hasText:'crm-review'});
+  await expect(crm).toContainText('由有权创始人维护客户服务团队');
+  await expect(crm.getByRole('button')).toHaveCount(0);
+  await page.getByRole('link',{name:'核对员工直属关系'}).click();
+  await expect(page.getByLabel('搜索员工')).toHaveValue(employee.name);
+});
 test('直属上级仅显示同部门管理角色，切换部门清空选择', async ({ page }) => {
   await fixture(page); await login(page); await page.getByRole('button', { name: '录入员工并开通账号' }).click();
   await page.getByLabel('所属部门').selectOption('product');

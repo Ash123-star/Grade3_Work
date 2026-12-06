@@ -52,7 +52,7 @@ public class JdbcCustomerRepository implements CustomerRepository {
         var args=new ArrayList<Object>();
         String from=" FROM customers ";
         if(!founder){
-            from+=" JOIN (SELECT customer_id,jsonb_agg(resource) AS grants FROM customer_entry_grants WHERE company_id=? AND recipient_id=? GROUP BY customer_id) g ON g.customer_id=customers.id ";
+            from+=" JOIN (SELECT customer_id,jsonb_agg(resource) AS grants FROM effective_customer_grants WHERE company_id=? AND recipient_id=? GROUP BY customer_id) g ON g.customer_id=customers.id ";
             args.add(a.company());args.add(a.id());
         }
         var where=new StringBuilder(" WHERE customers.company_id=?");args.add(a.company());
@@ -83,7 +83,7 @@ public class JdbcCustomerRepository implements CustomerRepository {
                 predicates.add("("+granted.apply(key)+" AND "+col+" ILIKE ?)");args.add(like);
             }
             predicates.add("EXISTS (SELECT 1 FROM customer_entries e WHERE e.company_id=customers.company_id AND e.customer_id=customers.id AND "+
-                (founder?"TRUE":"jsonb_exists(g.grants,'entry:'||e.id)")+" AND (e.title ILIKE ? OR e.content ILIKE ?))");args.add(like);args.add(like);
+                (founder?"TRUE":"(jsonb_exists(g.grants,'collection:entries') OR jsonb_exists(g.grants,'entry:'||e.id))")+" AND (e.title ILIKE ? OR e.content ILIKE ?))");args.add(like);args.add(like);
             predicates.add("EXISTS (SELECT 1 FROM jsonb_array_elements(contacts) c WHERE ("+granted.apply("contacts")+
                 (founder?"":" OR jsonb_exists(g.grants,'contact:'||(c->>'id'))")+") AND c::text ILIKE ?)");args.add(like);
             where.append(predicates);

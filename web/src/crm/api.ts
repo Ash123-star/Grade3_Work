@@ -19,7 +19,7 @@ export function useCrm(){
     catch(e){if(!lifetime.signal.aborted&&e instanceof RequestError&&e.status===401)scope.denied('登录已失效，请重新登录');throw e}
   };
   async function run(action:()=>Promise<unknown>){if(busy.value)return;busy.value=true;error.value='';try{await action()}catch(e){if(!lifetime.signal.aborted)error.value=e instanceof Error?e.message:'请求失败'}finally{busy.value=false}}
-  async function download(path:string,name:string){const b=await call<Blob>(path,undefined,'GET',undefined,true);if(lifetime.signal.aborted)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+  async function download(path:string,name:string,stillAllowed=()=>true){const b=await call<Blob>(path,undefined,'GET',undefined,true);if(lifetime.signal.aborted||!stillAllowed())return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
   return {scope,call,run,download,error,busy,alive:()=>!lifetime.signal.aborted};
 }
 export function query(input:Record<string,unknown>){const params=new URLSearchParams();for(const [k,v] of Object.entries(input))if(typeof v==='string'&&v)params.set(k,v);return params.toString()}

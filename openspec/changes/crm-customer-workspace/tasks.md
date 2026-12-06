@@ -29,3 +29,7 @@ Flutter 迁移验证（2026-11-26）：受影响目录 `flutter analyze --no-pub
 产品文案与选择器验证（2026-11-26）：受影响目录定向 `flutter analyze --no-pub` 无问题；`flutter test --no-pub --dart-define=USE_MOCK=true` 运行 CRM、个人资料、设计系统及节假日 4 个测试文件，共 44 项通过；通知和 AI 契约测试在默认构建配置下运行，共 31 项通过。CRM 覆盖 320dp、1.5 倍字的负责人弹层、取消与选中保存；Android 模拟器检查新增客户表单和负责人选择器，截图在 `output/crm-flutter/`。正式构建 `flutter test --no-pub --dart-define=USE_MOCK=false test/crm_release_entry_test.dart` 1 项通过，覆盖真实路由、未登录和待确认拦截、有效会话可打开页面、禁止本地数据和写入口。正式接口仍按 3.1、3.2、4.5 跟踪。
 
 验证：`cd web` 后运行 `npm.cmd run build`、`npm.cmd run test:e2e:crm -- --workers=2`（10 项）和 `npm.cmd run test:e2e -- --workers=2`（40 项，入口关闭用例定向复验 2 项）；仓库根执行 `openspec.cmd validate --all --strict`（51 项）。Windows Chromium，CRM 响应为合成契约夹具；1280 以下按 390px 和 320px 验证布局与键盘，安全与可靠性用例覆盖限制、会话失效和慢响应。临时截图在 `output/crm-evidence/`，实际 CRM 后端和岗位授权未联调。
+## 客户访问与服务团队修订（#130）
+
+- [ ] 7.1 验证独立名称目录、版本化团队配置、按范围单级审核及同一申请恢复；确认正常工作目录和非 CRM 审核兼容。
+- [ ] 7.2 验证读取申请、动态授权到期、异常配置处理及双端权限变化；完成客户关联参与记录的审核迁移和部署前待分派检查。

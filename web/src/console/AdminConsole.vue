@@ -2,10 +2,12 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
 import {useRouter} from 'vue-router';
 import { nameError, phoneError } from './employee-input';
+import RoutingIncidents from './RoutingIncidents.vue';
 type Row = Record<string, any>;
 const props=defineProps<{user:Row;token:string;section:string}>(),emit=defineEmits<{denied:[message:string]}>(),router=useRouter();
 const titles: Record<string, string> = { employees: '员工与账号', priorities: '公司重要事项', history: '修改记录', reviews: '申请与审核' };
 const tab = ref(props.section);
+const showIncidents = ref(false);
 const rows = ref<Row[]>([]), departments = ref<Row[]>([]), teams = ref<Row[]>([]), managers = ref<Row[]>([]), departmentFilter = ref('');
 const busy = ref(false), loading = ref(false), error = ref(''), notice = ref('');
 const search = ref(''), cursor = ref(0), nextCursor = ref(0), total = ref(0);
@@ -140,6 +142,12 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
       <main :aria-busy="loading">
         <section class="page-content">
           <div class="page-heading"><h1>{{ titles[tab] }}</h1><button v-if="tab === 'employees' || tab === 'priorities'" class="primary" :disabled="busy" @click="openEditor(tab === 'employees' ? 'create' : 'priority')">＋ {{ tab === 'employees' ? '录入员工并开通账号' : '新增重要事项' }}</button></div>
+          <div v-if="tab === 'reviews'" class="panel-toolbar" aria-label="审核视图">
+            <button :aria-pressed="!showIncidents" @click="showIncidents=false">审核待办</button>
+            <button :aria-pressed="showIncidents" @click="showIncidents=true">待分派 / 配置异常</button>
+          </div>
+          <RoutingIncidents v-if="showIncidents" :request="api"/>
+          <template v-else>
           <p v-if="error" role="alert" class="alert error">{{ error }}</p><p v-if="notice" role="status" class="alert success">{{ notice }}</p>
           <section class="data-panel"><div class="panel-toolbar"><h2>{{ tab === 'employees' ? '员工目录' : tab === 'priorities' ? '事项列表' : tab === 'history' ? '管理员操作记录' : '申请与审核' }} <span class="count">{{ total }}</span></h2><form v-if="tab === 'employees'" class="search-form" @submit.prevent="load()"><select v-model="departmentFilter" aria-label="按部门筛选" @change="load()"><option value="">全部部门</option><option v-for="d in departments" :key="d.id" :value="d.id">{{ d.name }}</option></select><input v-model="search" aria-label="搜索员工" placeholder="搜索姓名、账号或手机号" maxlength="100"><button :disabled="busy || loading">搜索</button></form><button v-else :disabled="busy || loading" @click="load(cursor)">刷新列表</button></div>
             <div v-if="loading" role="status" class="empty-state">正在加载…</div>
@@ -158,6 +166,7 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
                 <template v-else><td>{{ kindName[row.kind] || row.kind }}</td><td>{{ row.applicant_name || '—' }}</td><td class="title-cell">{{ row.reason }}</td><td><span class="badge" :class="{ inactive: row.status !== 'APPROVED' }">{{ stateName[row.status] || row.status }}</span><small v-if="row.status === 'PENDING'" class="cell-note">{{ row.reviewer_configured ? `审核人：${row.reviewer_name}` : '尚未分配审核人' }}</small></td><td><button class="text-button" :disabled="busy" @click="viewReview(row)">查看详情</button></td></template></tr></tbody></table></div>
             <footer class="pagination"><span>共 {{ total }} 条<span v-if="rows.length"> · 当前 {{ cursor + 1 }}–{{ cursor + rows.length }}</span></span><div><button :disabled="loading || busy || cursor === 0" @click="load(Math.max(0, cursor - 20))">上一页</button><button :disabled="loading || busy || nextCursor >= total || nextCursor <= cursor" @click="load(nextCursor)">下一页</button></div></footer>
           </section>
+          </template>
         </section>
       </main>
       <div v-if="editor" class="drawer-shade" @click.self="closeEditor" @keydown.esc="closeEditor" @keydown="keepDialogFocus"><section class="drawer" role="dialog" aria-modal="true" aria-labelledby="editor-title"><div class="drawer-heading"><div><p class="eyebrow">{{ editor === 'create' ? 'NEW EMPLOYEE' : 'MANAGE' }}</p><h2 id="editor-title">{{ editor === 'create' ? '录入员工并开通账号' : editor === 'employee' ? '编辑员工资料' : editor === 'priority' ? '维护公司重要事项' : editor === 'person' ? '员工详情' : editor === 'audit' ? '管理员操作详情' : '修改申请详情' }}</h2></div><button aria-label="关闭面板" :disabled="busy" @click="closeEditor">×</button></div>

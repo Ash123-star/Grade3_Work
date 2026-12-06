@@ -252,6 +252,7 @@ class _TagField extends StatelessWidget {
     var value = '';
     final tag = await showDialog<String>(
       context: context,
+      useRootNavigator: false,
       builder: (context) => AlertDialog(
         title: const Text('新增标签'),
         content: TextField(
@@ -323,6 +324,7 @@ Future<bool> _confirmClose(
 ) async =>
     await showDialog<bool>(
       context: context,
+      useRootNavigator: false,
       builder: (context) => AlertDialog(
         title: Text(title),
         content: Text(message),

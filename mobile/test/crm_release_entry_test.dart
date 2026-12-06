@@ -154,8 +154,7 @@ void main() {
     expect(find.text('0 次'), findsOneWidget);
     expect(find.text('核销一次'), findsNothing);
     expect(fixture.redemptions, hasLength(1));
-    router.pop();
-    await tester.pumpAndSettle();
+    await tap('‹');
 
     await tap('业务');
     expect(find.text('线下业务'), findsOneWidget);
@@ -177,6 +176,64 @@ void main() {
     await deniedRead;
     expect(find.text('无权访问客户目录'), findsOneWidget);
     expect(find.text('CNY 50.00'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, skip: AppConfig.mock);
+
+  testWidgets('客户业务可先登记，无需预建活动', (tester) async {
+    final repository = HttpRepository('https://fixture.invalid/api', 'token');
+    final fixture = _DeliveryFixture();
+    repository.dio.interceptors.add(
+      InterceptorsWrapper(onRequest: fixture.handle),
+    );
+    final container = ProviderContainer(
+      overrides: [httpRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    container.read(sessionProvider.notifier).state = const Session(
+      id: 'applicant',
+      role: UserRole.admin,
+      token: 'token',
+    );
+    final router = container.read(routerProvider)..go('/crm/customers');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(theme: appTheme(), routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final finder = find.text(label).last;
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('雁山客户');
+    await tap('业务');
+    await tap('线下业务');
+    await tap('登记线下业务');
+    await tap('登记');
+    expect(fixture.create, isNull);
+    await tester.enterText(find.widgetWithText(TextFormField, '业务标题'), '独立回访');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tap('沙龙');
+    await tap('选择业务日期');
+    await tap('确定');
+    await tap('选择业务负责人');
+    await tap('王负责人');
+    await tap('登记');
+    expect(fixture.create, containsPair('title', '独立回访'));
+    expect(fixture.create, containsPair('kind', 'SALON'));
+    expect(
+      fixture.create?['businessDate'],
+      matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')),
+    );
+    expect(fixture.create?.containsKey('activityId'), isFalse);
+    expect(find.text('独立回访'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, skip: AppConfig.mock);
 
@@ -513,9 +570,10 @@ class _DeliveryFixture {
     'id': 'delivery',
     'customerId': 'customer',
     'customerName': '雁山客户',
-    'title': '现场参访',
-    'kind': 'COMPANY_VISIT',
-    'businessDate': '2026-11-26',
+    'title': create?['title'] ?? '现场参访',
+    'kind': create?['kind'] ?? 'COMPANY_VISIT',
+    'businessDate': create?['businessDate'] ?? '2026-11-26',
+    if (create?['activityId'] != null) 'activityId': create!['activityId'],
     'ownerId': 'employee',
     'ownerName': '王负责人',
     'participants': [],

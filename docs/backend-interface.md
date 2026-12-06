@@ -2,6 +2,12 @@
 
 # 后端接口文档
 
+## 客户访问与审核分派
+
+`GET /api/customers/discovery` 是同公司有效员工的名称目录，仅投影 `id` 和 `name`；不更改正常 `/customers` 的可见客户。客户下的 `service-team` 由创始人查询和按独立团队版本保存，`sharing` 新增带生效时间、可选结束时间和资源范围的授权，旧 `grants` 契约保留。`access-requests` 仅申请读取，不授予写入或消费能力；新增命令使用 `Idempotency-Key`。审批按服务团队与当前权限单级分派，版本冲突须重新核对。
+
+`GET /api/reviews/routing-incidents?cursor=0&limit=20` 仅向配置的本公司有效 Web 管理账号返回待配置摘要，不返回客户名称、申请内容、理由或联系方式。处理关系修复后重用原申请；重建审核步骤不表示批准，也不改变业务目标版本。
+
 ## OSS文件与公开素材
 
 Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一写入私有OSS，历史bytea在迁移前兼容读取，附件ID不变。`POST /api/attachments`原multipart契约及10MB/AI用途限制不变，只有对象写入、读回哈希校验和READY元数据提交后返回成功；`GET /api/attachments/{id}`每次检查当前身份/公司/业务范围，禁止公开URL和共享缓存。503 `STORAGE_UNAVAILABLE`、502 `FILE_INTEGRITY_ERROR`、404 `FILE_NOT_FOUND`均保留统一错误及traceId，不返回供应商异常或凭据。

@@ -9,7 +9,14 @@ import java.util.Map;
 /** 审核输入、自审和终态规则；不依赖 HTTP 或数据库。 */
 public final class ReviewPolicy {
     public static final String OFFLINE_DELIVERY = "OFFLINE_DELIVERY";
-    public static boolean customerChange(Object kind){return "CUSTOMER_UPDATE".equals(kind)||"CUSTOMER_ENTRY_UPDATE".equals(kind);}
+    public static boolean customerChange(Object kind){return "CUSTOMER_UPDATE".equals(kind)||"CUSTOMER_ENTRY_UPDATE".equals(kind)||"CUSTOMER_ACCESS".equals(kind);}
+
+    public static String mode(Actor applicant,String kind) {
+        if(kind.equals("MEMBERSHIP")) return "ADMIN_MEMBERSHIP";
+        if(customerChange(kind)) return "CUSTOMER_TEAM";
+        if(kind.equals(OFFLINE_DELIVERY) || !applicant.role().equals("FOUNDER")) return "DIRECT_MANAGER";
+        return null;
+    }
 
     public static boolean eligibleOfflineOperator(cn.workpanel.core.Actor actor) {
         return (actor.admin() || "FOUNDER".equals(actor.role())) && "ACTIVE".equals(actor.status()) && !actor.mustChange();

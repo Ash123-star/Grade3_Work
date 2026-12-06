@@ -3,6 +3,7 @@ import {ref,watch,onBeforeUnmount} from 'vue';import {useCrm,type Row} from './a
 const p=defineProps<{modelValue?:string;initialName?:string}>();const emit=defineEmits<{'update:modelValue':[id:string]}>();
 const {call,busy,error}=useCrm(),text=ref(''),people=ref<Row[]>([]),next=ref(''),chosen=ref(p.initialName||'');
 let generation=0;
+watch(()=>p.initialName,name=>{chosen.value=name||''});
 async function load(cursor='0',ticket=++generation){busy.value=true;error.value='';
  try{const r=await call('/organization/people?'+new URLSearchParams({cursor,limit:'30',search:text.value}));if(ticket!==generation)return;
  people.value=cursor==='0'?r.items:[...people.value,...r.items];next.value=r.nextCursor!=null&&Number(r.nextCursor)>Number(cursor)&&Number(r.nextCursor)<r.total?String(r.nextCursor):''}
