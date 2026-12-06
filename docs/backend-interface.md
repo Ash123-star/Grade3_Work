@@ -291,6 +291,8 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 | `GET` | `/api/offline-activities` | `status=ACTIVE` 默认，可为空或 `ARCHIVED`；`kind`、`search`（≤128 字）、`cursor`（默认0）、`limit`（默认20，1–100）；返回 `items/total/nextCursor`，无版本或幂等键 |
 | `POST` | `/api/offline-activities` | 仅 `ADMIN`，必填 `kind/title/businessDate`；可选 `activityCode/location/description/status`，默认 ACTIVE。需 `Idempotency-Key`，返回201及档案，版本从1起 |
 | `PUT` | `/api/offline-activities/{id}` | 仅 `ADMIN`，部分更新或以 `status=ARCHIVED` 归档；需当前 `version`、`reason`、`Idempotency-Key`；跨公司404、旧版本409、活跃重复活动409 |
+| `GET` | `/api/offline-activities/{id}/participation` | 同公司有效 ADMIN/FOUNDER 读去重客户或员工名单（`group=customers/employees`，员工含负责/协作）；仅 ADMIN 可查 `unlinked` 同类型未关联且非待审的候选。`search/cursor/limit` 分页，返回 `items/total/nextCursor`，不含客户档案。 |
+| `POST` | `/api/offline-activities/{id}/participation` | ADMIN 对有效活动事后关联，必填 `Idempotency-Key`、活动 `version`、`reason` 和 `records`（1–50 个记录 ID 到当前整数版本的映射）。返回 `activityId/linked`；跨公司404，旧版本、已关联或待审409；任一失败整批回滚。只更新关联和版本，保留原日期、标题、交付状态，不触发消费。 |
 | `GET` | `/api/offline-activities/imports/template?format=xlsx\|csv` | 仅 `ADMIN`，下载含示例的六列表格，无版本或幂等键，响应 no-store |
 | `POST` | `/api/offline-activities/imports/preview` | 仅 `ADMIN`，multipart `file`，≤1MiB、≤500条；表头为活动编码/业务类型/活动名称/活动日期/地点/说明，支持中文类型；返回 `id/ready/duplicate/invalid/rows/replayed`，预检1小时有效，不写活动。相同公司和文件 SHA-256 已导入时另附原 `importId/applied/skipped`，Web 直接显示回执 |
 | `POST` | `/api/offline-activities/imports/{id}/confirm` | 上传者 `ADMIN`，`{skipInvalid:boolean}` + `Idempotency-Key`；公司锁内二次查重，返回 `importId/applied/skipped/replayed`。问题行需明确跳过且至少写入1条；相同文件返回原批次，不同文件零写入则400并回滚空批次 |

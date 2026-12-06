@@ -68,3 +68,34 @@ test('不同文件全为重复行时提示修改文件，不允许创建空批�
   expect(counts.imports()).toBe(0);
   await expect(page.locator('tbody tr')).toHaveCount(1);
 });
+
+test('名单按客户和员工分组，关联冲突后清除过期选择且不自动重试', async ({ page }) => {
+  await openActivities(page, true);
+  let writes = 0;
+  await page.route('**/api/offline-activities/a1/participation**', route => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      expect(req.postDataJSON()).toEqual({ reason: '核对名单', version: 1, records: { d1: 3 } });
+      expect(req.headers()['idempotency-key']).toBeTruthy();
+      writes++;
+      return route.fulfill({ status: 409, json: { message: '版本冲突' } });
+    }
+    const group = new URL(req.url()).searchParams.get('group');
+    const row = group === 'customers' ? { id: 'c1', name: '甲方', recordCount: 2 }
+      : group === 'employees' ? { id: 'u1', name: '王经理', responsible: true, recordCount: 2 }
+      : { id: 'd1', name: '甲方', title: '原始活动', businessDate: '2026-11-29', version: 3 };
+    return route.fulfill({ json: { items: [row], total: 1, nextCursor: null } });
+  });
+  await page.getByRole('button', { name: '参与名单' }).click();
+  await expect(page.getByText('甲方 · 2 条记录')).toBeVisible();
+  await page.getByRole('button', { name: '负责与协作员工' }).click();
+  await expect(page.getByText(/王经理 · 2 条记录.*负责/)).toBeVisible();
+  await page.getByRole('button', { name: '待关联记录' }).click();
+  await page.getByRole('checkbox', { name: /原始活动/ }).check();
+  await expect(page.getByRole('button', { name: /确认关联/ })).toBeDisabled();
+  await page.getByLabel('关联原因').fill('核对名单');
+  await page.getByRole('button', { name: /确认关联/ }).click();
+  await expect(page.getByRole('status')).toContainText('请重新打开名单核对');
+  await expect(page.getByRole('region', { name: '活动参与历史' })).toHaveCount(0);
+  expect(writes).toBe(1);
+});
