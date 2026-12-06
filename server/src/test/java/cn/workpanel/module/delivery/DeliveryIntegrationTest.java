@@ -88,6 +88,8 @@ class DeliveryIntegrationTest {
         assertTrue(paths.path("/api" + DELIVERIES + "/{id}/changes").at("/post/responses").has("202"));
         assertTrue(paths.path("/api" + DELIVERIES + "/employees").has("get"));
         assertTrue(paths.path("/api" + DELIVERIES + "/{id}").has("get"));
+        assertTrue(paths.path("/api/offline-activities/{id}/participation").has("get"));
+        assertTrue(paths.path("/api/offline-activities/{id}/participation").has("post"));
         assertTrue(paths.path("/api/reviews/{id}/withdraw-offline").has("post"));
         assertTrue(paths.path("/api/hr/contracts").has("post"));
         assertTrue(paths.path("/api/customers/{id}/membership").has("put"));
@@ -317,6 +319,53 @@ class DeliveryIntegrationTest {
         assertEquals(activity,detail(delivery).path("activityId").asText());
         assertEquals("SCHEDULED",detail(delivery).path("activityStatus").asText());
     }
+    @Test void activityHistoryLinksAtomicallyAndSummarizesActualParticipants() throws Exception {
+        var activity = call(201,"POST","/offline-activities","applicant",Map.of(
+                "kind","COMPANY_VISIT","title","Annual visit","businessDate","2026-12-05"),"activity");
+        String path = "/offline-activities/" + activity.path("id").asText() + "/participation";
+        String customer = customer("applicant");
+        var draft = record(customer);
+        String first = call(201,"POST",DELIVERIES,"applicant",draft,"first").path("id").asText();
+        String second = call(201,"POST",DELIVERIES,"applicant",draft,"second").path("id").asText();
+        String pending = call(201,"POST",DELIVERIES,"applicant",draft,"third").path("id").asText();
+        change(202,pending,command("END_ACTIVITY",1),"pending");
+        assertEquals(2,call(200,"GET",path+"?group=unlinked&search=Factory","applicant",null,null).path("total").asInt());
+        call(403,"GET",path+"?group=unlinked","founder",null,null);
+        call(403,"GET",path+"?group=customers","owner",null,null);
+        call(404,"GET",path+"?group=employees","outsider",null,null);
+        call(400,"GET",path+"?group=unknown","founder",null,null);
+        var body = new HashMap<String,Object>(Map.of("reason","Verified original roster","version",1));
+        body.put("records",Map.of(first,1,"zz-missing",1));
+        call(404,"POST",path,"applicant",body,"rollback");
+        assertEquals(1,detail(first).path("version").asInt());
+        body.put("records",Map.of(first,1,pending,1));
+        call(409,"POST",path,"applicant",body,"pending-batch");
+        body.put("records",Map.of(first,1,second,1));
+        call(403,"POST",path,"founder",body,"denied");
+        call(404,"POST",path,"outsider",body,"cross");
+        var receipt = call(200,"POST",path,"applicant",body,"link");
+        assertEquals(2,receipt.path("linked").asInt());
+        assertEquals(receipt,call(200,"POST",path,"applicant",body,"link"));
+        call(409,"POST",path,"applicant",body,"already-linked");
+        var linked = detail(first);
+        assertEquals(activity.path("id"),linked.path("activityId"));
+        assertEquals("Factory visit",linked.path("title").asText());
+        assertEquals("2026-11-26",linked.path("businessDate").asText());
+        assertEquals("SCHEDULED",linked.path("activityStatus").asText());
+        assertEquals("PENDING",linked.path("deliveryStatus").asText());
+        var customers = call(200,"GET",path+"?group=customers","founder",null,null);
+        assertEquals(1,customers.path("total").asInt());
+        assertEquals(json.valueToTree(Map.of("id",customer,"name","Example","recordCount",2)),customers.at("/items/0"));
+        var employees = call(200,"GET",path+"?group=employees&limit=1","founder",null,null);
+        assertEquals(2,employees.path("total").asInt());
+        assertEquals("1",employees.path("nextCursor").asText());
+        assertTrue(employees.at("/items/0/responsible").asBoolean());
+        var last = call(200,"GET",path+"?group=employees&cursor=1","founder",null,null);
+        assertTrue(last.at("/items/0/collaborator").asBoolean());
+        assertEquals(2,last.at("/items/0/recordCount").asInt());
+        assertEquals(2,db.count("SELECT count(*) FROM audit_records WHERE company_id=? AND type='OFFLINE_ACTIVITY_LINKED'",company));
+    }
+
     @Test void independentFounderApprovesAndEmployeesReadOnlyOwnParticipatedDeliveries() throws Exception {
         String customer = customer("applicant");
         String id = call(201, "POST", DELIVERIES, "founder", record(customer), "role-read").path("id").asText();

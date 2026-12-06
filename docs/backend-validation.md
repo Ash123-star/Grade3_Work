@@ -6,6 +6,8 @@
 
 本地 Windows 工作树基于 `ca85807`，含 Web 草稿冲突修复；隔离数据库不使用生产客户数据。
 
+活动历史增量（基于 `1ed39bb`）：`scripts/test-backend.ps1 -Tests DeliveryIntegrationTest` 在新建数据库迁移至 V56，8/8 通过。HTTP 覆盖独立登记后明确关联、部分失败回滚、去重名单、跨租户和权限边界；重放无重复审计、原日期/标题/交付状态不变。`npm run test:e2e -- activities.spec.ts --workers=2` 桌面和窄屏合计 6/6，通过的是浏览器契约夹具（包含 409 后丢弃过期选择），不是生产业务数据。Web 生产构建及 OpenSpec 严格校验 54/54 通过。
+
 | 检查 | 结果及边界 |
 | --- | --- |
 | `scripts/test-backend.ps1` | Maven 668 项，0 失败、0 错误、3 跳过；隔离 PostgreSQL 执行 V54/V55，客户集成测试 20 项通过；见 `output/phase2-backend-acceptance.log`。 |
