@@ -29,6 +29,14 @@ import static org.junit.jupiter.api.Assertions.*;
         "app.admin-phone=13900000001", "app.deepseek-key=local-mock-only", "app.jobs-enabled=false"
 })
 class CommerceIntegrationTest {
+    private static final String SOURCE_ACCOUNT="member-source-"+Db.id();
+    @org.springframework.boot.test.context.TestConfiguration
+    static class SourceAccountConfig {
+        @org.springframework.context.annotation.Bean @org.springframework.context.annotation.Primary
+        cn.workpanel.shared.application.DesignatedAdministrator designatedSourceAdmin(Db db){
+            return new cn.workpanel.module.organization.infrastructure.HrAdministrator(db,SOURCE_ACCOUNT);
+        }
+    }
     @LocalServerPort int port;
     @Autowired Db db;
     @Autowired ObjectMapper json;
@@ -311,9 +319,47 @@ class CommerceIntegrationTest {
     }
 
     private JsonNode previewOrders(int status,String token,String csv)throws Exception{
+        return previewSheet(status,token,csv,"orders");
+    }
+
+    @Test void memberSourcePreviewRequiresDesignatedAdminAndNeverWritesBusinessRows() throws Exception {
+        String root="/commerce/imports/member-orders";
+        String header=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS);
+        String row="1,同名,2026/1/2,,2000,1,0,000001,代收人,13912345678,合成私有地址,00002,,00003,会员,10000,10000,已完成,已支付,2026-1-2 9:00";
+        String csv=header+"\n"+row+"\n"+row;
+        for(String who:List.of(admin,employee,otherAdmin)){
+            get(403,root+"/template",who);
+            previewSheet(403,who,csv,"member-orders");
+        }
+        get(401,root+"/template",null);
+        db.update("UPDATE users SET account=? WHERE id=(SELECT user_id FROM sessions WHERE token_hash=?)",SOURCE_ACCOUNT,Db.hash(admin));
+        try {
+            var template=http.send(request(root+"/template?format=csv",admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200,template.statusCode());
+            assertTrue(template.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+            assertEquals(List.of(cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS),
+                cn.workpanel.shared.application.SpreadsheetFiles.read("source.csv",template.body()));
+            for(int i=0;i<2;i++){
+                var data=previewSheet(200,admin,csv,"member-orders");
+                assertEquals(2,data.path("sourceRows").asInt());assertEquals(1,data.path("orders").size());
+                assertEquals("000001",data.at("/orders/0/orderId").asText());
+                assertEquals("10000.00",data.at("/orders/0/paidAmount").asText());
+                assertEquals("2000.00",data.at("/orders/0/openingUsed").asText());
+                assertTrue(data.at("/orders/0/issues").isEmpty());
+                for(String sensitive:List.of("代收人","13912345678","合成私有地址","00003"))assertFalse(data.toString().contains(sensitive));
+            }
+            previewSheet(400,admin,"订单编号\n1","member-orders");
+            for(String table:List.of("commerce_imports","commerce_members","commerce_orders","customers"))
+                assertEquals(0,db.count("SELECT count(*) FROM "+table+" WHERE company_id=?",company),table);
+        } finally {
+            db.update("UPDATE users SET account='commerce-'||id WHERE account=?",SOURCE_ACCOUNT);
+        }
+    }
+
+    private JsonNode previewSheet(int status,String token,String csv,String kind)throws Exception{
         String boundary="orders-"+Db.id();
         String body="--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"input.csv\"\r\nContent-Type: text/csv\r\n\r\n"+csv+"\r\n--"+boundary+"--\r\n";
-        return decode(status,http.send(request("/commerce/imports/orders/preview",token).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString()));
+        return decode(status,http.send(request("/commerce/imports/"+kind+"/preview",token).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString()));
     }
 
     private JsonNode confirmOrders(int status,String id,String token,boolean skip,String key)throws Exception{
@@ -327,6 +373,8 @@ class CommerceIntegrationTest {
         var response = http.send(request("/openapi", null).GET().build(), HttpResponse.BodyHandlers.ofString());
         var openapi = decode(200, response);
         var paths = openapi.path("paths");
+        assertEquals("#/components/schemas/MemberSourcePreview", paths.path("/api/commerce/imports/member-orders/preview")
+            .at("/post/responses/200/content/application~1json/schema/$ref").asText());
         var imports = paths.path("/api/commerce/imports").path("post");
         assertTrue(imports.path("requestBody").path("content").has("multipart/form-data"));
         assertTrue(imports.path("responses").path("409").toString().contains("ImportFailure"));

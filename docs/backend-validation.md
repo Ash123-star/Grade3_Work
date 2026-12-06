@@ -4,6 +4,8 @@
 
 ## 客户授权与审核修订（2026-12-06，Issue #130）
 
+商城二十列原表：隔离 PostgreSQL 18 / Redis 实跑 `CommerceIntegrationTest,MemberOrderSheetTest,SpreadsheetFilesTest`，18 项通过（七列既有契约、长号/金额/日期、同单冲突、越权及无业务写入）。Web 构建通过；商城浏览器模拟用例 16 项通过；另起空库运行 `@member-sheet-live`，桌面与窄屏各一次从登录、下载模板、上传合成原表到核对后复查经营数据，2/2 通过。这里验证的是只读预检，不覆盖金额入账、真实供应商样本或正式岗位签收。
+
 本地 Windows 工作树基于 `ca85807`，含 Web 草稿冲突修复；隔离数据库不使用生产客户数据。
 
 移动端创始人编辑冲突：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_release_entry_test.dart` 4/4，`flutter analyze --no-pub` 通过。HTTP 夹具验证新版联系人重排、远端改电话与本地改职务同时保留、核对后才提交及失权后清空。Windows 本机隔离 PostgreSQL 18 空库迁移至 V57，`mvn -B -f server/pom.xml -Dtest=CustomerIntegrationTest test` 21/21，验证详情中的编辑能力区分创始人与员工。未使用生产资料，未做真机签收。

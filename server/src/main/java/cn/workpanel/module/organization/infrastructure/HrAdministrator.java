@@ -7,7 +7,7 @@ import org.springframework.stereotype.Repository;
 
 /** The configured account, not an ADMIN role or a historical grant, owns HR records. */
 @Repository
-public class HrAdministrator {
+public class HrAdministrator implements cn.workpanel.shared.application.DesignatedAdministrator {
     private static final String ELIGIBLE = """
         role='ADMIN' AND status='ACTIVE' AND NOT must_change_password AND account=? AND account<>''
         """;
