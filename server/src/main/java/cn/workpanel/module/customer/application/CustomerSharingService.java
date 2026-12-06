@@ -7,6 +7,7 @@ import cn.workpanel.*;
 import cn.workpanel.module.customer.domain.*;
 import cn.workpanel.module.customer.infrastructure.CustomerSharingRepository;
 import cn.workpanel.module.customer.infrastructure.CustomerProgressAttachmentRepository;
+import cn.workpanel.module.task.infrastructure.CustomerTaskLinks;
 import cn.workpanel.shared.application.CommandKeys;
 import cn.workpanel.shared.application.CurrentActors;
 import cn.workpanel.module.customer.api.CustomerRoutingChanged;
@@ -25,9 +26,27 @@ public class CustomerSharingService {
     private final CommandKeys keys;
     private final CustomerProgressAttachmentRepository files;
     private final ApplicationEventPublisher events;
-    public CustomerSharingService(CustomerRepository customers,CustomerSharingRepository sharing,CurrentActors actors,CommandKeys keys,CustomerProgressAttachmentRepository files,ApplicationEventPublisher events) {
+    private final CustomerTaskLinks taskLinks;
+    public CustomerSharingService(CustomerRepository customers,CustomerSharingRepository sharing,CurrentActors actors,CommandKeys keys,CustomerProgressAttachmentRepository files,ApplicationEventPublisher events,CustomerTaskLinks taskLinks) {
         this.customers=customers;this.sharing=sharing;this.actors=actors;this.keys=keys;this.files=files;
-        this.events=events;
+        this.events=events;this.taskLinks=taskLinks;
+    }
+    public Map<String,Object> linkedTasks(Actor request,String customer,int cursor,int limit) {
+        Actor a=actors.fresh(request);Business.page(cursor,limit);access(a,customer);
+        return taskLinks.page(a,customer,cursor,limit);
+    }
+    public List<Map<String,Object>> taskLabels(Actor request,String customer) {
+        Actor a=actors.fresh(request);CustomerSharing.requireFounder(a);customers.get(a,customer);
+        return taskLinks.choices(a,customer);
+    }
+    @Transactional public Map<String,Object> bindTaskLabel(Actor request,String customer,String label,Map<String,Object> body) {
+        Actor a=actors.fresh(request);CustomerSharing.requireFounder(a);
+        Db.fields(body,"version","bound");int version=Db.version(body);
+        if(!(body.get("bound") instanceof Boolean bound))throw ApiError.bad("INVALID_LABEL","需要绑定状态");
+        requireOpen(sharing.lock(a,customer));taskLinks.bind(a,customer,label,version,bound);
+        var result=Map.<String,Object>of("labelId",label,"bound",bound,"version",version+1);
+        customers.audit(a,"CUSTOMER_TASK_LABEL_CHANGED",customer,null,result,"");
+        return result;
     }
     public Map<String,Object> discovery(Actor request,String search,int cursor,int limit){
         Actor a=actors.fresh(request);Business.page(cursor,limit);

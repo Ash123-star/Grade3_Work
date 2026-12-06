@@ -70,6 +70,41 @@ class CustomerIntegrationTest {
     JsonNode call(int status,String method,String path,String who,Object body,String key)throws Exception{
         var r=send(method,path,who,body,key);assertEquals(status,r.statusCode(),r.body());return json.readTree(r.body());
     }
+    @Test void customerTasksIntersectCurrentGrantAndTaskScopeWithoutNameMatching() throws Exception {
+        String id=create().path("id").asText(),path="/customers/"+id, labels=path+"/task-labels";
+        String foreign=call(201,"POST","/customers","otherAdmin",customerBody(),null).path("id").asText();
+        List<String> tags=new ArrayList<>();
+        for(int i=0;i<3;i++)tags.add(call(200,"POST","/task-labels","admin",
+            Map.of("category","类别"+i,"name","同名","color","#123456"),null).path("id").asText());
+        var bind=Map.of("bound",true,"version",1);
+        call(403,"PUT",labels+"/"+tags.get(0),"employee",bind,null);
+        call(404,"PUT","/customers/"+foreign+"/task-labels/"+tags.get(0),"admin",bind,null);
+        for(String tag:tags.subList(0,2))call(200,"PUT",labels+"/"+tag,"admin",bind,null);
+        call(409,"PUT",labels+"/"+tags.getFirst(),"admin",bind,null);
+        call(200,"PUT","/task-labels/"+tags.getFirst(),"admin",
+            Map.of("category","改名","name","新名称","color","#123456","status","ACTIVE","version",2),null);
+        var tasks=new ArrayList<String>();
+        for(int i=0;i<3;i++){
+            String task=Db.id(),person=uid(i==1?"colleague":"employee");tasks.add(task);
+            db.update("INSERT INTO tasks(id,company_id,owner_id,issuer_id,title,deadline,body) VALUES (?,?,?,?,?,now(),'{}')",task,company,person,uid("admin"),"task-"+i);
+            db.update("INSERT INTO task_participants(company_id,task_id,user_id) VALUES (?,?,?)",company,task,person);
+            for(String tag:i==0?tags.subList(0,2):List.of(tags.get(i)))db.update("INSERT INTO task_label_links(company_id,task_id,label_id) VALUES (?,?,?)",company,task,tag);
+        }
+        call(404,"GET",path+"/tasks","employee",null,null);
+        call(404,"GET",path+"/tasks","otherAdmin",null,null);
+        var grant=call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),"resources",List.of("field:name"),"startsAt",Instant.now().minusSeconds(600).toString(),"reason","授权"),"tasks-window");
+        var employee=call(200,"GET",path+"/tasks?limit=1","employee",null,null);
+        assertEquals(1,employee.path("total").asInt());
+        assertEquals(tasks.getFirst(),employee.at("/items/0/id").asText());
+        assertEquals("employee",employee.at("/items/0/ownerName").asText());
+        assertFalse(employee.at("/items/0").has("body"));assertTrue(employee.path("nextCursor").isNull());
+        assertEquals(2,call(200,"GET",path+"/tasks?limit=1","admin",null,null).path("total").asInt());
+        call(400,"GET",path+"/tasks?limit=0","admin",null,null);
+        db.update("UPDATE customer_share_windows SET ends_at=now()-interval '1 second' WHERE id=?",grant.path("id").asText());
+        call(404,"GET",path+"/tasks","employee",null,null);
+        call(200,"PUT",labels+"/"+tags.get(1),"admin",Map.of("bound",false,"version",2),null);
+        assertEquals(1,call(200,"GET",path+"/tasks","admin",null,null).path("total").asInt());
+    }
     @Test void reviewAppliesOnlyAuthorizedChangesAndNotifiesFounders() throws Exception {
         String id=call(201,"POST","/customers","admin",Map.of(
             "kind","INDIVIDUAL","name","Private Display Name","phone","13812345678","wechat","old-wx","tier","GOLD"),"review-customer").path("id").asText();

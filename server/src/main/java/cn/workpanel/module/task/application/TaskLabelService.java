@@ -34,8 +34,8 @@ public class TaskLabelService {
     @Transactional public Map<String,Object> update(Actor actor,String id,Map<String,Object> raw) {
         founder(actor); var value=normalize(raw,true); int version=Db.version(raw);
         var before=get(actor,id);
-        Db.conflict(db.update("UPDATE task_labels SET department_id=?,name=?,category=?,color=?,status=?,version=version+1,updated_at=now() WHERE id=? AND company_id=? AND version=?",
-                value.departmentId(),value.name(),value.category(),value.color(),value.status(),id,actor.company(),version));
+        Db.conflict(db.update("UPDATE task_labels SET department_id=?,customer_id=CASE WHEN ?::text IS NULL THEN customer_id END,name=?,category=?,color=?,status=?,version=version+1,updated_at=now() WHERE id=? AND company_id=? AND version=?",
+                value.departmentId(),value.departmentId(),value.name(),value.category(),value.color(),value.status(),id,actor.company(),version));
         var after=get(actor,id); db.audit(actor,"TASK_LABEL_UPDATED",id,before,after,"更新任务标签"); return after;
     }
 

@@ -698,6 +698,7 @@ class _CustomerContentState extends State<_CustomerContent> {
       if (data.containsKey('membership')) '会员',
       if (widget.scope.administrator || widget.scope.founder) '业务',
       '跟进',
+      '任务',
     ];
     final section = sections[tab.clamp(0, sections.length - 1)];
     return CrmFrame(
@@ -724,6 +725,19 @@ class _CustomerContentState extends State<_CustomerContent> {
             '会员' => membership(data, active),
             '业务' => business(profile, data['membership'] != null),
             '跟进' => followups(data, active),
+            '任务' => _Paged(
+              query: data,
+              load: (cursor) => widget.scope.api.linkedTasks(id, cursor),
+              empty: '暂无可见的关联任务',
+              row: (row) => _tile(
+                crmValue(row, 'title'),
+                '${taskCompletionLabel(row)} · ${_shown(row, 'ownerName')} · ${_dateTimeText(row['deadline'])}',
+                () => widget.scope.open<void>(
+                  context,
+                  _LinkedTask(widget.scope.api, crmValue(row, 'id')),
+                ),
+              ),
+            ),
             _ => archive(profile, data),
           },
         ),
@@ -831,6 +845,53 @@ class _BenefitState extends State<_Benefit> {
 }
 
 String _orderStatus(CrmRow row) => _orderStates[row['status']] ?? '状态待核对';
+
+String _dateTimeText(Object? raw) {
+  final value = DateTime.tryParse('$raw');
+  return value == null
+      ? '未记录'
+      : _followupTime(value.toUtc().add(const Duration(hours: 8)));
+}
+
+class _LinkedTask extends StatefulWidget {
+  const _LinkedTask(this.api, this.id);
+  final LiveCrmApi api;
+  final String id;
+  @override
+  State<_LinkedTask> createState() => _LinkedTaskState();
+}
+
+class _LinkedTaskState extends State<_LinkedTask> {
+  late Future<CrmRow> task = widget.api.readTask(widget.id);
+  void refresh() => setState(() => task = widget.api.readTask(widget.id));
+  @override
+  Widget build(BuildContext context) => CrmFrame(
+    title: '任务详情',
+    subtitle: '关联任务',
+    back: () => Navigator.of(context).pop(),
+    body: FutureBuilder(
+      key: ObjectKey(task),
+      future: task,
+      builder: (_, snapshot) {
+        if (snapshot.hasError) return _failure(snapshot.error, refresh);
+        final value = snapshot.data;
+        if (value == null) return const LinearProgressIndicator();
+        return crmFields([
+          ('任务名称', crmValue(value, 'title')),
+          ('截止时间', _dateTimeText(value['deadline'])),
+          (
+            '参与人',
+            crmRows(
+              value['participants'],
+            ).map((p) => crmValue(p, 'name')).join('、'),
+          ),
+          if (value['fields'] is CrmRow && value['fields']['content'] != null)
+            ('任务内容', '${value['fields']['content']}'),
+        ]);
+      },
+    ),
+  );
+}
 
 class _Orders extends StatelessWidget {
   const _Orders(this.scope, this.customerId, this.hasMember);

@@ -309,6 +309,12 @@ class LiveCrmApi {
   Future<CrmPage> orders(String customerId, int cursor) =>
       _page('/commerce/orders', cursor, {'customerId': customerId});
 
+  Future<CrmPage> linkedTasks(String customerId, int cursor) =>
+      _page('${_customer(customerId)}/tasks', cursor, {});
+
+  Future<CrmRow> readTask(String id) =>
+      _request('/tasks/${Uri.encodeComponent(id)}');
+
   Future<CrmRow> order(String customerId, String externalOrderId) async {
     final page = await _page('/commerce/orders', 0, {
       'customerId': customerId,
