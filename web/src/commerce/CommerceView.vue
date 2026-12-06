@@ -7,12 +7,14 @@ import { CommerceError, commerceApi, exportCommerceOrders, memberStatuses, order
 import type { Member, Order, OrderGroup, Overview, Page, Receipt } from './api';
 import CommerceReference from './CommerceReference.vue';
 import OrderSheet from './OrderSheet.vue';
+import MemberOrderSheet from './MemberOrderSheet.vue';
 import './commerce.css';
 
 const emit = defineEmits<{ accessLost: [message: string] }>();
 type Tab = 'overview' | 'members' | 'imports';
 const tabs: Record<Tab, string> = { overview: '经营概览', members: '商城会员', imports: '文件导入' };
 const tab = ref<Tab>('overview');
+const sheetMode=ref<'standard'|'member'>('standard');
 const initialCustomer = new URLSearchParams(window.location.search).get('customerId') ?? '';
 const filters = ref({ from: '', to: '', customerId: initialCustomer, externalOrderId: '',status:'',currency:'',importId:'' });
 function showBatch(id:string){filters.value={from:'',to:'',customerId:'',externalOrderId:'',status:'',currency:'',importId:id};tab.value='overview';searchOrders()}
@@ -352,7 +354,9 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-else class="data-panel commerce-panel commerce-import" aria-label="商城文件导入">
-      <OrderSheet @batch="showBatch" @denied="emit('accessLost',$event)"/>
+      <label>表格类型<select v-model="sheetMode"><option value="standard">标准订单导入</option><option value="member">会员原表核对</option></select></label>
+      <OrderSheet v-if="sheetMode==='standard'" @batch="showBatch" @denied="emit('accessLost',$event)"/>
+      <MemberOrderSheet v-else @denied="emit('accessLost',$event)"/>
     </section>
   </div>
 </template>

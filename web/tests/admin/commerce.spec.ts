@@ -100,6 +100,34 @@ test('默认表格导入：下载模板、预检纠错、确认后查看批次',
   await expect.poll(() => requests.some(url => url.searchParams.get('importId') === receipt.id)).toBe(true);
 });
 
+test('会员原表只读核对，同单金额不累加，失权后清除结果', async ({page})=>{
+  await mockCommerce(page);
+  let allowed=true;
+  await page.route('**/api/commerce/imports/member-orders/preview',route=>allowed
+    ?route.fulfill({json:{sourceRows:2,orders:[{orderId:'0000123',rows:[2,3],products:['年卡','实物'],userName:'合成用户',
+      paidAmount:'10000.00',openingUsed:'2000.00',orderState:'完成',paymentState:'已支付',issues:['多商品订单须确认会员实付分摊']}]}})
+    :route.fulfill({status:403,json:{message:'无原表读取权限'}}));
+  await fillLogin(page,'admin','test-password');
+  await page.getByRole('button',{name:'文件导入',exact:true}).click();
+  const mode=page.getByLabel('表格类型');
+  await expect(mode).toHaveValue('standard');
+  await mode.selectOption('member');
+  const input=page.getByLabel('会员订单原表',{exact:true});
+  const file={name:'会员.csv',mimeType:'text/csv',buffer:Buffer.from('订单编号\n0000123')};
+  await input.setInputFiles(file);
+  const table=page.getByRole('region',{name:'会员订单核对'});
+  for(const value of ['2、3','0000123','10000.00','2000.00','多商品订单须确认会员实付分摊'])
+    await expect(table.getByRole('cell',{name:value,exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'确认导入'})).toHaveCount(0);
+  allowed=false;
+  await input.setInputFiles(file);
+  await expect(page.getByRole('alert')).toContainText('无原表读取权限');
+  await expect(table).toHaveCount(0);
+  await mode.selectOption('standard');
+  await expect(page.getByLabel('订单表格')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('商城导入回执、条件保留和金额来源', async ({ page }) => {
   const requests = await mockCommerce(page);
   await fillLogin(page, 'admin', 'test-password');
@@ -307,6 +335,38 @@ test('商城授权失效时清理业务界面并回到登录', async ({ page }) 
   await expect(page.getByRole('navigation', { name: '商城经营' })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '工作台导航' })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('workpanel-token'))).toBeNull();
+});
+
+test('会员原表真实服务核对后经营概览不变 @member-sheet-live', async ({page})=>{
+  const password=process.env.HR_DRAFT_LIVE_PASSWORD;
+  test.skip(!password || !/^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.VITE_API_TARGET??''),'仅在隔离的本机服务运行');
+  await fillLogin(page,'draft-smoke-admin',password!);
+  await expect(page.getByRole('heading',{name:'经营概览'})).toBeVisible();
+  const token=await page.evaluate(()=>sessionStorage.getItem('workpanel-token'));
+  const headers={Authorization:`Bearer ${token}`};
+  const overview=async()=>{
+    const res=await page.request.get('/api/commerce/overview',{headers});
+    expect(res.ok()).toBeTruthy();
+    return (await res.json()).orderCount;
+  };
+  const before=await overview();
+  await page.getByRole('button',{name:'文件导入',exact:true}).click();
+  await page.getByLabel('表格类型').selectOption('member');
+  const download=page.waitForEvent('download');
+  await page.getByRole('button',{name:'下载会员订单原表'}).click();
+  expect((await download).suggestedFilename()).toBe('会员订单原表.xlsx');
+  const template=await page.request.get('/api/commerce/imports/member-orders/template?format=csv',{headers});
+  expect(template.ok()).toBeTruthy();
+  const row='1,合成客户,2026/1/2,,2000,0,0,000000000000000000001,代收人,,合成私有地址,,,,会员,10000,10000,完成,已支付,2026/1/2';
+  await page.getByLabel('会员订单原表',{exact:true}).setInputFiles({name:'source.csv',mimeType:'text/csv',
+    buffer:Buffer.from((await template.text()).trimEnd()+'\n'+row+'\n'+row.replace(',会员,',',实物,'))});
+  const result=page.getByRole('region',{name:'会员订单核对'});
+  for(const text of ['2、3','000000000000000000001','10000.00','2000.00','多商品订单须确认会员实付分摊'])
+    await expect(result.getByRole('cell',{name:text,exact:true})).toBeVisible();
+  await expect(page.getByText('合成私有地址')).toHaveCount(0);
+  await page.reload();
+  await expect(result).toHaveCount(0);
+  expect(await overview()).toBe(before);
 });
 
 test('商城真实 HTTP 导入、重放、钻取和 CRM 回查 @commerce-live', async ({ page }, testInfo) => {

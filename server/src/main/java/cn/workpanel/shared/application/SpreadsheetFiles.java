@@ -51,6 +51,11 @@ public final class SpreadsheetFiles {
         } catch(IOException e) { throw new ApiError(503,"EXPORT_FAILED","文件生成失败，请重试"); }
     }
     public static List<List<String>> read(String name,byte[] bytes) {
+        return read(name,bytes,Map.of());
+    }
+    public enum NumericColumn { IDENTIFIER, DECIMAL, DATE }
+    /** Optional header-specific interpretation; existing templates keep their display formatting. */
+    public static List<List<String>> read(String name,byte[] bytes,Map<String,NumericColumn> numericColumns) {
         if(bytes.length==0||bytes.length>1024*1024) throw ApiError.bad("INVALID_IMPORT_FILE","请选择1MiB以内的Excel或UTF-8 CSV文件");
         if(name.toLowerCase(Locale.ROOT).endsWith(".csv")) {
             try { return csv(StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()); }
@@ -83,7 +88,8 @@ public final class SpreadsheetFiles {
                     for(int c=0;c<Math.min(columns,MAX_COLUMNS);c++) {
                         var cell=source.getCell(c);
                         if(cell!=null&&cell.getCellType()==CellType.FORMULA) throw ApiError.bad("IMPORT_FORMULA","第"+(r+1)+"行含公式，请粘贴为值后导入");
-                        String value=cell==null?"":formatter.formatCellValue(cell);
+                        String header=r>0&&c<result.getFirst().size()?result.getFirst().get(c).strip():"";
+                        String value=cell==null?"":cellValue(cell,formatter,numericColumns.get(header),header);
                         if(value.length()>4000) throw ApiError.bad("INVALID_IMPORT_FILE","第"+(r+1)+"行单元格过长");
                         row.add(value);
                     }
@@ -92,6 +98,20 @@ public final class SpreadsheetFiles {
                 return result;
             }
         } catch(ApiError e){throw e;} catch(Exception e){throw ApiError.bad("INVALID_IMPORT_FILE","Excel无法读取，请使用未加密的.xlsx模板");}
+    }
+    private static String cellValue(Cell cell,DataFormatter formatter,NumericColumn kind,String header) {
+        if(kind==null || cell.getCellType()!=CellType.NUMERIC)return formatter.formatCellValue(cell);
+        if(kind==NumericColumn.DATE && DateUtil.isCellDateFormatted(cell)){
+            var value=cell.getLocalDateTimeCellValue();
+            return value.toLocalTime().equals(java.time.LocalTime.MIDNIGHT)?value.toLocalDate().toString():value.toString();
+        }
+        double number=cell.getNumericCellValue();
+        if(kind==NumericColumn.IDENTIFIER){
+            if(number<0 || number!=Math.rint(number) || number>=1e15)
+                throw ApiError.bad("IMPORT_IDENTIFIER","第"+(cell.getRowIndex()+1)+"行"+header+"不能安全读取，请从来源重新按文本导入");
+            if(Objects.toString(cell.getCellStyle().getDataFormatString(),"").matches("0+"))return formatter.formatCellValue(cell);
+        }
+        return org.apache.poi.ss.util.NumberToTextConverter.toText(number);
     }
     private static List<List<String>> csv(String input) {
         String text=input.startsWith("\uFEFF")?input.substring(1):input;
