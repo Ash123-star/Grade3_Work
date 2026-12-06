@@ -54,6 +54,10 @@ class _Fixture {
   int version = 1, uploads = 0;
   bool failUpload = true, failSubmit = true, failGrant = false;
   bool failEntry = false;
+  bool changeConflict = false, loseField = false;
+  String serverWechat = 'old-wx';
+  List<String>? editableOverride;
+  final changeKeys = <String>[];
   final entryKeys = <String>[];
   final submitKeys = <String>[];
   final grantWrites = <Map<String, dynamic>>[];
@@ -109,7 +113,8 @@ class _Fixture {
         ok({
           'customer': {
             ...profile,
-            if (editable) 'wechat': 'old-wx',
+            if (editable && (editableOverride?.contains('wechat') ?? true))
+              'wechat': serverWechat,
             if (founder) ...{
               'kind': 'INDIVIDUAL',
               'phone': '13800000000',
@@ -122,10 +127,10 @@ class _Fixture {
           'entries': entries,
           'progress': progress,
           'expectedVersion': version,
-          'editableFields': editable ? ['wechat'] : [],
+          'editableFields': editableOverride ?? (editable ? ['wechat'] : []),
           'canAppendProgress': canAppend,
           'editableEntryIds': [],
-          'editableContactIds': [],
+          'editableContactIds': [if (profile.containsKey('contacts')) 'c1'],
           if (lifetimeSeconds != null) ...{
             'accessCheckedAt': '2026-12-06T00:00:00Z',
             'nextAccessChangeAt': DateTime.utc(
@@ -137,6 +142,26 @@ class _Fixture {
         });
       case ('POST', '/customers/c/change-requests'):
         changeKey = r.headers['Idempotency-Key'] as String?;
+        changeKeys.add(changeKey!);
+        if (changeConflict) {
+          changeConflict = false;
+          version++;
+          serverWechat = 'server-wx';
+          profile['note'] = '同事刚更新的备注';
+          if (profile['contacts'] case final List contacts) {
+            profile['contacts'] = contacts.reversed
+                .map(
+                  (c) => <String, dynamic>{
+                    ...c as Map<String, dynamic>,
+                    'note': '最新备注',
+                  },
+                )
+                .toList();
+          }
+          if (loseField) editableOverride = ['note'];
+          fail(409, 'VERSION_CONFLICT');
+          return;
+        }
         changeRequest = Map<String, dynamic>.from(r.data as Map);
         ok({'reviewId': 'review', 'status': 'PENDING'}, 202);
       case ('GET', '/customers/c/change-requests'):
@@ -505,6 +530,96 @@ void main() {
     expect(fixture.grantWrites.single['version'], 2);
     expect(fixture.grantWrites.single['resources'], ['field:name']);
     expect(fixture.grantWrites.single['reason'], '限时协作');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('员工核对授权投影后才用新版本提交，仅保留本人修改的字段', (tester) async {
+    final fixture = _Fixture(editable: true)
+      ..changeConflict = true
+      ..editableOverride = ['wechat', 'note'];
+    await _mount(tester, fixture, width: 320, scale: 1.5);
+    await tap(tester, '山海客户');
+    await tap(tester, '申请修改资料');
+    await fill(tester, '微信号', 'draft-wx');
+    await fill(tester, '修改理由', '客户已确认');
+    await tap(tester, '提交审核');
+    expect(find.text('server-wx'), findsOneWidget);
+    expect(find.text('draft-wx'), findsOneWidget);
+    await tap(tester, '提交审核');
+    expect(fixture.changeRequest, isNull);
+    await tap(tester, '已核对，继续编辑');
+    await tap(tester, '提交审核');
+    expect(fixture.changeRequest, {
+      'changeType': 'PROFILE',
+      'expectedVersion': 2,
+      'reason': '客户已确认',
+      'changes': {'wechat': 'draft-wx'},
+    });
+    expect(fixture.changeKeys.toSet(), hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('版本冲突后权限变窄，即使仍可看客户也销毁失权字段及草稿', (tester) async {
+    final fixture = _Fixture(editable: true)
+      ..changeConflict = true
+      ..loseField = true;
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '申请修改资料');
+    await fill(tester, '微信号', 'private-wx');
+    await fill(tester, '修改理由', 'private-reason');
+    await tap(tester, '提交审核');
+    expect(find.text('private-wx'), findsNothing);
+    expect(find.text('private-reason'), findsNothing);
+    expect(find.text('server-wx'), findsNothing);
+    expect(fixture.changeRequest, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('客户授权到期时清除草稿上打开的日期选择器', (tester) async {
+    final fixture = _Fixture(editable: true)
+      ..lifetimeSeconds = 30
+      ..editableOverride = ['birthDate', 'wechat'];
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '申请修改资料');
+    await fill(tester, '微信号', 'private-wx');
+    final date = find.widgetWithText(TextField, '生日');
+    await tester.ensureVisible(date);
+    await tester.tap(date);
+    await tester.pumpAndSettle();
+    expect(find.text('选择生日'), findsOneWidget);
+    fixture.expired = true;
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(find.text('选择生日'), findsNothing);
+    expect(find.text('private-wx'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('联系人被重新排序后，以同一联系人编号提交并保留他人修改', (tester) async {
+    final fixture = _Fixture()
+      ..changeConflict = true
+      ..editableOverride = ['contacts'];
+    fixture.profile.addAll({
+      'kind': 'ENTERPRISE',
+      'contacts': [
+        {'id': 'c1', 'name': '联系人甲', 'role': '原职务'},
+        {'id': 'c2', 'name': '联系人乙'},
+      ],
+    });
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '申请修改此联系人');
+    await fill(tester, '职务', '新职务');
+    await fill(tester, '修改理由', '人工核实');
+    await tap(tester, '提交审核');
+    await tap(tester, '已核对，继续编辑');
+    await tap(tester, '提交审核');
+    expect(fixture.changeRequest?['changes']?['contacts'], [
+      {'id': 'c2', 'name': '联系人乙', 'note': '最新备注'},
+      {'id': 'c1', 'name': '联系人甲', 'role': '新职务', 'note': '最新备注'},
+    ]);
     expect(tester.takeException(), isNull);
   });
 

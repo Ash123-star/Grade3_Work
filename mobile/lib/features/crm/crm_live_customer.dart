@@ -86,13 +86,13 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> refresh() async {
-    if (!mounted || background) return;
+  Future<CrmRow?> refresh() async {
+    if (!mounted || background) return null;
     final ticket = ++request;
     final elapsed = Stopwatch()..start();
     try {
       final value = await widget.scope.api.customer(widget.id);
-      if (!mounted || request != ticket) return;
+      if (!mounted || request != ticket) return null;
       boundary?.cancel();
       if (value['nextAccessChangeAt'] != null) {
         final until = DateTime.parse(value['nextAccessChangeAt']);
@@ -103,7 +103,7 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
             const ApiFailure(FailureKind.validation, '授权期限已变化，正在重新核对'),
           );
           boundary = Timer(const Duration(milliseconds: 100), refresh);
-          return;
+          return null;
         }
         boundary = Timer(remaining, () {
           invalidate();
@@ -114,8 +114,10 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
         failure = null;
         projection.value = value;
       });
+      return value;
     } catch (e) {
       if (mounted && request == ticket) invalidate(e);
+      return null;
     }
   }
 
@@ -177,7 +179,7 @@ class _CustomerContent extends StatefulWidget {
   final _Scope scope;
   final String id;
   final CrmRow data;
-  final Future<void> Function() refresh;
+  final Future<CrmRow?> Function() refresh;
   final VoidCallback profileChanged, back;
   @override
   State<_CustomerContent> createState() => _CustomerContentState();
@@ -317,7 +319,9 @@ class _CustomerContentState extends State<_CustomerContent> {
               multiline: true,
             ),
           ];
-    final old = type == 'PROFILE' ? row : entry ?? <String, dynamic>{};
+    var old = type == 'PROFILE' ? row : entry ?? <String, dynamic>{};
+    var version = entry?['version'] ?? data['expectedVersion'];
+    CrmRow values() => {for (final f in fields) f.key: _formText(old[f.key])};
     final submitted = await widget.scope.open<bool>(
       context,
       _ValueForm(
@@ -337,8 +341,35 @@ class _CustomerContentState extends State<_CustomerContent> {
             multiline: true,
           ),
         ],
-        initial: {for (final f in fields) f.key: _formText(old[f.key])},
-        onConflict: refresh,
+        initial: values(),
+        reloadDraft: () async {
+          final latest = await widget.refresh();
+          if (latest == null) return null;
+          final profile = latest['customer'] as CrmRow;
+          if (profile['status'] == 'ARCHIVED') return null;
+          version = latest['expectedVersion'];
+          if (type == 'PROFILE') {
+            final rights = (latest['editableFields'] as List? ?? []);
+            if (!fields.every((f) => rights.contains(f.key))) return null;
+            old = profile;
+          } else if (entry != null) {
+            final entryId = entry['id'];
+            if (!(latest['editableEntryIds'] as List? ?? []).contains(
+              entryId,
+            )) {
+              return null;
+            }
+            final current = crmRows(
+              latest['entries'],
+            ).where((e) => e['id'] == entryId).firstOrNull;
+            if (current == null) return null;
+            old = current;
+            version = current['version'];
+          } else if (latest['canProposeEntry'] != true) {
+            return null;
+          }
+          return values();
+        },
         submit: (body, key) async {
           final changes = <String, dynamic>{
             for (final f in fields)
@@ -350,7 +381,7 @@ class _CustomerContentState extends State<_CustomerContent> {
           }
           await widget.scope.api.submitCustomerChangeRequest(id, {
             'changeType': type,
-            'expectedVersion': entry?['version'] ?? data['expectedVersion'],
+            'expectedVersion': version,
             'reason': body['reason'],
             'changes': changes,
             if (entry != null) 'entryId': entry['id'],
@@ -370,8 +401,11 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 
   Future<void> requestContact(CrmRow data, int index) async {
-    final contacts = crmRows((data['customer'] as CrmRow)['contacts']);
-    final current = contacts[index];
+    var contacts = crmRows((data['customer'] as CrmRow)['contacts']);
+    var current = contacts[index];
+    final contactId = current['id'];
+    var version = data['expectedVersion'];
+    var all = (data['editableFields'] as List? ?? []).contains('contacts');
     final submitted = await widget.scope.open<bool>(
       context,
       _ValueForm(
@@ -388,20 +422,39 @@ class _CustomerContentState extends State<_CustomerContent> {
           ),
         ],
         initial: current,
-        onConflict: refresh,
+        reloadDraft: () async {
+          final latest = await widget.refresh();
+          if (latest == null ||
+              !(latest['editableContactIds'] as List? ?? []).contains(
+                contactId,
+              )) {
+            return null;
+          }
+          final profile = latest['customer'] as CrmRow;
+          if (profile['status'] == 'ARCHIVED') return null;
+          contacts = crmRows(profile['contacts']);
+          final match = contacts.where((c) => c['id'] == contactId).firstOrNull;
+          if (match == null) return null;
+          current = match;
+          all = (latest['editableFields'] as List? ?? []).contains('contacts');
+          version = latest['expectedVersion'];
+          return current;
+        },
         submit: (body, key) async {
           final updated = {
             ...current,
-            ...(Map.of(body)..remove('reason')),
-            'isPrimary': body['isPrimary'] == 'true',
+            for (final f in _contactFields)
+              if (_formText(current[f.key]) != body[f.key])
+                f.key: f.key == 'isPrimary'
+                    ? body[f.key] == 'true'
+                    : body[f.key],
           };
-          final all = (data['editableFields'] as List? ?? []).contains(
-            'contacts',
-          );
-          final changes = all ? ([...contacts]..[index] = updated) : [updated];
+          final changes = all
+              ? [for (final c in contacts) c['id'] == contactId ? updated : c]
+              : [updated];
           await widget.scope.api.submitCustomerChangeRequest(id, {
             'changeType': 'PROFILE',
-            'expectedVersion': data['expectedVersion'],
+            'expectedVersion': version,
             'reason': body['reason'],
             'changes': {'contacts': changes},
           }, key);
