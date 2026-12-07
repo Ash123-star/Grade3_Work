@@ -10,6 +10,30 @@ import org.springframework.stereotype.Repository;
 public class MemberValueRepository {
     private final Db db;
     public MemberValueRepository(Db db){this.db=db;}
+    public void requireDelivery(Actor a,String customer,String delivery){
+        db.one("""
+            SELECT d.id FROM offline_deliveries d WHERE d.company_id=? AND d.customer_id=? AND d.id=?
+            AND (owner_id=? OR ? IN ('ADMIN','FOUNDER') OR EXISTS (
+                SELECT 1 FROM offline_delivery_participants p WHERE p.company_id=d.company_id
+                AND p.delivery_id=d.id AND p.employee_id=?))
+            AND (NOT d.customer_scoped OR ?='FOUNDER' OR EXISTS (
+                SELECT 1 FROM customer_participation_readers g WHERE g.company_id=d.company_id
+                AND g.customer_id=d.customer_id AND g.recipient_id=?)) FOR SHARE OF d
+            """,a.company(),customer,delivery,a.id(),a.role(),a.id(),a.role(),a.id());
+    }
+    public void linkDelivery(Actor a,String customer,String delivery,String entry){
+        if(db.update("""
+            INSERT INTO member_delivery_debits(company_id,customer_id,delivery_id,entry_id)
+            VALUES (?,?,?,?) ON CONFLICT(company_id,delivery_id) WHERE reversal_id IS NULL DO NOTHING
+            """,a.company(),customer,delivery,entry)!=1)
+            throw new ApiError(409,"DELIVERY_ALREADY_DEBITED","该服务已有未冲正消费");
+    }
+    public void reverseDelivery(Actor a,String customer,String debit,String reversal){
+        db.update("""
+            UPDATE member_delivery_debits SET reversal_id=?
+            WHERE company_id=? AND customer_id=? AND entry_id=? AND reversal_id IS NULL
+            """,reversal,a.company(),customer,debit);
+    }
     public void lockCustomer(Actor a,String customer){
         var row=db.one("SELECT status FROM customers WHERE company_id=? AND id=? FOR UPDATE",a.company(),customer);
         if(!"ACTIVE".equals(row.get("status")))throw new ApiError(409,"CUSTOMER_ARCHIVED","客户已归档");
@@ -73,6 +97,8 @@ public class MemberValueRepository {
             SELECT ?,?,?,?,?,?,?,id,name,?,?::jsonb,?,?,?,?,? FROM users WHERE company_id=? AND id=?
             """,id,a.company(),customer,e.kind(),e.amount(),e.before(),e.after(),e.occurred(),db.write(e.detail()),e.key(),
             e.source(),e.order(),e.hash(),e.original(),a.company(),a.id());
+        if("DEBIT".equals(e.kind()) || "REVERSAL".equals(e.kind()))
+            db.notify(a,a.id(),"MEMBER_VALUE_"+e.kind(),id,"member-value:"+id);
         return id;
     }
     public Map<String,Object> debit(Actor a,String customer,String id){

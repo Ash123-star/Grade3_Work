@@ -114,17 +114,25 @@ public class MemberValueService implements cn.workpanel.module.commerce.api.Memb
     private static boolean valid(String s,int max){return s!=null&&!s.isBlank()&&s.length()<=max;}
     @Transactional
     public Map<String,Object> debit(Actor request,String customer,Debit command,String key){
+        return debit(request,customer,null,command,key);
+    }
+    @Transactional
+    public Map<String,Object> debit(Actor request,String customer,String delivery,Debit command,String key){
         var initial=actors.fresh(request);requireDebit(initial,customer);
         ledger.lockCustomer(initial,customer);var a=actors.locked(initial);requireDebit(a,customer);
+        if(delivery!=null)ledger.requireDelivery(a,customer,delivery);
         if(command==null||command.businessAt()==null||command.type()==null||!Set.of("ACTIVITY","SERVICE","GOODS","OTHER").contains(command.type())||
             !valid(command.content(),500)||!valid(command.reason(),500)||command.quantity()<1||command.quantity()>1000000)
             throw ApiError.bad("INVALID_DEBIT","须确认发生时间、类型、内容、数量及原因");
         var amount=MemberValueImport.money(command.amount());if(amount.signum()==0)throw ApiError.bad("INVALID_DEBIT","消费金额必须大于零");
-        return keys.execute(a,"MEMBER_VALUE_DEBIT",key,Map.of("customer",customer,"debit",command),()->{
+        var payload=delivery==null?Map.of("customer",customer,"debit",command)
+            :Map.of("customer",customer,"debit",command,"deliveryId",delivery);
+        return keys.execute(a,"MEMBER_VALUE_DEBIT",key,payload,()->{
             var before=ledger.balance(a,customer);var after=before.subtract(amount);
             if(after.signum()<0)throw conflict("余额不足，未登记消费");
             requireDebit(a,customer);
             String id=ledger.append(a,customer,new Entry("DEBIT",amount,before,after,command.businessAt(),command,key,null,null,null,null));
+            if(delivery!=null)ledger.linkDelivery(a,customer,delivery,id);
             ledger.allocate(a,customer,id,amount);
             return Map.of("id",id,"balance",after.toPlainString());
         });
@@ -142,6 +150,7 @@ public class MemberValueService implements cn.workpanel.module.commerce.api.Memb
             var amount=(BigDecimal)original.get("amount");var before=ledger.balance(a,customer);var after=before.add(amount);
             String id=ledger.append(a,customer,new Entry("REVERSAL",amount,before,after,OffsetDateTime.now(),Map.of("reason",reason),key,null,null,null,debit));
             ledger.reverseAllocation(a,customer,id,debit);
+            ledger.reverseDelivery(a,customer,debit,id);
             return Map.of("id",id,"balance",after.toPlainString());
         });
     }

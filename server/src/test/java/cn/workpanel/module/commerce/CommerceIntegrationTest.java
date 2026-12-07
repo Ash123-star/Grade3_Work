@@ -362,6 +362,31 @@ class CommerceIntegrationTest {
         return decode(status,http.send(request("/commerce/imports/"+kind+"/preview",token).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString()));
     }
 
+    @Test void nonMemberParticipationRequiresCurrentServiceScopeEvenOnReplay() throws Exception {
+        String customer=createCustomer(admin),employeeId=userId(employee),adminId=userId(admin);
+        String endpoint="/customers/"+customer+"/participations";
+        var draft=Map.of("kind","SALON","title","隔离验收","businessDate","2026-12-07",
+            "ownerId",employeeId,"participants",List.of());
+        var command=jsonCommand(endpoint,employee,Map.of("participation",draft),"service-only");
+        db.update("""
+            INSERT INTO customer_entry_grants(company_id,customer_id,recipient_id,resource,granted_by)
+            VALUES (?,?,?,'field:name',?)
+            """,company,customer,employeeId,adminId);
+        decode(403,http.send(command,HttpResponse.BodyHandlers.ofString()));
+        db.update("""
+            INSERT INTO customer_entry_grants(company_id,customer_id,recipient_id,resource,granted_by)
+            VALUES (?,?,?,'field:contacts',?)
+            """,company,customer,employeeId,adminId);
+        var receipt=decode(201,http.send(command,HttpResponse.BodyHandlers.ofString()));
+        assertFalse(receipt.path("id").asText().isBlank());
+        assertFalse(receipt.has("transactionId"));
+        assertEquals(receipt,decode(201,http.send(command,HttpResponse.BodyHandlers.ofString())));
+        assertEquals(1,db.count("SELECT count(*) FROM offline_deliveries WHERE company_id=? AND customer_id=?",company,customer));
+        assertEquals(0,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=? AND customer_id=?",company,customer));
+        db.update("DELETE FROM customer_entry_grants WHERE company_id=? AND customer_id=? AND recipient_id=? AND resource='field:contacts'",
+            company,customer,employeeId);
+        decode(403,http.send(command,HttpResponse.BodyHandlers.ofString()));
+    }
     @Test void memberValueIsTenantScopedConservesMoneyAndRechecksGrantsOnReplay()throws Exception{
         String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
         String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)

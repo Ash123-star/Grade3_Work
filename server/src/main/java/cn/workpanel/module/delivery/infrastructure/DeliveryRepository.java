@@ -78,6 +78,10 @@ public class DeliveryRepository {
             args.add(employee);
         }
         if (pendingOnly) where += " AND d.delivery_status='PENDING'";
+        if (!"FOUNDER".equals(a.role())) {
+            where += " AND " + scopedRead("d");
+            args.add(a.id());
+        }
         long count = db.count("SELECT count(*) FROM offline_deliveries d" + where, args.toArray());
         args.add(limit);
         args.add(cursor);
@@ -95,7 +99,18 @@ public class DeliveryRepository {
 
     public Map<String, Object> get(Actor a, String id, boolean lock) {
         if (lock) db.one("SELECT id FROM offline_deliveries WHERE company_id=? AND id=? FOR UPDATE", a.company(), id);
-        return db.one(SELECT + " WHERE d.company_id=? AND d.id=?", a.company(), id);
+        String query=SELECT+" WHERE d.company_id=? AND d.id=?";
+        if(!"FOUNDER".equals(a.role()))
+            return db.one(query+" AND "+scopedRead("d"),a.company(),id,a.id());
+        return db.one(query,a.company(),id);
+    }
+
+    private static String scopedRead(String alias){
+        return "(NOT "+alias+".customer_scoped OR EXISTS (SELECT 1 FROM customer_participation_readers g WHERE "
+            +"(g.company_id,g.customer_id) = ("+alias+".company_id,"+alias+".customer_id) AND g.recipient_id=?))";
+    }
+    public void markCustomerScoped(Actor a,String id){
+        Db.conflict(db.update("UPDATE offline_deliveries SET customer_scoped=true WHERE company_id=? AND id=?",a.company(),id));
     }
 
     public Optional<Map<String, Object>> pending(Actor a, String id) {
