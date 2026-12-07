@@ -1,4 +1,4 @@
-> 当前审核规则（2026-11-06）：创始人权限内非MEMBERSHIP新操作免审，不因多创始人互审；部门经理仅由当前有效直属上级审批，其他创始人不可代审。V32作废旧FOUNDER_PEER待审及待审步骤并留审计/通知，必须重新提交，禁止reroute恢复或更换审核人；已决历史保留。MEMBERSHIP继续管理员确认。下文V28互审描述仅为历史，当前规格见openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
+> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 须由独立合资格人员审批，禁止创始人免审或自审。部门经理仅由当前有效直属上级审批，其他创始人不可代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
 
 # 后端数据库字段说明
 
@@ -9,6 +9,18 @@ V40 仅扩展 `review_requests` 的审核模式和决定来源约束，`TASK_MAN
 V41 为二期 D 新增 `offline_deliveries`、`offline_delivery_participants`、`offline_delivery_commands`。前两者用复合公司外键关联客户、员工及线下记录；主记录存活动和交付的独立状态、对应时间及版本，约束要求交付不能早于活动结束。`review_requests` 增加 `OFFLINE_DELIVERY` 和同公司同记录的待审唯一索引；命令回执按公司、操作者及键隔离。应用回退前应先处理待审 D 申请，避免旧版本识别不了新审核类型；保留 V41 表和 Flyway 历史，不手工降级迁移。
 
 ## 使用约定
+
+V54 新增客户团队、授权时段和授权项；`effective_customer_grants` 合并历史条目和当前有效时段，`editable_customer_grants` 不包含由只读申请产生的授权。有效区间为 `[starts_at, ends_at)`，不依赖作业改写过期状态。旧待审的客户修改保留申请并停止旧步骤，需明确配置团队后恢复。没有批量选择默认创始人。
+
+V55 新增 `review_routing_incidents`、待审重查索引和步骤恢复来源。定时重查跳过行锁，后续轮次重试；步骤与通知同事务处理。升级前备份正式库；回退应用不会撤销迁移或恢复 V54 停止的旧审批步骤，不应手工降级 Flyway 历史。
+
+V56 只为 `offline_deliveries` 增加同公司活动名单索引、未关联候选的类型与日期索引。关联复用原 `activity_id`，不另存出席名单，不修改任何历史数据；回退应用仍可读取原记录。
+
+V57 为 `task_labels` 增加可空 `customer_id`、同公司复合外键和查询索引；仅公司级标签可以绑定。历史标签默认未绑定，不按名称回填。改名保留绑定，转为部门标签或删除目标客户时解除绑定；不删除标签或任务。
+
+V59 新增 `member_value_accounts/sources/entries/allocations`。原表行、决策、摘要及经办人按公司/客户归档，不向普通员工返回收货资料。只有确认订单才能入账，CNY 金额采用 `numeric(20,2)`；公司订单号、客户期初、原交易冲正各有唯一约束。分摊与流水同事务完成。旧订单及次数不迁移、不删除；回退应用时保留 V59 表、数据与 Flyway 记录。
+
+V60 给来源表追加 `ingest_sequence` 和可空的 `reported_used`，不推算旧批次的累计已省。补记限最新已核实的非期初批次；`member_value_reconciliations` 按公司唯一约束逐笔外部凭据，并用公司和客户复合外键关联来源与消费。补记、证据和原单分摊同事务更新。回退应用保留 V60 表、列、已记流水和 Flyway 记录，不能靠删数据撤销消费。
 
 - `company_id`：公司租户标识。所有业务表都必须沿公司外键关联，服务端查询还要额外执行角色和组织范围检查。
 - `id`：业务对象唯一标识，当前后端使用文本 ID；客户端只能使用 API 返回的 ID。
@@ -126,6 +138,21 @@ V39 在 `server` Flyway 新增三张表。
 客户与会员使用 V37/V38，商城导入使用 V39，任务申请使用 V40。回滚配套应用时保留 V39 表与数据。
 
 V49 为客户主档增补档案、来源/等级/生命周期/标签与联系人稳定 ID，回填最近跟进时间并新增公司、授权和筛选索引；保留既有客户类型、字段值与版本。V50 为跟进追加方式和计划时间、注册两种客户审核类型，按公司/客户/申请者限制一条待审申请，并增加客户审核命令回执。V51 增加按公司及上传人隔离的订单表格预检；正式入库后仅保留回执，订单 `source_row` 兼容含表头的第 501 行。回退旧应用前先处理新类型待审单；不改写已发布迁移或直接删除新增业务数据。
+
+## 二期活动主数据与会员引用（V52/V53）
+
+| 表/字段 | 约束与用途 |
+| --- | --- |
+| `offline_activities` | V52 活动主数据。`id` 主键，`(company_id,id)` 唯一；公司/创建人、公司/导入批次复合外键。类型为四类线下业务，状态 ACTIVE/ARCHIVED；`version` 初始1，更新递增；保存编码、标题、日期、地点、说明与时间戳 |
+| `offline_activities_code_uidx` | 仅 ACTIVE 且编码非空时，`(company_id,activity_code)` 唯一；无编码活动由应用层在公司锁内按类型/标题/日期查重。列表索引为公司/状态/日期倒序 |
+| `offline_activity_imports` | 正式批次，`id` 主键，`(company_id,id)` 和 `(company_id,file_sha256)` 唯一；记录操作者、applied/skipped、创建时间。不同文件零写入时整个事务回滚，不保留空批次 |
+| `offline_activity_import_previews` | 公司及上传者隔离，保存文件名、SHA-256、解析行、结果与1小时有效期；确认后清空解析行并保存回执。同文件预检可回显本公司既有批次，不新增正式批次或活动 |
+| `offline_deliveries.activity_id` | V52 新增可空字段；`(company_id,activity_id)` 引用本公司活动。新客户端选活跃活动并保存当时快照；历史空值保留，不回填或强制改为 NOT NULL |
+| `commerce_members.reference_only` | V53 新增，默认false。订单表格遇未建档会员号时补建引用占位；true 时约束状态 DISABLED、等级为空、加入/到期日为空，不能作为有效会员权益。正常会员资料导入后可更新为正式会员 |
+| `commerce_members.source_row` | 正式会员资料范围1–500；引用占位兼容订单表格含表头的第501行 |
+| `commerce_sheet_history_idx` | V53 对已有结果的订单预检按 `(company_id,file_sha256)` 建部分索引，加速表格重放查询 |
+
+V52/V53 均为增量迁移；回退应用时保留新表、新列与 Flyway 历史，先处理新业务类型待审单。活动已归档不删除历史业务与批次；不要修改已发布迁移或删除唯一键来重新导入同一文件。接口和角色规则见 [接口说明](backend-interface.md#二期线下活动库接口)。
 
 ## 开发规则
 

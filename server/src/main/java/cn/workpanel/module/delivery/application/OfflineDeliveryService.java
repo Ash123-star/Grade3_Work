@@ -23,9 +23,9 @@ public class OfflineDeliveryService {
         this.reviews = reviews;
     }
 
-    private Actor admin(Actor request, boolean lock) {
+    private Actor operator(Actor request, boolean lock) {
         Actor actor = repo.actor(request, lock);
-        DeliveryPolicy.requireAdmin(actor);
+        DeliveryPolicy.requireCompanyReader(actor);
         return actor;
     }
 
@@ -57,7 +57,6 @@ public class OfflineDeliveryService {
     public Map<String, Object> get(Actor request, String id) {
         Actor actor = repo.actor(request, false);
         DeliveryPolicy.requireActiveReader(actor);
-        boolean isAdmin = DeliveryPolicy.isAdmin(actor);
         boolean isCompanyReader = DeliveryPolicy.isCompanyReader(actor);
         var result = new LinkedHashMap<>(repo.get(actor, id, false));
         if (!isCompanyReader) {
@@ -69,8 +68,8 @@ public class OfflineDeliveryService {
             return result;
         }
         repo.pending(actor, id).ifPresent(pending -> {
-            boolean own = isAdmin && actor.id().equals(pending.get("applicantId"));
-            boolean withdraw = isAdmin && (own || !Boolean.TRUE.equals(pending.get("eligible")));
+            boolean own = actor.id().equals(pending.get("applicantId"));
+            boolean withdraw = own || (actor.admin() && !Boolean.TRUE.equals(pending.get("eligible")));
             var state = new LinkedHashMap<String, Object>();
             state.put("action", pending.get("action"));
             state.put("canWithdraw", withdraw);
@@ -83,18 +82,22 @@ public class OfflineDeliveryService {
 
     @Transactional
     public Map<String, Object> create(Actor request, Map<String, Object> body, String key) {
-        Actor actor = admin(request, true);
-        Db.fields(body, "customerId", "kind", "title", "businessDate", "ownerId", "participants");
+        Actor actor = operator(request, true);
+        Db.fields(body, "customerId", "activityId","kind", "title", "businessDate", "ownerId", "participants");
         String customer = DeliveryPolicy.text(body, "customerId", 128);
-        var draft = DeliveryPolicy.draft(body);
+        String activity=body.get("activityId")==null?null:DeliveryPolicy.text(body,"activityId",128);
+        var input=new TreeMap<>(body);
+        if(activity!=null)for(String field:List.of("kind","title","businessDate"))input.remove(field);
         validateKey(key);
         repo.lockKey(actor, key);
-        String hash = repo.hash(List.of("CREATE", customer, new TreeMap<>(draft.snapshot())));
+        String hash = activity==null?repo.hash(List.of("CREATE",customer,new TreeMap<>(DeliveryPolicy.draft(body).snapshot()))):repo.hash(List.of("CREATE_ACTIVITY",input));
         return repo.replay(actor, key, hash).orElseGet(() -> {
+            if(activity!=null)input.putAll(repo.activeActivity(actor,activity));
+            var draft=DeliveryPolicy.draft(input);
             repo.customer(actor, customer, true);
             repo.validateEmployees(actor, draft);
             String id = Db.id();
-            repo.insert(actor, id, customer, draft);
+            repo.insert(actor, id, customer, draft,activity);
             repo.auditCreate(actor, id, repo.get(actor, id, false));
             var receipt = Map.<String, Object>of("id", id, "version", 1);
             repo.receipt(actor, key, hash, receipt);
@@ -104,7 +107,7 @@ public class OfflineDeliveryService {
 
     @Transactional
     public Map<String, Object> submit(Actor request, String id, Map<String, Object> body, String key) {
-        Actor actor = admin(request, true);
+        Actor actor = operator(request, true);
         String action = DeliveryPolicy.action(body);
         String reason = DeliveryPolicy.text(body, "reason", 500);
         int version = Db.version(body);

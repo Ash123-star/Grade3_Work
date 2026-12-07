@@ -8,7 +8,7 @@ const _shareFields = {
   'externalId': '商城外部编号',
   'note': '备注',
   'status': '客户状态',
-  'ownerName': '业务负责人',
+  'ownerName': '我方跟进负责人',
   'ownerId': '负责人关联信息',
   'contacts': '企业联系人',
   'gender': '性别',
@@ -27,12 +27,43 @@ const _shareFields = {
   'lastFollowUpAt': '最近跟进时间',
 };
 
+const _shareCollections = {
+  'collection:entries': '全部补充资料',
+  'collection:progress': '全部跟进记录',
+  'collection:memberSummary': '会员金额摘要',
+  'collection:memberHistory': '会员流水明细',
+};
+
+DateTime _shanghaiWall(DateTime instant) =>
+    instant.toUtc().add(const Duration(hours: 8));
+String _shanghaiInstant(DateTime wall) => DateTime.utc(
+  wall.year,
+  wall.month,
+  wall.day,
+  wall.hour,
+  wall.minute,
+).subtract(const Duration(hours: 8)).toIso8601String();
+
+Future<DateTime?> _pickShareTime(
+  BuildContext context,
+  String label,
+  DateTime? wall,
+) {
+  final d = wall ?? _shanghaiWall(DateTime.now());
+  return showPremiumDateTimePicker(
+    context,
+    title: '$label（上海时间）',
+    initial: DateTime(d.year, d.month, d.day, d.hour, d.minute),
+    firstDate: DateTime(2000),
+    lastDate: DateTime(2100),
+  );
+}
+
 class _SharePage extends StatefulWidget {
-  const _SharePage(this.scope, this.customerId, this.detail, {this.recipient});
+  const _SharePage(this.scope, this.customerId, this.detail);
   final _Scope scope;
   final String customerId;
   final CrmRow detail;
-  final CrmRow? recipient;
   @override
   State<_SharePage> createState() => _SharePageState();
 }
@@ -41,7 +72,12 @@ class _SharePageState extends State<_SharePage> {
   final selected = <String>{}, people = <String, CrmRow>{};
   final search = TextEditingController();
   final recipients = <String>{};
-  List<CrmRow> grants = [], rows = [];
+  List<CrmRow> grants = [], windows = [], rows = [];
+  DateTime starts = _shanghaiWall(DateTime.now());
+  DateTime? ends;
+  bool delegable = false;
+  final reason = TextEditingController();
+  final keys = <String, String>{};
   late CrmRow detail = widget.detail;
   bool loading = true,
       busy = false,
@@ -53,7 +89,6 @@ class _SharePageState extends State<_SharePage> {
   int version = 0, requestNumber = 0;
   bool loaded = false;
   int? next;
-  bool get managing => widget.recipient != null;
   Set<String> existing(String id) => grants
       .where((g) => g['recipientId'] == id)
       .map((g) => crmValue(g, 'resource'))
@@ -69,10 +104,11 @@ class _SharePageState extends State<_SharePage> {
   void dispose() {
     debounce?.cancel();
     search.dispose();
+    reason.dispose();
     super.dispose();
   }
 
-  Future<void> load({bool preserve = false}) async {
+  Future<void> load() async {
     setState(() {
       loading = true;
       loaded = false;
@@ -81,9 +117,11 @@ class _SharePageState extends State<_SharePage> {
     try {
       final current = await widget.scope.api.customer(widget.customerId);
       final permissions = await widget.scope.api.grants(widget.customerId);
+      final shares = await widget.scope.api.shareWindows(widget.customerId);
       if (!mounted) return;
       detail = current;
       grants = permissions;
+      windows = shares;
       blocked = false;
       version = (current['customer']['version'] as num).toInt();
       loaded = true;
@@ -96,12 +134,8 @@ class _SharePageState extends State<_SharePage> {
           'status': g['recipientStatus'],
         };
       }
-      if (managing && !preserve) {
-        recipients.add(crmValue(widget.recipient!, 'id'));
-        selected.addAll(existing(recipients.single));
-      }
       review = false;
-      if (!managing) await findPeople();
+      await findPeople();
     } catch (e) {
       if (mounted) {
         error = _error(e);
@@ -117,6 +151,8 @@ class _SharePageState extends State<_SharePage> {
           recipients.clear();
           rows = [];
           grants = [];
+          windows = [];
+          reason.clear();
           people.clear();
         }
       }
@@ -155,6 +191,8 @@ class _SharePageState extends State<_SharePage> {
   }
 
   Map<String, String> get resources => {
+    ..._shareCollections,
+    'collection:memberDebit': '允许登记会员消费',
     for (final f in _shareFields.entries)
       if ((detail['customer'] as CrmRow).containsKey(f.key))
         'field:${f.key}': f.value,
@@ -169,9 +207,10 @@ class _SharePageState extends State<_SharePage> {
 
   Future<void> close() async {
     if (busy) return;
-    final dirty = managing
-        ? !setEquals(selected, existing(recipients.firstOrNull ?? ''))
-        : selected.isNotEmpty || recipients.isNotEmpty;
+    final dirty =
+        selected.isNotEmpty ||
+        recipients.isNotEmpty ||
+        reason.text.trim().isNotEmpty;
     if (dirty &&
         !await _confirmClose(context, '放弃本次选择？', '已保存的分享不会受到影响。', '放弃选择')) {
       return;
@@ -180,15 +219,18 @@ class _SharePageState extends State<_SharePage> {
   }
 
   Future<void> save() async {
-    if (busy || review || loading || !loaded || recipients.isEmpty) return;
-    if (managing &&
-        selected.isEmpty &&
-        !await _confirmClose(
-          context,
-          '撤销这位同事的访问？',
-          '撤销后，这位同事将无法再查看该客户，也无法下载跟进附件。',
-          '撤销访问',
-        )) {
+    if (busy ||
+        review ||
+        loading ||
+        !loaded ||
+        recipients.isEmpty ||
+        selected.isEmpty ||
+        reason.text.trim().isEmpty) {
+      return;
+    }
+    if (ends != null &&
+        _shanghaiInstant(ends!).compareTo(_shanghaiInstant(starts)) <= 0) {
+      setState(() => error = '结束时间必须晚于开始时间');
       return;
     }
     setState(() {
@@ -199,16 +241,24 @@ class _SharePageState extends State<_SharePage> {
     var completed = 0;
     try {
       for (final user in targets) {
-        final result = await widget.scope.api.saveGrants(
+        final body = {
+          'recipientId': user,
+          'version': version,
+          'resources': selected.toList()..sort(),
+          'reason': reason.text.trim(),
+          'delegable': delegable,
+          'startsAt': _shanghaiInstant(starts),
+          'endsAt': ends == null ? null : _shanghaiInstant(ends!),
+        };
+        final result = await widget.scope.api.share(
           widget.customerId,
-          user,
-          version,
-          managing ? selected : {...existing(user), ...selected},
+          body,
+          keys.putIfAbsent(jsonEncode(body), newCalendarCommandKey),
         );
         if (!mounted) return;
         version = (result['version'] as num).toInt();
         completed++;
-        if (!managing) recipients.remove(user);
+        recipients.remove(user);
       }
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -216,8 +266,7 @@ class _SharePageState extends State<_SharePage> {
       setState(() {
         error =
             '${completed > 0 ? '已保存$completed位同事，剩余尚未完成。' : ''}${_error(e)}';
-        // 网络结果可能已提交，必须回读后核对；不自动以新版本覆盖。
-        review = true;
+        review = e is ApiFailure && e.statusCode == 409;
         blocked =
             e is ApiFailure &&
             [
@@ -230,6 +279,8 @@ class _SharePageState extends State<_SharePage> {
           recipients.clear();
           rows = [];
           grants = [];
+          windows = [];
+          reason.clear();
           people.clear();
         }
       });
@@ -238,12 +289,15 @@ class _SharePageState extends State<_SharePage> {
     }
   }
 
-  Future<void> manage(CrmRow person) async {
-    final saved = await widget.scope.open<bool>(
+  Future<void> pickTime(bool start) async {
+    final value = await _pickShareTime(
       context,
-      _SharePage(widget.scope, widget.customerId, detail, recipient: person),
+      start ? '开始时间' : '结束时间',
+      start ? starts : ends,
     );
-    if (mounted && saved == true) await load(preserve: true);
+    if (mounted && value != null) {
+      setState(() => start ? starts = value : ends = value);
+    }
   }
 
   @override
@@ -253,28 +307,21 @@ class _SharePageState extends State<_SharePage> {
       if (!popped) close();
     },
     child: CrmFrame(
-      title: managing ? '调整可见资料' : '分享资料',
-      subtitle: managing
-          ? crmValue(widget.recipient!, 'name')
-          : '只分享选中的资料，其他内容保持私密',
+      title: '分享资料',
+      subtitle: '客户资料授权',
       back: close,
       dock: SizedBox(
         width: double.infinity,
         child: CrmButton(
-          busy
-              ? '正在保存…'
-              : managing
-              ? selected.isEmpty
-                    ? '撤销访问'
-                    : '保存可见资料'
-              : '分享给${recipients.length}位同事',
+          busy ? '正在保存…' : '分享给${recipients.length}位同事',
           busy ||
                   !loaded ||
                   loading ||
                   review ||
                   blocked ||
                   recipients.isEmpty ||
-                  !managing && selected.isEmpty
+                  selected.isEmpty ||
+                  reason.text.trim().isEmpty
               ? null
               : save,
           primary: true,
@@ -287,15 +334,11 @@ class _SharePageState extends State<_SharePage> {
           if (error != null) ...[
             crmHint(error!, error: true),
             crmGap,
-            CrmButton(review ? '核对最新权限' : '重新加载', () => load(preserve: true)),
+            if (review || !loaded) CrmButton(review ? '核对最新权限' : '重新加载', load),
             if (review) crmSmall('会保留你的选择。核对最新资料后，再确认是否保存。'),
           ],
           if (!loading && !blocked) ...[
             crmSection('选择可见资料'),
-            if (managing)
-              crmSmall(
-                '当前可见：${existing(crmValue(widget.recipient!, 'id')).map((r) => resources[r] ?? '其他已分享资料').join('、')}',
-              ),
             for (final resource in resources.entries)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -310,84 +353,120 @@ class _SharePageState extends State<_SharePage> {
                             : selected.remove(resource.key);
                       }),
               ),
-            if (!managing) ...[
-              crmSection('选择同事'),
-              TextField(
-                controller: search,
-                enabled: !busy,
-                onSubmitted: (_) {
-                  debounce?.cancel();
-                  findPeople();
-                },
-                onChanged: (_) {
-                  debounce?.cancel();
-                  debounce = Timer(
-                    const Duration(milliseconds: 300),
-                    () => findPeople(),
-                  );
-                },
-                decoration: InputDecoration(
-                  labelText: '搜索姓名、部门或团队',
-                  suffixIcon: IconButton(
-                    tooltip: '搜索同事',
-                    onPressed: busy ? null : () => findPeople(),
-                    icon: const Icon(Icons.search),
-                  ),
+            crmSection('授权期限（上海时间）'),
+            CrmButton(
+              '开始：${_followupTime(starts)}',
+              busy ? null : () => pickTime(true),
+            ),
+            CrmButton(
+              ends == null ? '结束：长期有效' : '结束：${_followupTime(ends!)}',
+              busy ? null : () => pickTime(false),
+            ),
+            if (ends != null)
+              CrmButton(
+                '改为长期',
+                busy ? null : () => setState(() => ends = null),
+              ),
+            CheckboxListTile(
+              title: const Text('允许委派读取权限'),
+              value: delegable,
+              onChanged: busy
+                  ? null
+                  : (v) => setState(() => delegable = v == true),
+            ),
+            TextField(
+              controller: reason,
+              enabled: !busy,
+              maxLength: 500,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: '共享原因'),
+            ),
+            crmSection('选择同事'),
+            TextField(
+              controller: search,
+              enabled: !busy,
+              onSubmitted: (_) {
+                debounce?.cancel();
+                findPeople();
+              },
+              onChanged: (_) {
+                debounce?.cancel();
+                debounce = Timer(
+                  const Duration(milliseconds: 300),
+                  () => findPeople(),
+                );
+              },
+              decoration: InputDecoration(
+                labelText: '搜索姓名、部门或团队',
+                suffixIcon: IconButton(
+                  tooltip: '搜索同事',
+                  onPressed: busy ? null : () => findPeople(),
+                  icon: const Icon(Icons.search),
                 ),
               ),
-              if (recipients.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final id in recipients)
-                        InputChip(
-                          label: Text(crmValue(people[id] ?? {}, 'name')),
-                          onDeleted: busy
-                              ? null
-                              : () => setState(() => recipients.remove(id)),
-                        ),
-                    ],
-                  ),
+            ),
+            if (recipients.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final id in recipients)
+                      InputChip(
+                        label: Text(crmValue(people[id] ?? {}, 'name')),
+                        onDeleted: busy
+                            ? null
+                            : () => setState(() => recipients.remove(id)),
+                      ),
+                  ],
                 ),
-              if (searching) const LinearProgressIndicator(),
-              if (!searching && rows.isEmpty) crmHint('没有匹配的在职同事'),
-              for (final person in rows)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: crmText(crmValue(person, 'name'), 14),
-                  subtitle: Text(
-                    [person['departmentName'], person['teamName']]
-                        .whereType<String>()
-                        .where((v) => v.isNotEmpty)
-                        .join(' / '),
-                  ),
-                  value: recipients.contains(person['id']),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: busy
-                      ? null
-                      : (v) => setState(() {
-                          v == true
-                              ? recipients.add(crmValue(person, 'id'))
-                              : recipients.remove(person['id']);
-                        }),
+              ),
+            if (searching) const LinearProgressIndicator(),
+            if (!searching && rows.isEmpty) crmHint('没有匹配的在职同事'),
+            for (final person in rows)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: crmText(crmValue(person, 'name'), 14),
+                subtitle: Text(
+                  [
+                    person['departmentName'],
+                    person['teamName'],
+                  ].whereType<String>().where((v) => v.isNotEmpty).join(' / '),
                 ),
-              if (next != null)
-                CrmButton(
-                  '加载更多同事',
-                  searching || busy ? null : () => findPeople(more: true),
+                value: recipients.contains(person['id']),
+                controlAffinity: ListTileControlAffinity.leading,
+                onChanged: busy
+                    ? null
+                    : (v) => setState(() {
+                        v == true
+                            ? recipients.add(crmValue(person, 'id'))
+                            : recipients.remove(person['id']);
+                      }),
+              ),
+            if (next != null)
+              CrmButton(
+                '加载更多同事',
+                searching || busy ? null : () => findPeople(more: true),
+              ),
+            crmSection('共享记录'),
+            if (grants.isEmpty && windows.isEmpty) crmHint('还没有分享给同事'),
+            for (final user
+                in grants.map((g) => crmValue(g, 'recipientId')).toSet())
+              ListTile(
+                title: Text(crmValue(people[user] ?? {}, 'name')),
+                subtitle: Text(
+                  '历史永久授权：${existing(user).map((r) => resources[r] ?? r).join('、')}',
                 ),
-              crmSection('已分享给'),
-              if (grants.isEmpty) crmHint('还没有分享给同事'),
-              for (final user
-                  in grants.map((g) => crmValue(g, 'recipientId')).toSet())
-                _tile(
-                  crmValue(people[user] ?? {}, 'name'),
-                  '${existing(user).length}项资料 · 管理可见范围',
-                  () => manage(people[user]!),
+              ),
+            for (final w in windows)
+              ListTile(
+                title: Text(crmValue(w, 'recipientName')),
+                subtitle: Text(
+                  '${(w['resources'] as List).map((r) => resources[r] ?? r).join('、')}\n'
+                  '${_followupTime(_shanghaiWall(DateTime.parse(w['startsAt'])))} 至 '
+                  '${w['endsAt'] == null ? '长期' : _followupTime(_shanghaiWall(DateTime.parse(w['endsAt'])))}（上海时间）',
                 ),
-            ],
+              ),
           ],
         ],
       ),
@@ -417,9 +496,18 @@ class _FollowupFileViewState extends ConsumerState<_FollowupFileView> {
   bool busy = false;
   String? message;
   CancelToken? token;
+  final thumbnailToken = CancelToken();
+  bool get image => _isFollowupImage(crmValue(widget.file, 'filename'));
+  late final thumbnail = ref
+      .read(repositoryProvider)
+      .downloadAttachment(
+        crmValue(widget.file, 'id'),
+        cancelToken: thumbnailToken,
+      );
   @override
   void dispose() {
     token?.cancel();
+    thumbnailToken.cancel();
     super.dispose();
   }
 
@@ -442,6 +530,33 @@ class _FollowupFileViewState extends ConsumerState<_FollowupFileView> {
       if (!mounted ||
           cancellation.isCancelled ||
           epoch != ref.read(sessionEpochProvider)) {
+        return;
+      }
+      if (image) {
+        await showDialog<void>(
+          context: context,
+          useRootNavigator: false,
+          useSafeArea: true,
+          builder: (context) => Dialog.fullscreen(
+            child: Scaffold(
+              appBar: AppBar(
+                leading: CloseButton(onPressed: () => Navigator.pop(context)),
+                title: Text(file.name),
+              ),
+              body: Center(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 5,
+                  child: Image.memory(
+                    file.bytes,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Text('无法预览此图片'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
         return;
       }
       final saved = await ref.read(attachmentSaverProvider)(
@@ -476,25 +591,54 @@ class _FollowupFileViewState extends ConsumerState<_FollowupFileView> {
       ListTile(
         contentPadding: EdgeInsets.zero,
         minVerticalPadding: 12,
-        leading: const Icon(
-          Icons.insert_drive_file_outlined,
-          color: CrmTone.accent,
-        ),
+        leading: image
+            ? SizedBox(
+                width: 46,
+                height: 46,
+                child: FutureBuilder(
+                  future: thumbnail,
+                  builder: (_, snapshot) => snapshot.hasData
+                      ? Image.memory(
+                          snapshot.requireData.bytes,
+                          fit: BoxFit.cover,
+                          cacheWidth: 128,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.image_outlined),
+                        )
+                      : const Icon(Icons.image_outlined),
+                ),
+              )
+            : const Icon(
+                Icons.insert_drive_file_outlined,
+                color: CrmTone.accent,
+              ),
         title: crmText(crmValue(widget.file, 'filename'), 14),
-        subtitle: crmSmall(busy ? '正在下载…' : '点击下载并保存'),
+        subtitle: crmSmall(
+          busy
+              ? '正在读取…'
+              : image
+              ? '图片预览'
+              : '下载并保存',
+        ),
         trailing: busy
             ? const SizedBox(
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : const Icon(Icons.download_outlined),
+            : Icon(image ? Icons.zoom_in : Icons.download_outlined),
         onTap: busy ? null : download,
       ),
       if (message != null) crmHint(message!),
     ],
   );
 }
+
+bool _isFollowupImage(String name) =>
+    RegExp(r'\.(png|jpe?g|webp|gif)$', caseSensitive: false).hasMatch(name);
+
+String _followupTime(DateTime date) =>
+    date.toIso8601String().replaceFirst('T', ' ').substring(0, 16);
 
 class _FollowupForm extends ConsumerStatefulWidget {
   const _FollowupForm(this.scope, this.customer);
@@ -517,29 +661,14 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
   String method = 'OTHER';
   DateTime? next;
   Future<void> chooseNext() async {
-    final now = DateTime.now(),
-        date = await showDatePicker(
-          context: context,
-          initialDate: next ?? DateTime.now(),
-          firstDate: DateTime(2000),
-          lastDate: DateTime(2100),
-        );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(next ?? now),
+    final value = await showPremiumDateTimePicker(
+      context,
+      initial: next,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      title: '下次跟进时间',
     );
-    if (time != null && mounted) {
-      setState(
-        () => next = DateTime(
-          date.year,
-          date.month,
-          date.day,
-          time.hour,
-          time.minute,
-        ),
-      );
-    }
+    if (value != null && mounted) setState(() => next = value);
   }
 
   final form = GlobalKey<FormState>();
@@ -578,13 +707,15 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     }
   }
 
-  Future<void> pick() async {
+  Future<void> pick({bool images = false}) async {
     setState(() {
       picking = true;
       error = null;
     });
     try {
-      final chosen = await ref.read(attachmentPickerProvider)(false);
+      final chosen = images
+          ? await pickImages()
+          : await ref.read(attachmentPickerProvider)(false);
       if (!mounted || chosen == null) return;
       if (files.length + chosen.length > 5) {
         setState(() => error = '一次最多添加5份附件，请减少选择后重试。');
@@ -603,6 +734,25 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     } finally {
       if (mounted) setState(() => picking = false);
     }
+  }
+
+  Future<List<SelectedAttachment>?> pickImages() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: true,
+      withData: true,
+    );
+    if (result == null) return null;
+    return [
+      for (final file in result.files)
+        if (file.bytes != null && _isFollowupImage(file.name))
+          SelectedAttachment(file.name, file.bytes!)
+        else
+          throw const ApiFailure(
+            FailureKind.validation,
+            '请选择 PNG、JPEG、WebP 或 GIF 图片',
+          ),
+    ];
   }
 
   Future<void> upload(_FollowupUpload file) async {
@@ -712,8 +862,9 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (error != null) ...[crmHint(error!, error: true), crmGap],
-            DropdownButtonFormField<String>(
+            PremiumDropdownField<String>(
               initialValue: method,
+              sheetTitle: '跟进方式',
               decoration: const InputDecoration(labelText: '跟进方式'),
               items: [
                 for (final m in methods.entries)
@@ -724,7 +875,7 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
                   : (v) => setState(() => method = v ?? 'OTHER'),
             ),
             CrmButton(
-              next == null ? '选择下次跟进时间' : '下次跟进：$next',
+              next == null ? '选择下次跟进时间' : '下次跟进：${_followupTime(next!)}',
               saving || denied ? null : chooseNext,
             ),
             if (next != null)
@@ -759,9 +910,22 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
             crmSection('附件（选填）'),
             crmSmall('最多5份，每份不超过10MB。上传完成后，随本次跟进一起提交。'),
             crmGap,
-            CrmButton(
-              '添加附件',
-              saving || picking || denied || files.length >= 5 ? null : pick,
+            Wrap(
+              spacing: 8,
+              children: [
+                CrmButton(
+                  '选择图片',
+                  saving || picking || denied || files.length >= 5
+                      ? null
+                      : () => pick(images: true),
+                ),
+                CrmButton(
+                  '添加附件',
+                  saving || picking || denied || files.length >= 5
+                      ? null
+                      : () => pick(),
+                ),
+              ],
             ),
             for (final file in files) ...[
               crmGap,
@@ -769,6 +933,17 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_isFollowupImage(file.file.name))
+                      SizedBox(
+                        height: 80,
+                        child: Image.memory(
+                          file.file.bytes,
+                          fit: BoxFit.contain,
+                          cacheWidth: 200,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.image_outlined),
+                        ),
+                      ),
                     crmText(safeAttachmentName(file.file.name), 14, bold: true),
                     crmSmall(
                       '${(file.file.bytes.length / 1024).toStringAsFixed(1)} KB · ${file.saved != null

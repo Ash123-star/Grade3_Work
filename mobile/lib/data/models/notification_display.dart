@@ -3,7 +3,7 @@ String notificationCategory(Object? type) => switch (type) {
   'TASK_COMMENT' || 'LOG_COMMENT' => '评论',
   'DEADLINE' => '截止提醒',
   'REVIEW_APPROVED' || 'REVIEW_REJECTED' => '审核结果',
-  'REVIEW_PENDING' || 'REVIEW_UNASSIGNED' => '审批',
+  'REVIEW_PENDING' || 'REVIEW_UNASSIGNED' || 'REVIEW_REASSIGNED' => '审批',
   'LOG_SUBMITTED' || 'LOG_UPDATED' => '待阅提醒',
   'TASK_DISPATCHED' ||
   'TASK_ASSIGNED' ||
@@ -38,6 +38,7 @@ String notificationTitle(Object? type) => switch (type) {
   'REVIEW_SUPERSEDED' => '旧审核申请已作废，请重新提交',
   'REVIEW_REJECTED' => '申请已驳回',
   'REVIEW_UNASSIGNED' => '有申请缺少审核人',
+  'REVIEW_REASSIGNED' => '申请已分派给当前审核人',
   'AI_READY' => 'AI 分析已完成',
   'AI_WORK_UPDATED' => 'AI 工作状态更新',
   'DELIVERY_CHECKED' => '任务交付检查已完成',
@@ -59,7 +60,7 @@ String? notificationResource(Object? type) => switch (type) {
   'REVIEW_APPROVED' ||
   'REVIEW_REJECTED' ||
   'REVIEW_SUPERSEDED' ||
-  'REVIEW_UNASSIGNED' => 'reviews',
+  'REVIEW_UNASSIGNED' || 'REVIEW_REASSIGNED' => 'reviews',
   'AI_READY' => 'ai-jobs',
   'AI_WORK_UPDATED' => 'ai-work',
   _ => null,

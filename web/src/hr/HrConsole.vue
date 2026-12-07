@@ -1,37 +1,37 @@
 <script setup lang="ts">
 import {nextTick,ref,onMounted,onBeforeUnmount} from 'vue';
-import {FolderOpened, Refresh, SwitchButton} from '@element-plus/icons-vue';
+import {Refresh} from '@element-plus/icons-vue';
+import ContractDraftEditor from './ContractDraftEditor.vue';
 type Row=Record<string,any>;
-const token=ref(sessionStorage.getItem('hr-token')??''), account=ref(''), password=ref(''), error=ref(''), message=ref(''), busy=ref(false);
-const needsPasswordChange=ref(false), oldPassword=ref(''), newPassword=ref('');
-const passwordHeading=ref<HTMLElement|null>(null), loginPasswordInput=ref<HTMLInputElement|null>(null);
+const props=defineProps<{token:string}>(),emit=defineEmits<{denied:[message:string];access:[value:Row|undefined]}>();
+const error=ref(''), message=ref(''), busy=ref(false),formOpen=ref(false);
 const capability=ref<Row|null>(null), people=ref<Row[]>([]), contracts=ref<Row[]>([]), total=ref(0), cursor=ref(0);
 const staffSearch=ref(''), contractSearch=ref('');
 const uploadKey=ref(0);
+const draft=ref<{employee_id:string;version:number;fields:Record<string,string>}|null>(null);
+const latestDraft=ref<typeof draft.value>(null);
+class HrRequestError extends Error { constructor(readonly status:number,message:string){super(message)} }
 const reminders=ref<Row[]>([]), selected=ref<Row|null>(null), history=ref<Row[]>([]);
 const detailHeading=ref<HTMLElement|null>(null), formHeading=ref<HTMLElement|null>(null);
-const form=ref<Row>({employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',recipients:[],version:0}), editing=ref('');
+const form=ref<Row>({employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0}), editing=ref('');
 let operation: AbortController | undefined;
 let detailTrigger: HTMLElement | undefined;
 let editTrigger: HTMLElement | undefined;
 let mounted = true;
-function clearPrivate(){capability.value=null;people.value=[];contracts.value=[];reminders.value=[];selected.value=null;history.value=[];detailTrigger=undefined;cursor.value=0;total.value=0;reset();}
-function clearSession(){
-  token.value='';password.value='';oldPassword.value='';newPassword.value='';needsPasswordChange.value=false;
-  sessionStorage.removeItem('hr-token');clearPrivate();
-}
+function closeDraft(){draft.value=null;latestDraft.value=null;}
+function clearPrivate(){capability.value=null;people.value=[];contracts.value=[];reminders.value=[];selected.value=null;closeDraft();history.value=[];detailTrigger=undefined;cursor.value=0;total.value=0;reset();}
 async function request<T>(path:string, init:RequestInit, decode:(response:Response)=>Promise<T>):Promise<T>{
   const signal=operation!.signal;
   const headers=new Headers(init.headers);
-  if(token.value)headers.set('Authorization','Bearer '+token.value);
+  headers.set('Authorization','Bearer '+props.token);
   const response=await fetch('/api'+path,{...init,headers,signal,cache:'no-store'});
   signal.throwIfAborted();
   if(!response.ok){
     const data=await response.json().catch(()=>null);
     signal.throwIfAborted();
-    const incorrectOldPassword=path==='/auth/password'&&response.status===401&&data?.code==='INVALID_CREDENTIALS';
-    if((response.status===401&&!incorrectOldPassword)||response.status===403)clearSession();
-    throw new Error(data?.message ?? (response.status===403 ? '人事权限已撤销或不足' : '企业服务返回异常，请稍后重试'));
+    if(response.status===401){clearPrivate();emit('denied','登录已失效，请重新登录')}
+    if(response.status===403){clearPrivate();emit('access',undefined)}
+    throw new HrRequestError(response.status,data?.message ?? (response.status===403 ? '人事权限已撤销或不足' : '企业服务返回异常，请稍后重试'));
   }
   const data=await decode(response);
   signal.throwIfAborted();
@@ -49,37 +49,38 @@ async function act(fn:()=>Promise<void>){
 }
 async function load(next=cursor.value){
   const access=await api('/hr/me');
-  if((capability.value?.manage&&!access.manage)||(capability.value?.admin&&!access.admin))clearPrivate();
+  if(access.admin!==true||access.manage!==true){clearPrivate();emit('access',undefined);throw new Error('仅管理账号可以访问员工档案');}
   const staff:Row[]=[];
   for(let offset=0;;offset+=100){const batch=await api('/hr/employees?cursor='+offset+'&limit=100');staff.push(...batch);if(batch.length<100)break;}
   const notifications=await api('/hr/reminders');
   const list=await api('/hr/contracts?cursor='+next+'&limit=20');
-  capability.value=access;people.value=staff;reminders.value=notifications;contracts.value=list.items;total.value=list.total;cursor.value=next;
+  capability.value=access;emit('access',access);people.value=staff;reminders.value=notifications;contracts.value=list.items;total.value=list.total;cursor.value=next;
 }
-async function enter(user:Row|undefined){
-  needsPasswordChange.value=user?.must_change_password===true;
-  if(!needsPasswordChange.value){await load();return;}
-  await nextTick();
-  if(mounted&&token.value)passwordHeading.value?.focus();
+function daysLabel(end:string){
+  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());
+  const days=(Date.parse(end.slice(0,10))-Date.parse(day))/86400000;
+  return days<0?'已到期':days===0?'今日到期':days<=7?'7天内':days<=30?'30天内':'';
 }
-async function login(){await act(async()=>{
-  const data=await api('/auth/login','POST',{account:account.value,password:password.value});
-  password.value='';token.value=data.token;sessionStorage.setItem('hr-token',token.value);
-  await enter(data.user);
+function scan(){void act(async()=>{const r=await api('/hr/reminders/run','POST');await load();message.value=`扫描完成，新增 ${r.queued} 条提醒`})}
+function draftPath(employee:string){return '/hr/employees/'+encodeURIComponent(employee)+'/contract-draft';}
+function openDraft(employee:string){void act(async()=>{draft.value=await api(draftPath(employee));});}
+async function readDraft(path:string){
+  try{return await api(path);}
+  catch(e){if(e instanceof HrRequestError && e.status===404)closeDraft();throw e;}
+}
+function saveDraft(fields:Record<string,string>,version:number){void act(async()=>{
+  if(!draft.value)return;
+  const path=draftPath(draft.value.employee_id);
+  try{draft.value=await api(path,'PUT',{version,fields});}
+  catch(e){
+    if(e instanceof HrRequestError && e.status===404)closeDraft();
+    if(!(e instanceof HrRequestError) || e.status!==409)throw e;
+    latestDraft.value=await readDraft(path);
+    throw new Error('草稿已被更新。你的输入已保留，请核对服务器版本。');
+  }
+  message.value='草稿已保存，尚未签署';
 });}
-async function changePassword(){await act(async()=>{
-  await api('/auth/password','POST',{oldPassword:oldPassword.value,newPassword:newPassword.value});
-  clearSession();message.value='密码已更新，请使用新密码登录';
-  await nextTick();
-  if(mounted)loginPasswordInput.value?.focus();
-});}
-function logout(){
-  const previous=token.value;
-  operation?.abort();operation=undefined;busy.value=false;
-  clearSession();error.value='';message.value='';
-  if(previous)void fetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+previous},cache:'no-store'}).catch(()=>{});
-}
-function reset(){editTrigger=undefined;uploadKey.value++;editing.value='';form.value={employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',recipients:[],version:0};}
+function reset(){formOpen.value=false;editTrigger=undefined;uploadKey.value++;editing.value='';form.value={employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0};}
 async function cancelEdit(){
   const trigger=editTrigger;
   reset();
@@ -100,7 +101,7 @@ async function view(id:string,event:MouseEvent){
     const revisions=await api('/hr/contracts/'+id+'/history');
     selected.value=contract;history.value=revisions;detailTrigger=trigger;
     await nextTick();
-    if(mounted&&token.value)reveal(detailHeading.value);
+    if(mounted)reveal(detailHeading.value);
   });
 }
 async function closeDetail(){
@@ -113,38 +114,24 @@ async function edit(row:Row,event:MouseEvent){
   const trigger=event.currentTarget as HTMLElement;
   await act(async()=>{
     const d=await api('/hr/contracts/'+row.id);
-    editing.value=d.id;editTrigger=trigger;
-    form.value={employeeId:d.employee_id,title:d.title,startsOn:String(d.starts_on).slice(0,10),endsOn:String(d.ends_on).slice(0,10),attachmentId:d.attachment_id,recipients:d.recipients,version:d.version};
+    editing.value=d.id;editTrigger=trigger;formOpen.value=true;
+    form.value={employeeId:d.employee_id,title:d.title,startsOn:String(d.starts_on).slice(0,10),endsOn:String(d.ends_on).slice(0,10),attachmentId:d.attachment_id,version:d.version};
     await nextTick();
-    if(mounted&&token.value)reveal(formHeading.value);
+    if(mounted)reveal(formHeading.value);
   });
 }
 async function download(row:Row){await act(async()=>{const blob=await request('/attachments/'+row.attachment_id,{},r=>r.blob());const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='合同附件';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
-async function grant(person:Row,event:Event){const level=(event.target as HTMLSelectElement).value;await act(async()=>{await api('/hr/grants/'+person.id,'PUT',{access:level,version:person.grant_version});await load();message.value='授权已更新';});}
 async function duties(person:Row){await act(async()=>{await api('/hr/employees/'+person.id+'/duties','PUT',{duties:person.duties,version:person.duties_version});await load();message.value='职责已保存';});}
 async function page(delta:number){await act(()=>load(Math.max(0,cursor.value+delta)));}
-onMounted(()=>{if(token.value)void act(async()=>{await enter(await api('/auth/me'));});});
+onMounted(()=>act(load));
 onBeforeUnmount(()=>{mounted=false;operation?.abort();});
 </script>
-<template><main class="hr-shell" :aria-busy="busy"><header class="hr-header"><div class="hr-brand"><span class="hr-mark" aria-hidden="true">P</span><div><div class="hr-category"><FolderOpened aria-hidden="true"/>人事管理 · HR CONSOLE</div><h1>员工档案与合同</h1></div></div><div v-if="token" class="hr-actions"><a v-if="capability?.admin" class="hr-nav-pill" href="/">管理员后台</a><a v-if="capability?.admin" class="hr-nav-pill" href="/commerce">商城经营</a><button v-if="capability" aria-label="刷新" title="刷新" :disabled="busy" @click="act(load)"><Refresh aria-hidden="true"/></button><button aria-label="退出" title="退出" @click="logout"><SwitchButton aria-hidden="true"/></button></div></header>
+<template><main class="hr-shell" :aria-busy="busy"><header class="hr-header"><h1>员工档案与合同</h1><div class="hr-actions"><button aria-label="刷新" title="刷新" :disabled="busy" @click="act(load)"><Refresh aria-hidden="true"/></button></div></header>
 <p v-if="error" role="alert">{{error}}</p><p v-if="message" role="status">{{message}}</p>
-<section v-if="!token" class="hr-auth-card"><p class="hr-eyebrow">HR ACCESS</p><h2>登录人事工作台</h2><p class="hr-muted">仅获授权的管理员及人事人员可访问员工档案与劳动合同。</p><form @submit.prevent="login"><label>账号<input v-model="account" autocomplete="username" placeholder="请输入账号" required></label><label>密码<input ref="loginPasswordInput" v-model="password" type="password" autocomplete="current-password" placeholder="请输入密码" required></label><button :disabled="busy">{{ busy ? '正在登录…' : '登录人事入口' }}</button></form></section>
-<section v-else-if="needsPasswordChange" class="hr-auth-card">
-  <p class="hr-eyebrow">SECURITY</p>
-  <h2 ref="passwordHeading" tabindex="-1">设置新的登录密码</h2>
-  <p class="hr-muted">首次登录需修改初始密码，修改后请使用新密码重新登录。</p>
-  <form @submit.prevent="changePassword">
-    <fieldset :disabled="busy">
-      <label>初始密码<input v-model="oldPassword" type="password" autocomplete="current-password" required></label>
-      <label>新密码<input v-model="newPassword" type="password" autocomplete="new-password" minlength="12" required></label>
-      <button>更新密码</button>
-    </fieldset>
-  </form>
-</section>
-<template v-else-if="capability">
-<section class="hr-panel"><div class="hr-panel-head"><h2>我的合同提醒</h2><span class="hr-count">{{reminders.length}}</span></div><p v-if="!reminders.length" class="hr-muted">暂无到期提醒</p><div v-else class="hr-reminder-list"><p v-for="n in reminders" :key="n.id" class="hr-reminder-row"><button :disabled="busy" @click="view(n.object_id,$event)">{{n.title}} · 到期日 <time>{{String(n.ends_on).slice(0,10)}}</time></button></p></div></section>
+<template v-if="capability">
+<section class="hr-panel"><div class="hr-panel-head"><h2>我的合同提醒（{{reminders.length}}）</h2><button v-if="capability.admin" :disabled="busy" @click="scan">立即检查到期提醒</button></div><p v-if="!reminders.length" class="hr-muted">暂无到期提醒</p><div v-else class="hr-reminder-list"><p v-for="n in reminders" :key="n.id" class="hr-reminder-row"><button :disabled="busy" @click="view(n.object_id,$event)">{{n.title}} · 到期日 <time>{{String(n.ends_on).slice(0,10)}}</time> <span class="hr-pill">{{daysLabel(String(n.ends_on))}}</span></button></p></div></section>
 <section class="hr-panel">
-  <div class="hr-panel-head"><div><h2>员工档案</h2><p class="hr-muted">统一维护部门岗位职责与合同访问授权。</p></div><input v-model.trim="staffSearch" class="hr-filter" type="search" aria-label="筛选员工档案" placeholder="按姓名或部门快速筛选…"></div>
+  <div class="hr-panel-head"><h2>员工档案</h2><input v-model.trim="staffSearch" class="hr-filter" type="search" aria-label="筛选员工档案" placeholder="按姓名或部门快速筛选…"></div>
   <p v-if="!people.length" class="hr-muted">暂无员工</p>
   <div v-else class="hr-card-grid">
   <article v-for="p in people.filter(item => !staffSearch || `${item.name ?? ''}${item.department_name ?? ''}`.toLowerCase().includes(staffSearch.toLowerCase()))" :key="p.id">
@@ -152,21 +139,15 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     <p class="hr-meta">部门：{{ p.department_name || '未分配' }} · 岗位：{{ ({NONE:'未设置',GENERAL_MANAGER:'总经理',DEPUTY_GENERAL_MANAGER:'副总经理'} as Record<string,string>)[p.business_position] ?? p.business_position }}</p>
     <label>工作职责<textarea v-model="p.duties" :readonly="!capability.manage || busy" maxlength="4000"/></label>
     <button v-if="capability.manage" :disabled="busy" @click="duties(p)">保存职责</button>
-    <template v-if="capability.admin">
-      <p v-if="p.is_admin" class="hr-meta">合同权限：{{ p.status === 'ACTIVE' ? '管理员（角色授权）' : '管理员（账号未启用）' }}</p>
-      <label v-else>合同权限
-        <select :value="p.access" :disabled="busy" @change="grant(p,$event)">
-          <option value="NONE">无授权</option>
-          <option value="READ">只读</option>
-          <option value="MANAGE">管理</option>
-        </select>
-      </label>
-    </template>
+    <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">填写合同草稿</button>
+    <ContractDraftEditor v-if="draft?.employee_id===p.id && draft" :key="`${p.id}:${draft.version}`"
+      :draft="draft" :latest="latestDraft" :busy="busy" @save="saveDraft" @close="closeDraft" @compared="latestDraft=null;error=''"/>
   </article>
   </div>
 </section>
-<section v-if="capability.manage" class="hr-panel">
-  <div class="hr-panel-head"><h2 ref="formHeading" tabindex="-1">{{ editing ? '修订合同' : '归档合同' }}</h2><span class="hr-pill">{{ editing ? '修订模式' : '新建归档' }}</span></div>
+<button v-if="capability.manage" @click="reset();editTrigger=$event.currentTarget as HTMLElement;formOpen=true">归档合同</button>
+<dialog v-if="capability.manage&&formOpen" :ref="el=>{const d=el as HTMLDialogElement|null;if(d&&!d.open)d.showModal()}" aria-labelledby="contract-editor" @cancel.prevent="!busy&&cancelEdit()" class="contract-drawer">
+  <div class="hr-panel-head"><h2 id="contract-editor" ref="formHeading" tabindex="-1">{{ editing ? '修订合同' : '归档合同' }}</h2></div><p v-if="error" role="alert">{{error}}</p>
   <form @submit.prevent="save">
     <fieldset :disabled="busy">
       <label>员工<select v-model="form.employeeId" aria-label="员工" required>
@@ -180,20 +161,16 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
       </div>
       <label v-if="!editing">合同专用附件<input :key="uploadKey" type="file" @change="upload"></label>
       <p v-if="form.attachmentId" class="hr-ready">附件已就绪</p>
-      <label>提醒接收人（可多选）<select v-model="form.recipients" multiple required>
-        <option v-for="p in people.filter(p => p.status === 'ACTIVE' && (p.access !== 'NONE' || p.is_admin))"
-          :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select></label>
-      <p class="hr-muted">接收人必须拥有合同访问权限，服务器会再次检查。</p>
       <button :disabled="!form.attachmentId">保存合同</button>
       <button type="button" @click="cancelEdit">取消</button>
     </fieldset>
   </form>
-</section>
+</dialog>
 <section v-if="selected" class="hr-panel hr-detail-panel"><div class="hr-panel-head"><h2 ref="detailHeading" tabindex="-1">合同详情：{{selected.title}}</h2><span class="hr-pill">v{{selected.version}}</span></div><p class="hr-meta">{{selected.starts_on}} 至 {{selected.ends_on}}</p><button :disabled="busy" @click="download(selected)">下载此合同</button><h3>修订记录</h3><p v-for="v in history" :key="v.version" class="hr-history-row">版本 {{v.version}} · {{v.snapshot.title}} · {{v.snapshot.starts_on}} 至 {{v.snapshot.ends_on}}</p><button :disabled="busy" @click="closeDetail">关闭详情</button></section>
 <section class="hr-panel"><div class="hr-panel-head"><h2>已归档合同（{{total}}）</h2><input v-model.trim="contractSearch" class="hr-filter" type="search" aria-label="筛选已归档合同" placeholder="按合同名称或员工筛选…"></div><p v-if="!contracts.length" class="hr-muted">暂无合同</p><div v-else class="hr-card-grid"><article v-for="c in contracts.filter(item => !contractSearch || `${item.title ?? ''}${item.employee_name ?? ''}`.toLowerCase().includes(contractSearch.toLowerCase()))" :key="c.id"><h3>{{c.title}}</h3><p class="hr-meta">{{c.employee_name}} · {{String(c.starts_on).slice(0,10)}} 至 {{String(c.ends_on).slice(0,10)}}</p><div class="hr-card-actions"><button :disabled="busy" @click="view(c.id,$event)">查看详情</button><button :disabled="busy" @click="download(c)">下载合同</button><button v-if="capability.manage" :disabled="busy" @click="edit(c,$event)">修订</button></div></article></div><div class="hr-pager"><button :disabled="busy||cursor===0" @click="page(-20)">上一页</button><button :disabled="busy||cursor+20>=total" @click="page(20)">下一页</button></div></section>
 </template></main></template>
 <style scoped>
+.contract-drawer{margin:0 0 0 auto;width:min(480px,100%);height:100dvh;max-height:100dvh;border:0;padding:24px}.contract-drawer::backdrop{background:#12282266}
 @keyframes hrFadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 .hr-shell{max-width:1180px;margin:auto;padding:28px 24px 48px;color:#263b37;overflow-wrap:anywhere}
 .hr-header,.hr-actions,.hr-category,.hr-brand,.hr-panel-head,.hr-card-top,.hr-card-actions,.hr-pager{display:flex;align-items:center;gap:12px;flex-wrap:wrap}

@@ -12,6 +12,7 @@ import cn.workpanel.module.organization.infrastructure.AdminConsoleRepository;
 import cn.workpanel.module.dashboard.application.DashboardReviewedRevisionApplication;
 import cn.workpanel.module.review.api.ReviewActors;
 import cn.workpanel.module.review.application.ReviewApplicationService;
+import cn.workpanel.module.review.application.ReviewRoutingService;
 import cn.workpanel.module.review.domain.ReviewPolicy;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -25,11 +26,13 @@ public class AdminConsoleService {
     private final AdminConsoleRepository repository;
     private final OrganizationApplicationService organization;
     private final ReviewApplicationService reviews;
+    private final ReviewRoutingService routing;
     private final BCryptPasswordEncoder passwords;
     private final OrganizationValidation validation;
     private final OrganizationReviewedRevisionApplication organizationApply;
     private final DashboardReviewedRevisionApplication dashboardApply;
-    public AdminConsoleService(AdminConsoleRepository repository,OrganizationApplicationService organization,ReviewApplicationService reviews,BCryptPasswordEncoder passwords,OrganizationValidation validation,OrganizationReviewedRevisionApplication organizationApply,DashboardReviewedRevisionApplication dashboardApply) {
+    public AdminConsoleService(AdminConsoleRepository repository,OrganizationApplicationService organization,ReviewApplicationService reviews,BCryptPasswordEncoder passwords,OrganizationValidation validation,OrganizationReviewedRevisionApplication organizationApply,DashboardReviewedRevisionApplication dashboardApply,ReviewRoutingService routing) {
+        this.routing=routing;
         this.repository=repository;this.organization=organization;this.reviews=reviews;this.passwords=passwords;this.validation=validation;this.organizationApply=organizationApply;this.dashboardApply=dashboardApply;
     }
     private Actor admin(Actor request) {
@@ -84,6 +87,7 @@ public class AdminConsoleService {
         }
         repository.position(a,id,businessPosition);
         if("PENDING".equals(old.get("status"))) repository.finishPendingAccount(a,id,"ACTIVE".equals(candidate.get("status")));
+        routing.organizationChanged(a,null);
         var safeAfter=new LinkedHashMap<>(candidate);safeAfter.put("businessPosition",businessPosition);if(gender!=null) safeAfter.put("gender",gender);if(idCardNumber!=null) safeAfter.put("idCardUpdated",true);
         repository.audit(a,"ADMIN_EMPLOYEE_UPDATED",id,before,safeAfter,Db.str(body,"reason"));
         return Map.of("id",id,"status","APPLIED","version",Db.version(body)+1);

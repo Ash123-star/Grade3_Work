@@ -25,11 +25,12 @@ public class ReviewRepository {
             else if("mine".equals(crm)){where+=" AND r.applicant_id=?";args.add(actor.id());}
             else if("assigned".equals(crm)){where+=" AND r.status='PENDING' AND EXISTS (SELECT 1 FROM review_steps rs WHERE rs.request_id=r.id AND rs.reviewer_id=? AND rs.state='PENDING')";args.add(actor.id());}
             else throw cn.workpanel.core.ApiError.bad("INVALID_FILTER","未知审核队列");
-            where+=" AND r.kind IN ('CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE')";
+            where+=" AND r.kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE')";
         }
         var pageArgs=new java.util.ArrayList<>(args);pageArgs.add(limit);pageArgs.add(cursor);
         var items=db.rows("SELECT r.id,r.kind,r.target_id,r.applicant_id,u.name AS applicant_name,r.status,r.reason,r.expected_version,r.approval_mode,r.decision_source,r.created_at FROM review_requests r JOIN users u ON u.id=r.applicant_id AND u.company_id=r.company_id WHERE " + where + " ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?",pageArgs.toArray());
         for(var item:items) {
+            redactListReason(actor,item);
             var current=currentReviewerView(Db.str(item,"id")); item.put("reviewer_id",current.get("reviewer_id")); item.put("reviewer_name",current.get("reviewer_name")); item.put("reviewer_configured",!current.isEmpty());
         }
         return Map.of("items",items,"total", db.count("SELECT count(*) FROM review_requests r WHERE " + where,args.toArray()), "nextCursor", String.valueOf((long) cursor + items.size()));
@@ -39,8 +40,12 @@ public class ReviewRepository {
     public Map<String,Object> pendingList(Actor actor,int cursor,int limit) {
         String where=readableScope(actor).sql()+" AND r.status='PENDING' AND (r.kind<>'MEMBERSHIP' OR EXISTS (SELECT 1 FROM users tu WHERE tu.id=r.target_id AND tu.company_id=r.company_id AND tu.status='PENDING' AND tu.version=r.expected_version))";
         var items=db.rows("SELECT r.id,r.kind,r.target_id,r.applicant_id,u.name AS applicant_name,r.status,r.reason,r.expected_version,r.approval_mode,r.decision_source,r.created_at FROM review_requests r JOIN users u ON u.id=r.applicant_id AND u.company_id=r.company_id WHERE "+where+" ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?",actor.company(),actor.id(),actor.id(),limit,cursor);
-        for(var item:items) { var current=currentReviewerView(Db.str(item,"id"));item.put("reviewer_id",current.get("reviewer_id"));item.put("reviewer_name",current.get("reviewer_name"));item.put("reviewer_configured",!current.isEmpty()); }
+        for(var item:items) { redactListReason(actor,item);var current=currentReviewerView(Db.str(item,"id"));item.put("reviewer_id",current.get("reviewer_id"));item.put("reviewer_name",current.get("reviewer_name"));item.put("reviewer_configured",!current.isEmpty()); }
         return Map.of("items",items,"total",db.count("SELECT count(*) FROM review_requests r WHERE "+where,actor.company(),actor.id(),actor.id()),"nextCursor",String.valueOf((long)cursor+items.size()));
+    }
+    private static void redactListReason(Actor viewer,Map<String,Object> item){
+        if(!viewer.role().equals("FOUNDER") && viewer.id().equals(item.get("applicant_id"))
+            && cn.workpanel.module.review.domain.ReviewPolicy.customerChange(item.get("kind")))item.put("reason",null);
     }
 
     public void create(String id,Actor a,String kind,String target,int version,Object before,Map<String,Object> candidate,String reason,String mode) {
@@ -65,10 +70,6 @@ public class ReviewRepository {
         var rows=db.rows("SELECT id FROM users WHERE company_id=? AND status='ACTIVE' AND NOT must_change_password AND role='ADMIN' AND company_reviewer=true AND id<>? ORDER BY id LIMIT 1",company,applicant);
         return rows.isEmpty()?"":Db.str(rows.getFirst(),"id");
     }
-    /** 申请缺少审核人时的提醒对象：有效管理员（不含申请人）；管理员不因此获得审批权。 */
-    public java.util.List<String> unassignedRecipients(String company,String applicant) {
-        return db.rows("SELECT id FROM users WHERE company_id=? AND id<>? AND role='ADMIN' AND status='ACTIVE' AND NOT must_change_password ORDER BY id",company,applicant).stream().map(r->Db.str(r,"id")).toList();
-    }
     /** 公司内仍待审的非日志申请，按 id 排序以固定加锁顺序。 */
     public java.util.List<String> pendingIds(String company) {
         return db.rows("SELECT id FROM review_requests WHERE company_id=? AND status='PENDING' AND kind<>'LOG' ORDER BY id",company).stream().map(r->Db.str(r,"id")).toList();
@@ -82,11 +83,40 @@ public class ReviewRepository {
     public java.util.List<Map<String,Object>> steps(String id) { return db.rows("SELECT s.*,u.name AS reviewer_name FROM review_steps s LEFT JOIN users u ON u.id=s.reviewer_id AND u.company_id=s.company_id WHERE s.request_id=? ORDER BY s.position",id); }
     public java.util.List<Map<String,Object>> pending(String id) { return db.rows("SELECT * FROM review_steps WHERE request_id=? AND state='PENDING' ORDER BY position LIMIT 1",id); }
     private static String eligibleOfflineApplicant(String request) {
-        return "EXISTS (SELECT 1 FROM users applicant WHERE applicant.id="+request+".applicant_id AND applicant.company_id="+request+".company_id AND applicant.role='ADMIN' AND applicant.status='ACTIVE' AND NOT applicant.must_change_password)";
+        return "EXISTS (SELECT 1 FROM users applicant WHERE applicant.id="+request+".applicant_id AND applicant.company_id="+request+".company_id AND applicant.role IN ('ADMIN','FOUNDER') AND applicant.status='ACTIVE' AND NOT applicant.must_change_password)";
+    }
+    private static String offlineSelection(String request) {
+        return """
+            (SELECT op.id FROM users op
+             WHERE op.company_id=%1$s.company_id AND op.id<>%1$s.applicant_id
+               AND op.role IN ('ADMIN','FOUNDER') AND op.status='ACTIVE' AND NOT op.must_change_password
+             ORDER BY EXISTS(SELECT 1 FROM reporting_relations rel WHERE rel.company_id=op.company_id
+               AND rel.employee_id=%1$s.applicant_id AND rel.manager_id=op.id) DESC,
+               (op.role='FOUNDER') DESC, op.id LIMIT 1)
+            """.formatted(request);
+    }
+    public String offlineReviewer(String company,String id) {
+        return Db.str(db.one("SELECT "+offlineSelection("r")+" AS reviewer FROM review_requests r WHERE r.company_id=? AND r.id=?",company,id),"reviewer");
+    }
+    public String customerReviewer(String id){
+        return Db.str(db.one("SELECT reviewer_id FROM customer_review_routes WHERE request_id=?",id),"reviewer_id");
+    }
+    public void lockCustomerDecision(String company,String id){
+        var targets=db.rows("SELECT target_id FROM review_requests WHERE company_id=? AND id=? AND kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE')",company,id);
+        if(targets.isEmpty())return;
+        // Match profile writers: company uniqueness lock, then customer, then request.
+        db.one("SELECT pg_advisory_xact_lock(hashtextextended(?,0))","customer-profile:"+company);
+        db.one("SELECT id FROM customers WHERE company_id=? AND id=? FOR UPDATE",company,targets.getFirst().get("target_id"));
+    }
+    public java.util.List<Map<String,Object>> pendingCustomerRequests(String company,String customer){
+        return db.rows("SELECT * FROM review_requests WHERE company_id=? AND target_id=? AND kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE') AND status='PENDING' ORDER BY id FOR UPDATE SKIP LOCKED",company,customer);
     }
     private static String validReviewer(String request,String user) {
         String cycle="NOT EXISTS (WITH RECURSIVE chain(id,path,cycle) AS (SELECT manager_id,ARRAY[employee_id,manager_id],employee_id=manager_id FROM reporting_relations WHERE company_id="+request+".company_id AND employee_id="+request+".applicant_id UNION ALL SELECT rr.manager_id,c.path||rr.manager_id,rr.manager_id=ANY(c.path) FROM reporting_relations rr JOIN chain c ON rr.employee_id=c.id WHERE rr.company_id="+request+".company_id AND NOT c.cycle) SELECT 1 FROM chain WHERE cycle)";
-        return user+".status='ACTIVE' AND NOT "+user+".must_change_password AND "+user+".id<>"+request+".applicant_id AND ("+request+".kind<>'OFFLINE_DELIVERY' OR ("+user+".role='ADMIN' AND ("+request+".status<>'PENDING' OR "+eligibleOfflineApplicant(request)+"))) AND (("+request+".kind='MEMBERSHIP' AND "+user+".role='ADMIN' AND "+user+".company_reviewer) OR ("+request+".approval_mode='FOUNDER_PEER' AND "+user+".role='FOUNDER') OR ("+request+".kind='TASK_CREATE' AND "+request+".approval_mode='TASK_RECIPIENT' AND jsonb_exists("+request+".candidate->'participants',"+user+".id)) OR ("+request+".kind<>'MEMBERSHIP' AND "+request+".approval_mode NOT IN ('FOUNDER_PEER','TASK_RECIPIENT') AND "+cycle+" AND EXISTS (SELECT 1 FROM reporting_relations relation JOIN users applicant ON applicant.id=relation.employee_id AND applicant.company_id=relation.company_id AND applicant.status='ACTIVE' WHERE relation.company_id="+request+".company_id AND relation.employee_id="+request+".applicant_id AND relation.manager_id="+user+".id)))";
+        String offline=request+".kind='OFFLINE_DELIVERY' AND "+user+".role IN ('ADMIN','FOUNDER') AND ("+request+".status<>'PENDING' OR ("+eligibleOfflineApplicant(request)+" AND "+user+".id="+offlineSelection(request)+"))";
+        String customer=request+".kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE')";
+        String routed="EXISTS (SELECT 1 FROM customer_review_routes route WHERE route.request_id="+request+".id AND route.reviewer_id="+user+".id)";
+        return user+".status='ACTIVE' AND NOT "+user+".must_change_password AND "+user+".id<>"+request+".applicant_id AND CASE WHEN "+customer+" THEN "+routed+" ELSE (("+offline+") OR ("+request+".kind='MEMBERSHIP' AND "+user+".role='ADMIN' AND "+user+".company_reviewer) OR ("+request+".approval_mode='FOUNDER_PEER' AND "+request+".kind<>'OFFLINE_DELIVERY' AND "+user+".role='FOUNDER') OR ("+request+".kind='TASK_CREATE' AND "+request+".approval_mode='TASK_RECIPIENT' AND jsonb_exists("+request+".candidate->'participants',"+user+".id)) OR ("+request+".kind NOT IN ('MEMBERSHIP','OFFLINE_DELIVERY') AND "+request+".approval_mode NOT IN ('FOUNDER_PEER','TASK_RECIPIENT') AND "+cycle+" AND EXISTS (SELECT 1 FROM reporting_relations relation JOIN users applicant ON applicant.id=relation.employee_id AND applicant.company_id=relation.company_id AND applicant.status='ACTIVE' WHERE relation.company_id="+request+".company_id AND relation.employee_id="+request+".applicant_id AND relation.manager_id="+user+".id))) END";
     }
     public Map<String,Object> currentReviewerView(String id) { var rows=db.rows("SELECT s.reviewer_id,u.name AS reviewer_name FROM review_steps s JOIN users u ON u.id=s.reviewer_id AND u.company_id=s.company_id JOIN review_requests r ON r.id=s.request_id WHERE s.request_id=? AND r.status='PENDING' AND s.state='PENDING' AND "+validReviewer("r","u")+" ORDER BY s.position LIMIT 1",id); return rows.isEmpty()?Map.of():rows.getFirst(); }
     public boolean canReadAssigned(String id,String actor) { return db.count("SELECT count(*) FROM review_steps s JOIN review_requests r ON r.id=s.request_id JOIN users u ON u.id=s.reviewer_id AND u.company_id=r.company_id WHERE s.request_id=? AND s.reviewer_id=? AND s.state<>'SUPERSEDED' AND "+validReviewer("r","u"),id,actor)>0; }
@@ -104,12 +134,12 @@ public class ReviewRepository {
     public String customerDisplay(Actor a,String id){
         var rows=db.rows("""
             SELECT name FROM customers c WHERE c.company_id=? AND c.id=? AND (? OR EXISTS(
-                SELECT 1 FROM customer_entry_grants g WHERE g.company_id=c.company_id AND g.customer_id=c.id AND g.recipient_id=? AND g.resource='field:name'))
+                SELECT 1 FROM effective_customer_grants g WHERE g.company_id=c.company_id AND g.customer_id=c.id AND g.recipient_id=? AND g.resource='field:name'))
             """,a.company(),id,"FOUNDER".equals(a.role()),a.id());
         return rows.isEmpty()?"客户 #"+id:Db.str(rows.getFirst(),"name");
     }
     public java.util.Set<String> customerGrants(Actor a,String id){
-        return db.rows("SELECT resource FROM customer_entry_grants WHERE company_id=? AND customer_id=? AND recipient_id=?",a.company(),id,a.id())
+        return db.rows("SELECT resource FROM effective_customer_grants WHERE company_id=? AND customer_id=? AND recipient_id=?",a.company(),id,a.id())
             .stream().map(r->Db.str(r,"resource")).collect(java.util.stream.Collectors.toSet());
     }
     public void customerApproved(Actor approver,Map<String,Object> row){

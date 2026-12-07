@@ -11,7 +11,7 @@ import java.util.*;
 @Repository
 public class DeliveryRepository {
     private static final String SELECT = """
-            SELECT d.id,d.kind,d.title,d.customer_id AS "customerId",c.name AS "customerName",c.status AS "customerStatus",
+            SELECT d.id,d.kind,d.title,d.activity_id AS "activityId",d.customer_id AS "customerId",c.name AS "customerName",c.status AS "customerStatus",
                 d.owner_id AS "ownerId",u.name AS "ownerName",d.business_date::text AS "businessDate",
                 d.activity_status AS "activityStatus",d.delivery_status AS "deliveryStatus",
                 d.version,d.ended_at AS "endedAt",d.delivered_at AS "deliveredAt",
@@ -78,6 +78,10 @@ public class DeliveryRepository {
             args.add(employee);
         }
         if (pendingOnly) where += " AND d.delivery_status='PENDING'";
+        if (!"FOUNDER".equals(a.role())) {
+            where += " AND " + scopedRead("d");
+            args.add(a.id());
+        }
         long count = db.count("SELECT count(*) FROM offline_deliveries d" + where, args.toArray());
         args.add(limit);
         args.add(cursor);
@@ -95,21 +99,35 @@ public class DeliveryRepository {
 
     public Map<String, Object> get(Actor a, String id, boolean lock) {
         if (lock) db.one("SELECT id FROM offline_deliveries WHERE company_id=? AND id=? FOR UPDATE", a.company(), id);
-        return db.one(SELECT + " WHERE d.company_id=? AND d.id=?", a.company(), id);
+        String query=SELECT+" WHERE d.company_id=? AND d.id=?";
+        if(!"FOUNDER".equals(a.role()))
+            return db.one(query+" AND "+scopedRead("d"),a.company(),id,a.id());
+        return db.one(query,a.company(),id);
+    }
+
+    private static String scopedRead(String alias){
+        return "(NOT "+alias+".customer_scoped OR EXISTS (SELECT 1 FROM customer_participation_readers g WHERE "
+            +"(g.company_id,g.customer_id) = ("+alias+".company_id,"+alias+".customer_id) AND g.recipient_id=?))";
+    }
+    public void markCustomerScoped(Actor a,String id){
+        Db.conflict(db.update("UPDATE offline_deliveries SET customer_scoped=true WHERE company_id=? AND id=?",a.company(),id));
     }
 
     public Optional<Map<String, Object>> pending(Actor a, String id) {
         return db.rows("""
                 SELECT r.id,r.applicant_id AS "applicantId",r.candidate->>'action' AS action,
-                    (u.status='ACTIVE' AND u.role='ADMIN' AND NOT u.must_change_password) AS eligible
+                    (u.status='ACTIVE' AND u.role IN ('ADMIN','FOUNDER') AND NOT u.must_change_password) AS eligible
                 FROM review_requests r JOIN users u ON u.company_id=r.company_id AND u.id=r.applicant_id
                 WHERE r.company_id=? AND r.target_id=? AND r.kind='OFFLINE_DELIVERY' AND r.status='PENDING'
                 """, a.company(), id).stream().findFirst();
     }
 
-    public void insert(Actor a, String id, String customerId, Draft draft) {
-        db.update("INSERT INTO offline_deliveries(id,company_id,customer_id,owner_id,kind,title,business_date) VALUES (?,?,?,?,?,?,?::date)",
-                id, a.company(), customerId, draft.ownerId(), draft.kind(), draft.title(), draft.businessDate());
+    public Map<String,Object> activeActivity(Actor a,String id){
+        return db.one("SELECT kind,title,business_date::text AS \"businessDate\" FROM offline_activities WHERE company_id=? AND id=? AND status='ACTIVE' FOR SHARE",a.company(),id);
+    }
+    public void insert(Actor a, String id, String customerId, Draft draft,String activity) {
+        db.update("INSERT INTO offline_deliveries(id,company_id,customer_id,owner_id,kind,title,business_date,activity_id) VALUES (?,?,?,?,?,?,?::date,?)",
+                id, a.company(), customerId, draft.ownerId(), draft.kind(), draft.title(), draft.businessDate(),activity);
         replaceParticipants(a, id, draft);
     }
 

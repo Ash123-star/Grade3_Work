@@ -2,6 +2,59 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 客户授权与审核修订（2026-12-06，Issue #130）
+
+商城二十列原表：隔离 PostgreSQL 18 / Redis 实跑 `CommerceIntegrationTest,MemberOrderSheetTest,SpreadsheetFilesTest`，18 项通过（七列既有契约、长号/金额/日期、同单冲突、越权及无业务写入）。Web 构建通过；商城浏览器模拟用例 16 项通过；另起空库运行 `@member-sheet-live`，桌面与窄屏各一次从登录、下载模板、上传合成原表到核对后复查经营数据，2/2 通过。这里验证的是只读预检，不覆盖金额入账、真实供应商样本或正式岗位签收。
+
+本地 Windows 工作树基于 `ca85807`，含 Web 草稿冲突修复；隔离数据库不使用生产客户数据。
+
+移动端创始人编辑冲突：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_release_entry_test.dart` 4/4，`flutter analyze --no-pub` 通过。HTTP 夹具验证新版联系人重排、远端改电话与本地改职务同时保留、核对后才提交及失权后清空。Windows 本机隔离 PostgreSQL 18 空库迁移至 V57，`mvn -B -f server/pom.xml -Dtest=CustomerIntegrationTest test` 21/21，验证详情中的编辑能力区分创始人与员工。未使用生产资料，未做真机签收。
+
+活动历史增量（基于 `1ed39bb`）：`scripts/test-backend.ps1 -Tests DeliveryIntegrationTest` 在新建数据库迁移至 V56，8/8 通过。HTTP 覆盖独立登记后明确关联、部分失败回滚、去重名单、跨租户和权限边界；重放无重复审计、原日期/标题/交付状态不变。`npm run test:e2e -- activities.spec.ts --workers=2` 桌面和窄屏合计 6/6，通过的是浏览器契约夹具（包含 409 后丢弃过期选择），不是生产业务数据。Web 生产构建及 OpenSpec 严格校验 54/54 通过。
+
+| 检查 | 结果及边界 |
+| --- | --- |
+| `scripts/test-backend.ps1` | Maven 668 项，0 失败、0 错误、3 跳过；隔离 PostgreSQL 执行 V54/V55，客户集成测试 20 项通过；见 `output/phase2-backend-acceptance.log`。 |
+| Flutter `analyze --no-pub`、`scripts/test-flutter.ps1` | 分析通过；HTTP 契约 95 项通过，Mock 模式 492 项通过、4 跳过。不代表设备离线通知送达。 |
+| Web `npm run build`、Playwright | 构建通过；Admin 76 通过/2 跳过，Legacy 48 通过/6 跳过，CRM 12 通过/1 跳过。覆盖版本冲突后保留草稿并人工核对，以及授权到期、重查未返回时立即移除资料和编辑框。未启用的真实 HTTP 用例不计通过。 |
+| `c965f48` 真实 HTTP，隔离 PostgreSQL、Redis 与本机 JAR | `@crm-live` 1/1：员工提审、主负责人批准、员工回读及隐藏字段核查；`@commerce-live` 2/2：桌面与窄屏七列模板导入、跳过无效行、重放、钻取、CRM 订单回查。仅用合成账号，未测试 20 列金额台账。 |
+| `openspec.cmd validate --all --strict` | 54 项通过；规格通过不等价于业务签收。 |
+
+客户关联任务增量：隔离 PostgreSQL 16 迁移至 V57，`scripts/test-backend.ps1 -Tests CustomerIntegrationTest` 21/21，覆盖稳定绑定、同名排除、去重、双重权限和授权失效。Web 生产构建及 CRM Playwright 14 项通过（1 项 live 在独立环境运行）；Flutter CRM 分析通过，`USE_MOCK=false test/crm_sharing_test.dart` HTTP 夹具 8/8，验证 320dp、1.5 倍字、只读打开和权限到期清除。隔离 API 浏览器回归 `@crm-live` 1/1、`@commerce-live` 2/2；后者仍是七列导入。OpenSpec 严格校验 54/54。
+
+人事访问修订：`npm run build` 通过，`playwright test --config playwright.admin.config.ts hr.spec.ts --workers=2` 桌面/窄屏 14/14，OpenSpec 54/54。`mvn -q -f server/pom.xml test-compile` 通过；本机 Docker 命名管道超时，未将编译计为数据库权限验收。数据库测试及合并结论以本修订的 PR 门禁为准。
+
+初始合同草稿（V58）：Windows 隔离 PostgreSQL 18 + Redis，Maven `-Dtest=HrContractIntegrationTest,ContractDraftMigrationTest test` 15/15，无跳过。覆盖 V57 存量补缺、保留归档、正式启用、重复初始化、版本与越权、旧合同提醒隔离。仅使用合成数据和真实本地 HTTP，不是签署或生产账号验收。
+
+同批 Web 构建、后端打包及 OpenSpec 严格校验（54/54）通过。Admin Playwright `hr.spec.ts` 桌面/窄屏 16/16，含 409 后人工对照并重提。`hr-draft-live.spec.ts --workers=1` 在上述隔离环境另跑 2/2，浏览器经真实 API 完成登录、填写及回读；两个视口共用临时库，非安卓真机。运行时 OpenAPI 的草稿 GET/PUT 已同步到静态契约。
+
+会员台账（V59，基于 `c05138c`）：Windows 隔离 PostgreSQL 18 / Redis，`CommerceIntegrationTest,MemberOrderSheetTest,SpreadsheetFilesTest,CustomerIntegrationTest` 41/41 通过。合成订单实付 10000、期初已用 2000，余额 8000；到期后扣 500 余 7500；两笔并发 7000 仅一笔成功。跨批测试验证期初按先后两笔分摊、重复订单跳过、来源已省变化不重复扣款。另验失权拒绝重放、明细权限不返回余额、全额冲正及管理员导出。真实隔离浏览器使用两个合成客户跑 `@member-sheet-live`，桌面/窄屏 2/2 完成预检、手选客户、确认、查看流水并下载 XLSX；Flutter HTTP 夹具 `crm_sharing_test.dart` 15/15、分析通过。旧七列导入和次数权益未迁移、未删除。
+
+多客户原表（基于 `f9c17fb`）：同一组四个后端测试类 42/42，通过完整来源组选择、跨组重号/漏选拒绝、不同客户原始地址隔离及重放验证。`@member-sheet-live` 桌面和窄屏 2/2：从两组来源手选一组、凭理由补正空白累计已省、手选客户、确认余额 8000、核查流水并导出。另跑商城页面回归 16/16。补正不覆盖既有余额，不允许跳过支付/实付校验。
+
+V60 外部逐笔补记：同一隔离环境下上述四个后端测试类 43/43 通过；覆盖过时/跨客户来源、不足正差、过时累计、凭据重用的整笔回滚、幂等重放与私有理由隔离。桌面及窄屏 `@member-sheet-live` 2/2 用合成原表入账，后续来源已省 2050、本地已用 2000，按独立凭据补记 50 后余额由 8000 变为 7950；浏览器核对流水并下载。这里未测试真实退款，也不根据负差自动冲正。
+
+本机 V59 全库首次运行非全绿：有 Neo4j 不可用、PostgreSQL 连接耗尽，以及反向日期筛选错误；日期错误已修复并由定向集覆盖，不以定向通过替代全库。参与记录与扣款联动、合同文件及签署状态、正式管理账号和私有 OSS 仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
+
+移动员工修改申请增量：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart` 在 Windows 上通过 12/12 项。新增用例覆盖 409 后保留已改值、同步未改值并要求人工核对，字段失权而客户仍可见，授权到期关闭已展开的日期弹层，以及联系人重排后仍修改原 ID。这是 HTTP 契约夹具，不是生产写入或真机验收。
+
+## 二期活动重放与本地闭环（2026-12-04，Issue #130 / PR #131）
+
+本次基于 `8f811bfa5715e3ad6c35d67767c49ce7fbe6a5cc` 增量修复活动预检回显原批次，并同步接口、V52/V53 数据库说明与产品计划。环境为 Windows、Java 21、本地 Docker PostgreSQL/Redis/Neo4j、Chromium 及 Pixel_8_Pro 模拟器；全部新增业务样本均为本地合成数据。本次没有更改移动端代码或已发布迁移，使用前轮已安装的真实 API 调试 APK。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests DeliveryIntegrationTest` | 退出0，7项通过、无跳过；从空库执行迁移并成功打包。覆盖正常导入、原文件回执、不同文件全重复回滚、跨公司与上传者隔离、归档后原文件识别及交付独立审批。日志 `output/local-docker/closure-backend.log` |
+| `npm.cmd run build`；`npx.cmd playwright test --config playwright.admin.config.ts activities.spec.ts --workers=2` | 均退出0，类型检查/生产构建通过；桌面与390px共4项通过。覆盖同文件重传回显原批次、跳过数量、确认禁用及无可导入行提示。日志 `closure-web-build.log`、`closure-web-tests.log` 位于同一忽略目录 |
+| `node output/local-docker/closure-live.cjs` | 退出0，24项真实本地 HTTP/浏览器检查通过。实际上传与重传活动文件；CRM 非法手机号、重复检测、组合筛选、中文模板导入、单联系人提审、隐藏字段保护、空理由驳回拒绝、批准回读与撤权；年卡核销后剩余2次且同键不多扣；创始人分别申请结束和交付、本人自审403、独立创始人批准后员工回读同记录；订单会员引用、CRM订单关联及筛选XLSX导出。报告 `output/local-docker/closure-live.json` |
+| 导出内容与运行环境 | XLSX 内37位订单号、27位会员号均为文本单元格，前导零和完整值与导入一致；当前筛选导出仅含对应订单。API/Web已重建且容器健康；活动库补入沙龙、赛演、企业参访、私宴共4条合成演示活动 |
+| Android 观察 | 在线模拟器员工“线下活动”列表显示实际新增的“冬日艺术沙龙（演示）”及“活动已结束/服务已交付”，对应本次真实API审批记录。截图 `output/local-docker/closure-android-current.png`；仅证明该页面回读，不作为整套Android交互或实体机推送验收 |
+| `openspec.cmd validate --all --strict`；`git diff --check` | 退出0，54项规范通过，差异无空白错误 |
+
+安全验证覆盖跨公司/角色/字段隔离、越权直改和自审拒绝；可靠性验证覆盖同文件重放、核销幂等及空批次回滚；窄屏页面提供可操作性证据。浏览器实际回执截图在 `output/local-docker/closure-activities-replay.png`。
+
+仍未签收：本机API没有OSS访问凭据或实例角色，上传/私有附件、合同归档修订与历史下载无法走真实对象存储；推送凭据及实体手机未配置，无法验证锁屏/后台/进程回收通知；正式供应商文件、岗位字段矩阵和共享环境签收也未提供。本轮不重跑全量回归或等待CI，不把上述环境依赖标记为完成。
+
 ## 二期 CRM、客户修改审核与订单表格（2026-12-01 / 2026-12-02 复验，Issue #105 / #107）
 
 本批基于 `e37199a116b4c4d4996dcdcc6da8059aa4237f5d`（PR #128 已合并至 `main` `56d2c57`），并于 2026-12-02 在 `ca702ad` + 本地 Vite 代理调整（`web/vite.config.ts`）上完成全栈复验。环境为 Windows、Java 21、隔离 Docker PostgreSQL 16 / Redis 7 / Neo4j 和 Chromium，使用合成客户、订单及临时账号。只追加 Flyway V49–V51，未修改 V1–V48。

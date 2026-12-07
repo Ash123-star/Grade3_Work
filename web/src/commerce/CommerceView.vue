@@ -7,15 +7,17 @@ import { CommerceError, commerceApi, exportCommerceOrders, memberStatuses, order
 import type { Member, Order, OrderGroup, Overview, Page, Receipt } from './api';
 import CommerceReference from './CommerceReference.vue';
 import OrderSheet from './OrderSheet.vue';
+import MemberOrderSheet from './MemberOrderSheet.vue';
+import MemberValueAudit from './MemberValueAudit.vue';
 import './commerce.css';
 
 const emit = defineEmits<{ accessLost: [message: string] }>();
-type Tab = 'overview' | 'members' | 'imports';
-const tabs: Record<Tab, string> = { overview: '经营概览', members: '商城会员', imports: '文件导入' };
+type Tab = 'overview' | 'members' | 'imports' | 'ledger';
+const tabs: Record<Tab, string> = { overview: '经营概览', members: '商城会员', imports: '文件导入', ledger:'权益流水' };
 const tab = ref<Tab>('overview');
+const sheetMode=ref<'standard'|'member'>('standard');
 const initialCustomer = new URLSearchParams(window.location.search).get('customerId') ?? '';
 const filters = ref({ from: '', to: '', customerId: initialCustomer, externalOrderId: '',status:'',currency:'',importId:'' });
-const mode=ref<'sheet'|'json'>('sheet');
 function showBatch(id:string){filters.value={from:'',to:'',customerId:'',externalOrderId:'',status:'',currency:'',importId:id};tab.value='overview';searchOrders()}
 const invalidDateRange = computed(() => {
   const { from, to } = filters.value;
@@ -56,12 +58,7 @@ async function exportOrders(){
   finally{if(exportTask===request)exporting.value=false;}
 }
 
-const file = ref<File | null>(null);
-const importing = ref(false);
-const importError = ref('');
-const receipt = ref<Receipt | null>(null);
 const source = ref<Receipt | null>(null);
-let importTask: AbortController | undefined;
 
 const dateTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -83,25 +80,19 @@ function beforeStartDate(date: Date) {
   return !!filters.value.from && date.getTime() < new Date(filters.value.from + 'T00:00:00').getTime();
 }
 
-const importFields: Record<string, string> = {
-  members: '会员列表', orders: '订单列表', externalMemberId: '会员原编号', externalOrderId: '订单原编号',
-  level: '会员等级', status: '状态', joinedAt: '加入日期', expiresAt: '到期日期',
-  amount: '金额', currency: '币种', orderedAt: '下单时间', sourceUpdatedAt: '源更新时间',
-};
-
 function message(error: unknown) {
   if (!(error instanceof CommerceError)) return '无法连接服务，请稍后重试';
   const data = error.data;
   const section = data.section === 'members' ? '会员列表' : data.section === 'orders' ? '订单列表' : '';
   const row = data.row ? `第 ${data.row} 条` : '';
-  const location = [section, row, data.field && (importFields[data.field] ?? data.field)].filter(Boolean).join(' · ');
+  const location = [section, row, data.field].filter(Boolean).join(' · ');
   const trace = data.traceId ? `（追踪号：${data.traceId}）` : '';
   return `${location ? location + '：' : ''}${error.message}${trace}`;
 }
 
 function handleError(error: unknown, target: typeof readError) {
   const detail = message(error);
-  if (error instanceof CommerceError && (error.status === 401 || error.status === 403)) {
+  if (error instanceof CommerceError && error.status === 401) {
     emit('accessLost', detail);
     return;
   }
@@ -209,45 +200,11 @@ function selectTab(next: Tab) {
   if (next === 'members') loadMembers();
 }
 
-function chooseFile(event: Event) {
-  file.value = (event.target as HTMLInputElement).files?.[0] ?? null;
-  importError.value = '';
-  receipt.value = null;
-}
-
-async function importFile() {
-  if (!file.value || importing.value) return;
-  receipt.value = null;
-  importError.value = '';
-  if (file.value.size > 1024 * 1024) {
-    importError.value = '文件大小上限为 1 MiB';
-    return;
-  }
-  const data = new FormData();
-  data.append('file', file.value);
-  const request = new AbortController();
-  importTask = request;
-  importing.value = true;
-  try {
-    const result = await commerceApi<Receipt>('/imports', request.signal, {}, data);
-    if (!request.signal.aborted) {
-      receipt.value = result;
-      if (tab.value === 'overview') loadOverview();
-      if (tab.value === 'members') loadMembers();
-    }
-  } catch (error) {
-    if (!request.signal.aborted) handleError(error, importError);
-  } finally {
-    importing.value = false;
-  }
-}
-
 function previous(cursor: string, pageSize: number) { return String(Math.max(0, Number(cursor) - pageSize)); }
 onMounted(loadOverview);
 onBeforeUnmount(() => {
   exportTask?.abort();
   readTask?.abort();
-  importTask?.abort();
 });
 </script>
 
@@ -257,9 +214,8 @@ onBeforeUnmount(() => {
       <div>
         <h1>{{ tabs[tab] }}</h1>
         <p v-if="tab === 'overview'" class="muted">按上海下单日、订单状态和币种核对原始订单金额。</p>
-        <p v-else-if="tab === 'imports'" class="muted">每批最多 500 条记录，文件上限 1 MiB。</p>
+        <p v-else-if="tab === 'imports'" class="muted">仅支持 .xlsx / .csv，≤1 MiB。</p>
       </div>
-      <button v-if="tab === 'overview'" type="button" class="primary" @click="selectTab('imports')">导入文件</button>
     </header>
 
     <nav class="commerce-tabs" aria-label="商城经营">
@@ -294,6 +250,7 @@ onBeforeUnmount(() => {
           <label>导入批次<input v-model.trim="filters.importId"></label>
           <label>订单原编号<input v-model.trim="filters.externalOrderId" maxlength="200"></label>
           <button class="primary">查询</button>
+          <button type="button" @click="showBatch('')">重置筛选</button>
         </form>
         <p v-if="invalidDateRange" class="alert error commerce-date-error" role="alert">结束日期不能早于开始日期。</p>
         <div v-if="overview" class="commerce-summary">
@@ -325,7 +282,7 @@ onBeforeUnmount(() => {
           <label>导出格式 <select v-model="exportFormat" :disabled="exporting"><option value="xlsx">Excel</option><option value="csv">CSV</option></select></label>
           <button type="button" :disabled="loading || exporting || !orders?.total" @click="exportOrders">{{ exporting ? '正在导出…' : '导出当前筛选' }}</button>
         </div>
-        <p v-if="exportError" role="alert">{{ exportError }}</p>
+        <p v-if="exportError" class="alert error" role="alert">{{ exportError }}</p>
         <p class="muted">导出金额为原始订单金额，非实收或退款净额。</p>
         <template v-if="orders">
           <nav v-if="orders.total" class="pagination commerce-order-pagination" aria-label="订单分页">
@@ -397,26 +354,11 @@ onBeforeUnmount(() => {
       </template>
     </section>
 
+    <MemberValueAudit v-else-if="tab==='ledger'" @denied="emit('accessLost',$event)"/>
     <section v-else class="data-panel commerce-panel commerce-import" aria-label="商城文件导入">
-      <nav class="commerce-tabs" aria-label="导入格式"><button type="button" :aria-pressed="mode==='sheet'" @click="mode='sheet'">Excel / CSV 表格导入</button><button type="button" :aria-pressed="mode==='json'" @click="mode='json'">JSON 快照导入</button></nav>
-      <OrderSheet v-if="mode==='sheet'" @batch="showBatch" @denied="emit('accessLost',$event)"/>
-      <template v-else>
-      <a class="text-button" href="/commerce-import-example.json" download>下载导入示例</a>
-      <form class="commerce-upload" @submit.prevent="importFile">
-        <label>商城文件<input type="file" accept=".json,application/json" required :disabled="importing" @change="chooseFile"></label>
-        <button class="primary" :disabled="!file || importing">{{ importing ? '正在导入…' : '开始导入' }}</button>
-      </form>
-      <p v-if="importError" class="alert error" role="alert">{{ importError }}</p>
-      <section v-if="receipt" class="commerce-source" role="status">
-        <h2>{{ receipt.replayed ? '此文件此前已导入' : '导入完成' }}</h2>
-        <dl>
-          <dt>批次编号</dt><dd>{{ receipt.id }}</dd>
-          <dt>会员</dt><dd>应用 {{ receipt.members.applied }} · 相同 {{ receipt.members.unchanged }} · 旧版 {{ receipt.members.stale }}</dd>
-          <dt>订单</dt><dd>应用 {{ receipt.orders.applied }} · 相同 {{ receipt.orders.unchanged }} · 旧版 {{ receipt.orders.stale }}</dd>
-        </dl>
-        <button type="button" @click="selectTab('overview')">查看经营概览</button>
-      </section>
-      </template>
+      <label>表格类型<select v-model="sheetMode"><option value="standard">标准订单导入</option><option value="member">会员原表核对</option></select></label>
+      <OrderSheet v-if="sheetMode==='standard'" @batch="showBatch" @denied="emit('accessLost',$event)"/>
+      <MemberOrderSheet v-else @denied="emit('accessLost',$event)"/>
     </section>
   </div>
 </template>

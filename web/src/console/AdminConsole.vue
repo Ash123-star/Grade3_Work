@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
+import {useRouter} from 'vue-router';
 import { nameError, phoneError } from './employee-input';
+import RoutingIncidents from './RoutingIncidents.vue';
 type Row = Record<string, any>;
-const CommerceView = defineAsyncComponent(() => import('../commerce/CommerceView.vue'));
-const commercePage = ['/commerce', '/commerce/'].includes(window.location.pathname);
+const props=defineProps<{user:Row;token:string;section:string}>(),emit=defineEmits<{denied:[message:string]}>(),router=useRouter();
 const titles: Record<string, string> = { employees: '员工与账号', priorities: '公司重要事项', history: '修改记录', reviews: '申请与审核' };
-const restoredSection = new URLSearchParams(window.location.search).get('section') ?? '';
-const user = ref<Row | null>(null), token = ref(sessionStorage.getItem('workpanel-token') || '');
-const loginAccount = ref(''), loginPassword = ref(''), oldPassword = ref(''), newPassword = ref('');
-const tab = ref(Object.hasOwn(titles, restoredSection) ? restoredSection : 'employees');
+const tab = ref(props.section);
+const showIncidents = ref(false);
 const rows = ref<Row[]>([]), departments = ref<Row[]>([]), teams = ref<Row[]>([]), managers = ref<Row[]>([]), departmentFilter = ref('');
 const busy = ref(false), loading = ref(false), error = ref(''), notice = ref('');
 const search = ref(''), cursor = ref(0), nextCursor = ref(0), total = ref(0);
@@ -22,7 +21,7 @@ const auditName: Record<string,string> = { EMPLOYEE_PROVISIONED:'录入员工', 
 const auditFieldName: Record<string,string> = { name:'姓名',role:'角色',status:'账号状态',departmentId:'部门',teamId:'组',managerId:'直接上级',businessPosition:'业务职位',title:'事项名称',text:'事项说明',gender:'性别',idCardUpdated:'身份证号已更新',pinned:'置顶',archived:'撤下',position:'内部排序' };
 const stateName: Record<string, string> = { ACTIVE: '已启用', DISABLED: '已停用', PENDING: '待确认', APPROVED: '已通过', REJECTED: '已驳回', SUPERSEDED: '已由管理员处理', EMPLOYEE: '员工', ADMIN: '管理员', FOUNDER: '创始人', DIRECTOR: '部门负责人', LEADER: '团队长' };
 const kindName: Record<string, string> = { USER: '员工资料', COMPANY_ITEM: '公司事项', MEMBERSHIP: '成员确认', DEPARTMENT: '部门', TEAM: '团队' };
-const canDecide = computed(() => detail.value?.status === 'PENDING' && !detail.value?.stale && detail.value?.applicant_id !== user.value?.id && detail.value?.steps?.some((s: Row) => s.state === 'PENDING' && s.reviewer_id === user.value?.id));
+const canDecide = computed(() => detail.value?.status === 'PENDING' && !detail.value?.stale && detail.value?.applicant_id !== props.user.id && detail.value?.steps?.some((s: Row) => s.state === 'PENDING' && s.reviewer_id === props.user.id));
 const availableTeams = computed(() => teams.value.filter(t => t.department_id === form.value.departmentId));
 const availableManagers = computed(() => managers.value.filter(m => m.id !== form.value.id && (companyLevel.value
   ? m.role === 'FOUNDER' || ['GENERAL_MANAGER','DEPUTY_GENERAL_MANAGER'].includes(m.business_position)
@@ -43,18 +42,15 @@ function ageFromIdCard(value: unknown): number | null {
   if(year<1900 || year>nowYear || year===nowYear && (month>nowMonth || month===nowMonth && day>nowDay)) return null;
   return nowYear-year-(nowMonth<month || nowMonth===month && nowDay<day ? 1 : 0);
 }
-function clearSession() {
-  generation++; pageGeneration++; token.value = ''; sessionStorage.removeItem('workpanel-token'); user.value = null;
-  rows.value = []; departments.value = []; teams.value = []; managers.value = []; departmentFilter.value = ''; form.value = {}; fieldErrors.value = {}; editor.value = ''; detail.value = null;
-  oldPassword.value = ''; newPassword.value = ''; loginPassword.value = ''; search.value = ''; total.value = 0;
-}
+const lifetime=new AbortController();
+onBeforeUnmount(()=>{generation++;pageGeneration++;lifetime.abort()});
 async function api(path: string, method = 'GET', body?: Row): Promise<any> {
   const ticket = generation;
-  const response = await fetch(path, { method, headers: { Authorization: `Bearer ${token.value}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const response = await fetch(path, { method, signal:lifetime.signal, headers: { Authorization: `Bearer ${props.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const data = await response.json().catch(() => null);
   if (ticket !== generation) throw new Error('会话已切换，请重新操作');
   if (!response.ok) {
-    if ((response.status === 401 || response.status === 403) && !path.endsWith('/auth/login')) { clearSession(); error.value = data?.message || `访问已失效（${response.status}），请重新登录`; }
+    if (response.status === 401) emit('denied','登录已失效，请重新登录');
     if (path.startsWith('/api/admin/console/employees') && method === 'POST') {
       fieldErrors.value = data?.fieldErrors || {};
       const key: Record<string,string> = { INVALID_NAME:'name', INVALID_ACCOUNT:'account', INVALID_PHONE:'phone', INVALID_PHONE_PREFIX:'phone', INVALID_ID_CARD:'idCardNumber', INVALID_ID_ADDRESS:'idCardNumber', IDENTITY_GENDER_MISMATCH:'gender', ACCOUNT_EXISTS:'account', PHONE_EXISTS:'phone', ID_CARD_EXISTS:'idCardNumber', INVALID_MANAGER:'managerId' };
@@ -83,29 +79,7 @@ async function load(offset = 0) {
   finally { if (ticket === pageGeneration) loading.value = false; }
 }
 async function enter() {
-  const me = await api('/api/auth/me');
-  if (me.role !== 'ADMIN' || me.status !== 'ACTIVE') { clearSession(); throw new Error('此后台仅供管理员使用'); }
-  user.value = me;
-  if (!me.must_change_password && !commercePage) { [departments.value, teams.value, managers.value] = await Promise.all(['/api/admin/console/departments','/api/admin/console/teams','/api/admin/console/managers'].map(path => api(path))); await load(); }
-}
-function login() { void run(async () => {
-  const data = await api('/api/auth/login', 'POST', { account: loginAccount.value, password: loginPassword.value });
-  if (data.user?.role !== 'ADMIN' || data.user?.status !== 'ACTIVE') { loginPassword.value = ''; throw new Error('此后台仅供管理员使用，请从下方进入客户或人事工作台'); }
-  token.value = data.token; sessionStorage.setItem('workpanel-token', token.value); loginPassword.value = ''; await enter();
-}); }
-function changePassword() { void run(async () => { await api('/api/auth/password', 'POST', { oldPassword: oldPassword.value, newPassword: newPassword.value }); clearSession(); notice.value = '密码已更新，请使用新密码登录'; }); }
-function logout() { void run(async () => { try { await api('/api/auth/logout', 'POST'); } finally { clearSession(); } }); }
-async function selectTab(value: string) {
-  if (busy.value) return;
-  if (commercePage) {
-    window.location.assign(value === 'employees' ? '/' : '/?section=' + encodeURIComponent(value));
-    return;
-  }
-  tab.value = value; rows.value = []; total.value = 0; search.value = ''; await load();
-}
-function commerceAccessLost(message: string) {
-  clearSession();
-  error.value = message;
+  [departments.value, teams.value, managers.value] = await Promise.all(['/api/admin/console/departments','/api/admin/console/teams','/api/admin/console/managers'].map(path => api(path))); await load();
 }
 async function openEditor(type: string, row?: Row) {
   editor.value = type; detail.value = null; fieldErrors.value = {}; error.value = '';
@@ -145,7 +119,7 @@ function save() { void run(async () => {
   await load(cursor.value);
 }); }
 function viewReview(row: Row) { void run(async () => { detail.value = await api(`/api/admin/console/reviews/${encodeURIComponent(row.id)}`); editor.value = 'review'; decisionReason.value = ''; }); }
-async function handleStaleMembership() { const name=detail.value?.target_name || detail.value?.applicant_name || ''; editor.value=''; detail.value=null; tab.value='employees'; departmentFilter.value=''; search.value=name; await load(0); }
+async function handleStaleMembership() {await router.push({path:'/',query:{search:detail.value?.target_name||detail.value?.applicant_name||''}})}
 function viewAudit(row: Row) { detail.value=row; editor.value='audit'; }
 function auditValue(key: string, value: unknown): string {
   if (key === 'businessPosition') return positionName[String(value)] || String(value ?? '—');
@@ -160,42 +134,21 @@ function decide(approve: boolean) { void run(async () => {
   const result = await api(`/api/admin/console/reviews/${encodeURIComponent(detail.value!.id)}/decision`, 'POST', { approve, reason: decisionReason.value, expectedVersion: detail.value!.expected_version });
   detail.value = result; notice.value = approve ? '审核已通过' : '申请已驳回'; await load(cursor.value);
 }); }
-onMounted(() => { if (token.value) void run(enter); });
+onMounted(() => {search.value=String(router.currentRoute.value.query.search||'');void run(enter);});
 </script>
 
 <template>
   <div class="admin-app">
-    <main v-if="!user || user.must_change_password" class="login-layout">
-      <section class="welcome"><div class="brand-mark">P</div><p class="eyebrow">PANDORA · ADMIN</p><h1>让重要的事，<br>井然有序。</h1><p>员工资料、账号开通与公司重点，<br>在这里统一维护。</p><span class="welcome-note">企业协作 · 管理员后台</span></section>
-      <section class="login-card">
-        <p class="eyebrow">管理入口</p><h2>{{ user ? '设置新的登录密码' : '欢迎回来' }}</h2><p class="muted">{{ user ? '首次登录需要修改初始密码。' : '请使用管理员账号登录。' }}</p>
-        <p v-if="error" role="alert" class="alert error">{{ error }}</p><p v-if="notice" role="status" class="alert success">{{ notice }}</p>
-        <form v-if="!user" @submit.prevent="login">
-          <label>管理员账号<input v-model="loginAccount" autocomplete="username" required maxlength="64" placeholder="请输入账号"></label>
-          <label>登录密码<input v-model="loginPassword" type="password" autocomplete="current-password" required placeholder="请输入密码"></label>
-          <button class="primary wide" :disabled="busy">{{ busy ? '正在登录…' : '登录后台' }} <span aria-hidden="true">→</span></button>
-        </form>
-        <form v-else @submit.prevent="changePassword"><label>原密码<input v-model="oldPassword" type="password" autocomplete="current-password" required></label><label>新密码<input v-model="newPassword" type="password" minlength="12" autocomplete="new-password" required></label><p class="muted">至少12个字符，UTF-8编码不超过72字节。</p><button class="primary wide" :disabled="busy">修改并重新登录</button><button type="button" class="wide" :disabled="busy" @click="clearSession">返回登录</button></form>
-        <p class="login-footnote"><a href="/crm">创始人 / 员工客户工作台</a> · <a href="/hr">人事合同入口</a></p>
-      </section>
-    </main>
-    <div v-else class="console-layout">
-      <aside class="sidebar"><a href="#" class="brand" @click.prevent="selectTab('employees')"><span class="brand-mark small">P</span><span>潘多拉<small>企业管理后台</small></span></a><p class="nav-caption">日常管理</p>
-        <nav aria-label="后台导航">
-          <button v-for="(title, key) in titles" :key="key" :class="{ active: !commercePage && tab === key }" :aria-current="!commercePage && tab === key ? 'page' : undefined" :disabled="busy" @click="selectTab(key)"><span aria-hidden="true">{{ key === 'employees' ? '◎' : key === 'priorities' ? '◇' : '▤' }}</span>{{ title }}</button>
-          <a href="/commerce" class="sidebar-link" :class="{ active: commercePage }" :aria-current="commercePage ? 'page' : undefined"><span aria-hidden="true">▦</span>商城经营</a>
-          <a href="/hr" class="sidebar-link"><span aria-hidden="true">▤</span>员工档案与合同</a>
-          <a href="/crm" class="sidebar-link">客户管理（CRM）</a>
-        </nav>
-        <div class="sidebar-bottom"><span class="avatar">{{ user.name?.slice(0, 1) }}</span><div>{{ user.name }}<small>管理员</small></div><button class="logout" :disabled="busy" @click="logout">退出</button></div>
-      </aside>
-      <main class="console-main" :aria-busy="loading"><header class="topbar"><span>管理后台 <span class="separator">/</span> {{ commercePage ? '商城经营' : titles[tab] }}</span><span class="admin-badge">管理员专属</span></header>
+      <main :aria-busy="loading">
         <section class="page-content">
-          <CommerceView v-if="commercePage" @access-lost="commerceAccessLost" />
+          <div class="page-heading"><h1>{{ titles[tab] }}</h1><button v-if="tab === 'employees' || tab === 'priorities'" class="primary" :disabled="busy" @click="openEditor(tab === 'employees' ? 'create' : 'priority')">＋ {{ tab === 'employees' ? '录入员工并开通账号' : '新增重要事项' }}</button></div>
+          <div v-if="tab === 'reviews'" class="panel-toolbar" aria-label="审核视图">
+            <button :aria-pressed="!showIncidents" @click="showIncidents=false">审核待办</button>
+            <button :aria-pressed="showIncidents" @click="showIncidents=true">待分派 / 配置异常</button>
+          </div>
+          <RoutingIncidents v-if="showIncidents" :request="api"/>
           <template v-else>
-          <div class="page-heading"><div><p class="eyebrow">{{ tab === 'employees' ? 'PEOPLE & ACCOUNTS' : tab === 'priorities' ? 'COMPANY PRIORITIES' : tab === 'history' ? 'CHANGE HISTORY' : 'REQUESTS & REVIEWS' }}</p><h1>{{ titles[tab] }}</h1><p class="muted">{{ tab === 'employees' ? '维护员工资料，为新同事开通工作账号。' : tab === 'priorities' ? '维护移动端展示的公司重点，让全员看见重要的事。' : tab === 'history' ? '查看管理员直接生效的员工和事项修改。' : '只显示当前有效的待审申请。历史决定保留在后台审计中。' }}</p></div><button v-if="tab === 'employees' || tab === 'priorities'" class="primary" :disabled="busy" @click="openEditor(tab === 'employees' ? 'create' : 'priority')">＋ {{ tab === 'employees' ? '录入员工并开通账号' : '新增重要事项' }}</button></div>
           <p v-if="error" role="alert" class="alert error">{{ error }}</p><p v-if="notice" role="status" class="alert success">{{ notice }}</p>
-          <div class="info-strip"><span aria-hidden="true">i</span>{{ tab === 'employees' ? '新建账号默认为员工，首次登录须改密。管理员在此修改资料与停用会立即生效并留痕。' : tab === 'priorities' ? '管理员在此新增和修改事项会立即生效并留痕。' : tab === 'history' ? '这里展示管理员直接创建和修改的记录；当前待审申请请到申请与审核查看。' : '这里是其他入口提交后分配给当前管理员的有效审核待办；Web 管理员直接修改不进入此处。' }}</div>
           <section class="data-panel"><div class="panel-toolbar"><h2>{{ tab === 'employees' ? '员工目录' : tab === 'priorities' ? '事项列表' : tab === 'history' ? '管理员操作记录' : '申请与审核' }} <span class="count">{{ total }}</span></h2><form v-if="tab === 'employees'" class="search-form" @submit.prevent="load()"><select v-model="departmentFilter" aria-label="按部门筛选" @change="load()"><option value="">全部部门</option><option v-for="d in departments" :key="d.id" :value="d.id">{{ d.name }}</option></select><input v-model="search" aria-label="搜索员工" placeholder="搜索姓名、账号或手机号" maxlength="100"><button :disabled="busy || loading">搜索</button></form><button v-else :disabled="busy || loading" @click="load(cursor)">刷新列表</button></div>
             <div v-if="loading" role="status" class="empty-state">正在加载…</div>
             <div v-else-if="!rows.length" class="empty-state"><span aria-hidden="true">{{ error ? '!' : '◇' }}</span><h3>{{ error ? '暂时无法加载' : tab === 'reviews' ? '暂无待审申请' : '暂无记录' }}</h3><p>{{ error ? '请检查服务连接后重试。' : tab === 'employees' ? '点击上方按钮，为第一位同事开通账号。' : tab === 'priorities' ? '从一件重要的事开始。' : tab === 'reviews' ? '当前没有需要你审核的有效申请。' : '管理员直接修改后，记录会出现在这里。' }}</p><button v-if="error" @click="load(cursor)">重试加载</button></div>
@@ -214,7 +167,6 @@ onMounted(() => { if (token.value) void run(enter); });
             <footer class="pagination"><span>共 {{ total }} 条<span v-if="rows.length"> · 当前 {{ cursor + 1 }}–{{ cursor + rows.length }}</span></span><div><button :disabled="loading || busy || cursor === 0" @click="load(Math.max(0, cursor - 20))">上一页</button><button :disabled="loading || busy || nextCursor >= total || nextCursor <= cursor" @click="load(nextCursor)">下一页</button></div></footer>
           </section>
           </template>
-          <p class="page-footnote">潘多拉 · 企业协作管理</p>
         </section>
       </main>
       <div v-if="editor" class="drawer-shade" @click.self="closeEditor" @keydown.esc="closeEditor" @keydown="keepDialogFocus"><section class="drawer" role="dialog" aria-modal="true" aria-labelledby="editor-title"><div class="drawer-heading"><div><p class="eyebrow">{{ editor === 'create' ? 'NEW EMPLOYEE' : 'MANAGE' }}</p><h2 id="editor-title">{{ editor === 'create' ? '录入员工并开通账号' : editor === 'employee' ? '编辑员工资料' : editor === 'priority' ? '维护公司重要事项' : editor === 'person' ? '员工详情' : editor === 'audit' ? '管理员操作详情' : '修改申请详情' }}</h2></div><button aria-label="关闭面板" :disabled="busy" @click="closeEditor">×</button></div>
@@ -248,6 +200,5 @@ onMounted(() => { if (token.value) void run(enter); });
         <div v-else-if="editor === 'audit' && detail" class="review-detail"><p>操作：{{ auditName[detail.type] || detail.type }}</p><p>对象：{{ detail.target_name }}</p><p>管理员：{{ detail.actor_name || '—' }}</p><p>原因：{{ detail.reason }}</p><h3>修改前</h3><dl><template v-for="(value, key) in detail.before_value" :key="key"><dt>{{ auditFieldName[String(key)] || key }}</dt><dd>{{ auditValue(String(key), value) }}</dd></template></dl><p v-if="!Object.keys(detail.before_value || {}).length" class="muted">新建记录，无修改前内容</p><h3>修改后</h3><dl><template v-for="(value, key) in detail.after_value" :key="key"><dt>{{ auditFieldName[String(key)] || key }}</dt><dd>{{ auditValue(String(key), value) }}</dd></template></dl></div>
         <div v-else-if="detail" class="review-detail"><p>申请人：{{ detail.applicant_name }}</p><p>状态：{{ stateName[detail.status] || detail.status }}</p><p>原因：{{ detail.reason }}</p><p v-if="detail.stale" class="alert error">员工资料已更新（申请时版本 {{ detail.expected_version }}，当前版本 {{ detail.target_version }}），此旧申请不能通过。请在员工目录编辑并启用，旧申请会自动关闭。</p><button v-if="detail.stale && detail.kind === 'MEMBERSHIP'" @click="handleStaleMembership">到员工目录处理</button><h3>拟修改内容</h3><dl><template v-for="(value, key) in detail.candidate" :key="key"><dt>{{ ({ name:'姓名',departmentId:'部门',teamId:'组',managerId:'直接上级',businessPosition:'业务职位',title:'事项名称',text:'说明',pinned:'置顶',archived:'撤下',position:'排序',status:'账号状态',role:'角色' } as Record<string,string>)[key] || key }}</dt><dd>{{ String(key) === 'departmentId' ? departments.find(d => d.id === value)?.name || value : String(key) === 'teamId' ? teams.find(t => t.id === value)?.name || '未分配' : String(key) === 'managerId' ? managers.find(m => m.id === value)?.name || '未指定' : stateName[String(value)] || String(value ?? '—') }}</dd></template></dl><h3>审核记录</h3><p v-if="!detail.steps?.length" class="muted">尚未分配有效审核人；请配置另一名具有审核资格的人员。申请人不能自审。</p><p v-for="step in detail.steps" :key="step.id">{{ step.reviewer_name || '审核人' }} · {{ stateName[step.state] || step.state }} {{ step.reason }}</p><template v-if="canDecide"><label>审核意见<textarea v-model="decisionReason" rows="3" maxlength="2000" placeholder="驳回时必填"></textarea></label><div class="form-actions"><button :disabled="busy" @click="decide(false)">驳回申请</button><button class="primary" :disabled="busy" @click="decide(true)">通过审核</button></div></template></div>
       </section></div>
-    </div>
   </div>
 </template>

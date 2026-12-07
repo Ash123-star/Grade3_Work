@@ -20,7 +20,7 @@ public final class PushRules {
             case "DEADLINE" -> new Notice("deadlines","OVERDUE".equals(body.get("stage"))?"你有一项任务已逾期":"你有一项任务即将截止");
             case "REVIEW_PENDING" -> new Notice("reviews","你有一项申请待审批");
             case "REVIEW_REJECTED" -> new Notice("reviews",membership?"你的入职申请已有审核结果":"你的申请已被驳回");
-            case "REVIEW_APPROVED" -> membership?new Notice("reviews","你的入职申请已有审核结果"):null;
+            case "REVIEW_APPROVED" -> new Notice("reviews",membership?"你的入职申请已有审核结果":"你的申请已通过");
             default -> null;
         };
     }

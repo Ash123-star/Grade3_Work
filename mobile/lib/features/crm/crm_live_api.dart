@@ -62,10 +62,6 @@ class LiveCrmApi {
       }
     }
     final failure = ApiFailure.fromDio(error);
-    if (failure.kind == FailureKind.unauthorized ||
-        failure.kind == FailureKind.forbidden) {
-      _onDenied?.call();
-    }
     const fileCodes = {
       'INVALID_IMPORT_FILE',
       'INVALID_IMPORT_COLUMNS',
@@ -128,7 +124,9 @@ class LiveCrmApi {
       if (path.startsWith('/customers/imports/')) throw _fileFailure(error);
       final failure = ApiFailure.fromDio(error);
       if (failure.kind == FailureKind.unauthorized ||
-          failure.kind == FailureKind.forbidden) {
+          (path == '/customers' &&
+              error.requestOptions.method == 'GET' &&
+              failure.kind == FailureKind.forbidden)) {
         _onDenied?.call();
       }
       throw failure;
@@ -161,6 +159,18 @@ class LiveCrmApi {
 
   Future<CrmPage> customers(int cursor, String search, String kind) =>
       _page('/customers', cursor, {'search': search, 'kind': kind});
+
+  Future<CrmPage> discover(int cursor, String search) =>
+      _page('/customers/discovery', cursor, {'search': search});
+
+  Future<CrmRow> requestAccess(String id, CrmRow body, String key) =>
+      _request('${_customer(id)}/access-requests', body: body, key: key);
+
+  Future<CrmPage> activities(int cursor, String search, String kind) => _page(
+    '/offline-activities',
+    cursor,
+    {'status': 'ACTIVE', 'search': search, 'kind': kind},
+  );
 
   Future<CrmPage> customersFiltered(
     int cursor,
@@ -260,6 +270,24 @@ class LiveCrmApi {
   Future<CrmRow> createBenefit(String id, CrmRow body, String key) =>
       _request('${_customer(id)}/benefits', body: body, key: key);
 
+  Future<CrmPage> memberHistory(String id, int cursor) async {
+    const limit = 10;
+    final rows = crmRows(
+      await _read<List<dynamic>>(
+        '/commerce/member-value/${Uri.encodeComponent(id)}/entries',
+        query: {'cursor': cursor, 'limit': limit},
+      ),
+    );
+    return (rows: rows, next: rows.length == limit ? cursor + limit : null);
+  }
+
+  Future<CrmRow> debitMemberValue(String id, CrmRow body, String key) =>
+      _request(
+        '/commerce/member-value/${Uri.encodeComponent(id)}/debits',
+        body: body,
+        key: key,
+      );
+
   String _redemptions(String id, String benefitId) =>
       '${_customer(id)}/benefits/${Uri.encodeComponent(benefitId)}/redemptions';
 
@@ -287,22 +315,23 @@ class LiveCrmApi {
   Future<List<CrmRow>> grants(String id) async =>
       crmRows(await _read<List<dynamic>>('${_customer(id)}/grants'));
 
-  Future<CrmRow> saveGrants(
-    String id,
-    String recipient,
-    int version,
-    Set<String> resources,
-  ) => _request(
-    '${_customer(id)}/grants/${Uri.encodeComponent(recipient)}',
-    body: {'version': version, 'resources': resources.toList()..sort()},
-    method: 'PUT',
-  );
+  Future<List<CrmRow>> shareWindows(String id) async =>
+      crmRows(await _read<List<dynamic>>('${_customer(id)}/sharing'));
+
+  Future<CrmRow> share(String id, CrmRow body, String key) =>
+      _request('${_customer(id)}/sharing', body: body, key: key);
 
   Future<CrmPage> people(int cursor, String search) =>
       _page('/organization/people', cursor, {'search': search});
 
   Future<CrmPage> orders(String customerId, int cursor) =>
       _page('/commerce/orders', cursor, {'customerId': customerId});
+
+  Future<CrmPage> linkedTasks(String customerId, int cursor) =>
+      _page('${_customer(customerId)}/tasks', cursor, {});
+
+  Future<CrmRow> readTask(String id) =>
+      _request('/tasks/${Uri.encodeComponent(id)}');
 
   Future<CrmRow> order(String customerId, String externalOrderId) async {
     final page = await _page('/commerce/orders', 0, {

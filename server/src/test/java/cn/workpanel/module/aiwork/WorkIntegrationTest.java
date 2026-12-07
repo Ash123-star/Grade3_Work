@@ -35,7 +35,7 @@ class WorkIntegrationTest {
     static final java.util.concurrent.atomic.AtomicInteger providerStatus=new java.util.concurrent.atomic.AtomicInteger(200);
     @Autowired MemoryModel memoryModel;
     static final AtomicReference<Double> ocrConfidence=new AtomicReference<>(.99);
-    @Autowired cn.workpanel.module.push.application.PushService pushService;
+    @Autowired cn.workpanel.module.message.application.MessageApplicationService messages;
     @LocalServerPort int port;@Autowired Db db;@Autowired StringRedisTemplate redis;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Autowired cn.workpanel.module.aiwork.application.WorkService workService;
@@ -317,13 +317,24 @@ class WorkIntegrationTest {
         for(String change:List.of("cancel","delete","role","disabled","entry")){
             redis.delete("workpanel:memory-model:"+ids.get("leader"));redis.delete(redis.keys("workpanel:api:*"));
             org.springframework.test.util.ReflectionTestUtils.setField(workService,"executionEnabled",false);
-            String id=call(202,"POST","/ai/work-items","leader",Map.of("text","请帮我创建任务，小李在2099年10月23日17:00交付成本表"),Db.id()).get("id").asText();var ready=await(id,"EXECUTING");
             try{
+                String id=call(202,"POST","/ai/work-items","leader",Map.of("text","请帮我创建任务，小李在2099年10月23日17:00交付成本表"),Db.id()).get("id").asText();
+                var ready=await(id,"EXECUTING");
                 switch(change){case "cancel"->call(200,"POST","/ai/work-items/"+id+"/cancel","leader",Map.of("version",ready.get("version").asInt()),Db.id());case "delete"->deleteWork(202,id,ready.get("version").asInt(),Db.id());case "role"->db.update("UPDATE users SET dispatch_enabled=false WHERE id=?",ids.get("leader"));case "disabled"->db.update("UPDATE users SET status='DISABLED' WHERE id=?",ids.get("leader"));case "entry"->org.springframework.test.util.ReflectionTestUtils.setField(workService,"enabled",false);}
                 org.springframework.test.util.ReflectionTestUtils.setField(workService,"executionEnabled",true);workExecutor.tick();
                 if(Set.of("role","disabled").contains(change)){long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);while(!"FAILED".equals(db.one("SELECT state FROM ai_work_items WHERE id=?",id).get("state"))&&System.nanoTime()<end)Thread.sleep(25);assertEquals("FAILED",db.one("SELECT state FROM ai_work_items WHERE id=?",id).get("state"));}
+                if("entry".equals(change)){
+                    // Stop the preserved work before restoring the entry gate, while its version is stable.
+                    assertEquals(1,db.count("SELECT count(*) FROM ai_work_steps WHERE work_id=? AND action='CREATE_TASK' AND state='PENDING' AND attempts=0",id));
+                    call(200,"POST","/ai/work-items/"+id+"/cancel","leader",Map.of("version",ready.get("version").asInt()),Db.id());
+                }
+                assertEquals(0,db.count("SELECT count(*) FROM ai_work_steps WHERE work_id=? AND state IN ('PENDING','RUNNING','WAITING','UNKNOWN')",id));
                 assertEquals(0,db.count("SELECT count(*) FROM ai_action_receipts WHERE work_id=?",id));
-            }finally{db.update("UPDATE users SET status='ACTIVE',dispatch_enabled=true WHERE id=?",ids.get("leader"));org.springframework.test.util.ReflectionTestUtils.setField(workService,"enabled",true);org.springframework.test.util.ReflectionTestUtils.setField(workService,"executionEnabled",false);var current=db.one("SELECT version,deleted_at FROM ai_work_items WHERE id=?",id);if(current.get("deleted_at")==null)call(200,"POST","/ai/work-items/"+id+"/cancel","leader",Map.of("version",current.get("version")),Db.id());org.springframework.test.util.ReflectionTestUtils.setField(workService,"executionEnabled",true);}
+            }finally{
+                db.update("UPDATE users SET status='ACTIVE',dispatch_enabled=true WHERE id=?",ids.get("leader"));
+                org.springframework.test.util.ReflectionTestUtils.setField(workService,"enabled",true);
+                org.springframework.test.util.ReflectionTestUtils.setField(workService,"executionEnabled",true);
+            }
         }
     }
     @Test void screenshotClarificationConfirmationAndTwentyReplaysCreateOneTask()throws Exception{
@@ -849,8 +860,7 @@ class WorkIntegrationTest {
         for(String state:List.of("PREPARING","EXECUTING","WAITING_REVIEW"))tx.executeWithoutResult(s->repo.state(a,id,state,Map.of()));assertEquals(initial,db.count("SELECT count(*) FROM outbox_events WHERE object_id=?",id));
         tx.executeWithoutResult(s->repo.state(a,id,"WAITING_INPUT",Map.of()));tx.executeWithoutResult(s->repo.state(a,id,"WAITING_INPUT",Map.of()));assertEquals(initial+1,db.count("SELECT count(*) FROM outbox_events WHERE object_id=?",id));
         assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(s->{repo.state(a,id,"SUCCEEDED",Map.of());throw new IllegalStateException("rollback");}));assertEquals(initial+1,db.count("SELECT count(*) FROM outbox_events WHERE object_id=?",id));
-        var messages=new cn.workpanel.module.message.application.MessageApplicationService(db,true,pushService);
-        for(int n=0;n<20;n++){db.update("UPDATE outbox_events SET delivered_at=NULL WHERE object_id=?",id);tx.executeWithoutResult(s->messages.deliver());}
+        for(int n=0;n<20;n++){db.update("UPDATE outbox_events SET delivered_at=NULL WHERE object_id=?",id);messages.deliverNow();}
         assertEquals(initial+1,db.count("SELECT count(*) FROM notifications WHERE object_id=?",id));assertEquals(0,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND delivered_at IS NULL",id));
     }
     @Test void privateWorkFileReportAndCacheRejectManagersOutsideScopesAndOtherCompany()throws Exception{

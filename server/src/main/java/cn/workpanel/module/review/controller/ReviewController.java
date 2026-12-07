@@ -3,6 +3,7 @@ package cn.workpanel.module.review.controller;
 import cn.workpanel.core.Actor;
 import cn.workpanel.core.Db;
 import cn.workpanel.module.review.application.ReviewApplicationService;
+import cn.workpanel.module.review.application.ReviewRoutingService;
 import cn.workpanel.module.review.domain.ReviewPolicy;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
@@ -13,7 +14,17 @@ import java.util.Map;
 @RequestMapping("/api/reviews")
 public class ReviewController {
     private final ReviewApplicationService service;
-    public ReviewController(ReviewApplicationService service) { this.service = service; }
+    private final ReviewRoutingService routing;
+    public ReviewController(ReviewApplicationService service, ReviewRoutingService routing) {
+        this.service = service;
+        this.routing = routing;
+    }
+    /** 仅配置的本公司在职管理员可分页读取待分派原因，不含申请正文；400 无效分页，403 无权。只读幂等，无版本参数。 */
+    @GetMapping("/routing-incidents")
+    public Map<String,Object> incidents(HttpServletRequest request,@RequestParam(defaultValue="0") int cursor,
+                                       @RequestParam(defaultValue="20") int limit) {
+        return routing.incidents(Actor.current(request),cursor,limit);
+    }
     /** 有效会话分页读取本人申请或分配给本人的审核：cursor/limit；非法400，未认证401，无版本要求。 */
     @GetMapping public Map<String, Object> list(HttpServletRequest request, @RequestParam(defaultValue = "0") int cursor, @RequestParam(defaultValue = "30") int limit,@RequestParam(defaultValue="") String customerQueue) { return customerQueue.isEmpty()?service.list(Actor.current(request),cursor,limit):service.customerQueue(Actor.current(request),cursor,limit,customerQueue); }
     /** 本公司申请人或分配的审核人读取候选和步骤；追加 display_references（people/labels/departments/teams 的 ID→当前名称），

@@ -14,6 +14,27 @@ public class CustomerSharingController {
     private final CustomerSharingService service;
     public CustomerSharingController(CustomerSharingService service) { this.service=service; }
 
+    /** 仅同公司有效创始人读取服务团队；未配置时 version=0，跨公司 404，无幂等键。 */
+    @GetMapping("/service-team")
+    public Map<String,Object> team(HttpServletRequest r,@PathVariable String customerId) {
+        CustomerController.query(r);return service.team(Actor.current(r),customerId);
+    }
+    /** 创始人读取同公司指定客户的独立共享来源与有效期；只读不要求版本或幂等键。 */
+    @GetMapping("/sharing")
+    public List<Map<String,Object>> windows(HttpServletRequest r,@PathVariable String customerId){
+        CustomerController.query(r);return service.windows(Actor.current(r),customerId);
+    }
+    /** 创始人新增范围共享；传接收人、范围、带时区的起止、原因、客户版本及幂等键。返回来源 ID 与版本；输入无效 400、越权 403/404、冲突 409。 */
+    @PostMapping("/sharing") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,Object> share(HttpServletRequest r,@PathVariable String customerId,@RequestHeader("Idempotency-Key") String key,@RequestBody Map<String,Object> body){
+        CustomerController.query(r);return service.share(Actor.current(r),customerId,body,key);
+    }
+    /** 创始人显式绑定 leadId/founderId；需要 reason、团队 version 和幂等键。返回团队，失效人员 400、并发冲突 409。 */
+    @PutMapping("/service-team")
+    public Map<String,Object> team(HttpServletRequest r,@PathVariable String customerId,@RequestHeader("Idempotency-Key") String key,@RequestBody Map<String,Object> body) {
+        CustomerController.query(r);return service.saveTeam(Actor.current(r),customerId,body,key);
+    }
+
     /** 创始人新增私有条目；title/content必填，version=0。不自动分享；可带Idempotency-Key，同键同内容返回同一条目，异内容409；无键每次独立创建。 */
     @PostMapping("/entries") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,Object> create(HttpServletRequest r,@PathVariable String customerId,@RequestHeader(value="Idempotency-Key",required=false) String key,@RequestBody Map<String,Object> body) {

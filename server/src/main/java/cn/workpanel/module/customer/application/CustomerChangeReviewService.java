@@ -17,6 +17,28 @@ public class CustomerChangeReviewService{
     public CustomerChangeReviewService(CurrentActors actors,CommandKeys keys,CustomerReviewedRevision revisions,CustomerSharingRepository sharing,CustomerRevisionRepository history,ReviewApplicationService reviews){
         this.actors=actors;this.keys=keys;this.revisions=revisions;this.sharing=sharing;this.history=history;this.reviews=reviews;
     }
+    @Transactional
+    public Map<String,Object> requestAccess(Actor request,String id,Map<String,Object> body,String key){
+        Actor applicant=actors.fresh(request);
+        if(CustomerSharing.founder(applicant))throw ApiError.bad("ALREADY_AUTHORIZED","创始人无需申请客户读取权");
+        Db.fields(body,"resources","endsAt","reason");
+        var resources=CustomerSharing.requestable(body.get("resources"));
+        String reason=Db.required(body,"reason");
+        if(reason.length()>500)throw ApiError.bad("INVALID_FIELD","申请原因最多500字");
+        var end=body.get("endsAt")==null?null:CustomerSharingService.instant(body,"endsAt");
+        var customer=sharing.lock(applicant,id);
+        if(!"ACTIVE".equals(customer.get("status")))throw ApiError.notFound();
+        return keys.execute(applicant,"CUSTOMER_ACCESS_REQUEST",key,Map.of("customerId",id,"body",body),()->{
+            if(end!=null&&!sharing.future(end))throw ApiError.bad("INVALID_SHARE_PERIOD","申请期限已结束");
+            if(sharing.accessPending(applicant,id))throw new ApiError(409,"ACCESS_PENDING","已有待审读取申请");
+            var candidate=new LinkedHashMap<String,Object>();
+            candidate.put("reviewResources",List.copyOf(resources));
+            candidate.put("endsAt",end==null?null:end.toString());
+            int version=((Number)customer.get("version")).intValue();
+            var review=reviews.create(applicant,"CUSTOMER_ACCESS",id,version,Map.of(),candidate,reason);
+            return Map.of("reviewId",review.get("id"),"status",review.get("status"),"reviewerConfigured",review.get("reviewer_configured"));
+        });
+    }
     @Transactional public Map<String,Object> submit(Actor request,String id,Map<String,Object> body,String key){
         Actor a=actors.fresh(request);
         if(CustomerSharing.founder(a))throw ApiError.bad("DIRECT_UPDATE_REQUIRED","创始人请直接编辑客户");

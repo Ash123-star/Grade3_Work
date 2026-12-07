@@ -9,12 +9,14 @@ class _ValueField {
     this.date = false,
     this.multiline = false,
     this.choices = const {},
+    this.suggestions = const [],
     this.maximum,
   });
   final String key, label;
   final int limit;
   final bool required, date, multiline;
   final Map<String, String> choices;
+  final List<String> suggestions;
   final int? maximum;
 }
 
@@ -66,7 +68,7 @@ const _profileFields = [
       'ARCHIVED': '归档',
     },
   ),
-  _ValueField('tags', '标签（逗号分隔）', 640),
+  _ValueField('tags', '标签', 640),
   _ValueField('creditCode', '信用代码', 18),
   _ValueField('industry', '所属行业', 64),
   _ValueField(
@@ -133,6 +135,10 @@ String? _checkValue(_ValueField field, String text) {
         date.toIso8601String().split('T').first != value) {
       return '请输入有效日期（YYYY-MM-DD）';
     }
+    if (field.key == 'birthDate' &&
+        value.compareTo(_businessDay(DateTime.now())) > 0) {
+      return '生日不能晚于今天';
+    }
   }
   if (field.maximum case final max?) {
     final number = int.tryParse(value);
@@ -148,7 +154,7 @@ Widget _field(
 ) => Padding(
   padding: const EdgeInsets.only(bottom: 12),
   child: field.choices.isNotEmpty
-      ? DropdownButtonFormField<String>(
+      ? PremiumDropdownField<String>(
           key: ValueKey('${field.key}:${controller.text}'),
           initialValue: field.choices.containsKey(controller.text)
               ? controller.text
@@ -160,34 +166,155 @@ Widget _field(
           ],
           decoration: InputDecoration(labelText: field.label),
           isExpanded: true,
+          sheetTitle: field.label,
+          validator: (value) => _checkValue(field, value ?? ''),
           onChanged: enabled ? (v) => controller.text = v ?? '' : null,
         )
-      : TextFormField(
-          controller: controller,
-          enabled: enabled,
-          maxLength: field.limit,
-          minLines: field.multiline ? 3 : 1,
-          maxLines: field.multiline ? 5 : 1,
-          keyboardType: field.date
-              ? TextInputType.datetime
-              : field.maximum != null
-              ? TextInputType.number
-              : field.key == 'email'
-              ? TextInputType.emailAddress
-              : field.key == 'phone'
-              ? TextInputType.phone
-              : field.multiline
-              ? TextInputType.multiline
-              : TextInputType.text,
-          validator: (value) => _checkValue(field, value ?? ''),
-          decoration: InputDecoration(
-            labelText: field.label,
-            hintText: field.date ? 'YYYY-MM-DD' : null,
-            counterText: '',
-            border: const OutlineInputBorder(),
+      : field.key == 'tags'
+      ? _TagField(controller, enabled)
+      : Builder(
+          builder: (context) => TextFormField(
+            controller: controller,
+            enabled: enabled,
+            maxLength: field.limit,
+            minLines: field.multiline ? 3 : 1,
+            maxLines: field.multiline ? 5 : 1,
+            readOnly: field.date,
+            onTap: !field.date || !enabled
+                ? null
+                : () async {
+                    final selected = await showPremiumDatePicker(
+                      context,
+                      initial: DateTime.tryParse(controller.text),
+                      firstDate: DateTime(1900),
+                      lastDate: field.key == 'birthDate'
+                          ? DateTime.parse(_businessDay(DateTime.now()))
+                          : DateTime(2100, 12, 31),
+                      title: '选择${field.label}',
+                    );
+                    if (selected != null && context.mounted) {
+                      controller.text = selected
+                          .toIso8601String()
+                          .split('T')
+                          .first;
+                    }
+                  },
+            keyboardType: field.maximum != null
+                ? TextInputType.number
+                : field.key == 'email'
+                ? TextInputType.emailAddress
+                : field.key == 'phone'
+                ? TextInputType.phone
+                : field.multiline
+                ? TextInputType.multiline
+                : TextInputType.text,
+            validator: (value) => _checkValue(field, value ?? ''),
+            decoration: InputDecoration(
+              labelText: field.label,
+              suffixIcon: !field.date
+                  ? null
+                  : ValueListenableBuilder(
+                      valueListenable: controller,
+                      builder: (_, value, _) =>
+                          !field.required && value.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: '清除${field.label}',
+                              onPressed: enabled ? controller.clear : null,
+                              icon: const Icon(Icons.clear),
+                            )
+                          : const Icon(Icons.calendar_today_outlined),
+                    ),
+              counterText: '',
+              border: const OutlineInputBorder(),
+            ),
           ),
         ),
 );
+
+const _commonCustomerTags = ['重点客户', '待跟进', '活动意向', '已到访'];
+
+class _TagField extends StatelessWidget {
+  const _TagField(this.controller, this.enabled);
+  final TextEditingController controller;
+  final bool enabled;
+
+  void change(String tag, bool enabled) {
+    final tags = _tags(controller.text).toSet();
+    if (enabled && tags.length < 20) {
+      tags.add(tag);
+    } else if (!enabled) {
+      tags.remove(tag);
+    }
+    controller.text = tags.join('、');
+  }
+
+  Future<void> add(BuildContext context) async {
+    var value = '';
+    final tag = await showDialog<String>(
+      context: context,
+      useRootNavigator: false,
+      builder: (context) => AlertDialog(
+        title: const Text('新增标签'),
+        content: TextField(
+          autofocus: true,
+          maxLength: 30,
+          decoration: const InputDecoration(labelText: '标签名称'),
+          onChanged: (text) => value = text.trim(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, value),
+            child: const Text('添加'),
+          ),
+        ],
+      ),
+    );
+    if (context.mounted &&
+        tag != null &&
+        tag.isNotEmpty &&
+        !RegExp('[、,，]').hasMatch(tag)) {
+      change(tag, true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: controller,
+    builder: (_, value, _) {
+      final tags = _tags(value.text).toSet();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          crmSmall('标签'),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final tag in {..._commonCustomerTags, ...tags})
+                FilterChip(
+                  label: Text(tag),
+                  selected: tags.contains(tag),
+                  onSelected:
+                      enabled && (tags.length < 20 || tags.contains(tag))
+                      ? (selected) => change(tag, selected)
+                      : null,
+                ),
+              if (enabled && tags.length < 20)
+                ActionChip(
+                  avatar: const Icon(Icons.add, size: 16),
+                  label: const Text('新增标签'),
+                  onPressed: () => add(context),
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
 
 Future<bool> _confirmClose(
   BuildContext context,
@@ -197,6 +324,7 @@ Future<bool> _confirmClose(
 ) async =>
     await showDialog<bool>(
       context: context,
+      useRootNavigator: false,
       builder: (context) => AlertDialog(
         title: Text(title),
         content: Text(message),
@@ -214,10 +342,63 @@ Future<bool> _confirmClose(
     ) ??
     false;
 
+List<CrmRow> _reconcileContacts(
+  List<CrmRow> before,
+  List<CrmRow> draft,
+  List<CrmRow> latest,
+  List<(String, String)> differences,
+) {
+  final original = {for (final c in before) c['id']: c};
+  final mine = {
+    for (final c in draft)
+      if (c['id'] != null) c['id']: c,
+  };
+  final result = <CrmRow>[];
+  String describe(CrmRow c) => [
+    for (final f in _contactFields)
+      if (_formText(c[f.key]).isNotEmpty) '${f.label}：${_formText(c[f.key])}',
+  ].join('，');
+  for (final current in latest) {
+    final id = current['id'], old = original[id], edited = mine[id];
+    if (old == null) {
+      result.add(current);
+    } else if (edited == null) {
+      differences.add(('移除联系人', '新版：${describe(current)}\n我的：移除'));
+    } else {
+      final merged = Map<String, dynamic>.from(current);
+      for (final f in _contactFields) {
+        final k = f.key;
+        if (_formText(edited[k]) == _formText(old[k])) continue;
+        if (_formText(edited[k]) != _formText(current[k])) {
+          differences.add((
+            '${current['name']} · ${f.label}',
+            '新版：${_formText(current[k])}\n我的：${_formText(edited[k])}',
+          ));
+        }
+        merged[k] = edited[k];
+      }
+      result.add(merged);
+    }
+  }
+  final currentIds = latest.map((c) => c['id']).toSet();
+  for (final c in draft) {
+    if (c['id'] == null) {
+      result.add(c);
+    } else if (!currentIds.contains(c['id']) &&
+        _contactFields.any(
+          (f) => _formText(c[f.key]) != _formText(original[c['id']]?[f.key]),
+        )) {
+      differences.add(('联系人已被移除，不会恢复', describe(c)));
+    }
+  }
+  return result;
+}
+
 class _ProfileForm extends StatefulWidget {
-  const _ProfileForm(this.scope, {this.profile});
+  const _ProfileForm(this.scope, {this.profile, this.refreshDetail});
   final _Scope scope;
   final CrmRow? profile;
+  final Future<void> Function()? refreshDetail;
   @override
   State<_ProfileForm> createState() => _ProfileFormState();
 }
@@ -234,6 +415,7 @@ class _ProfileFormState extends State<_ProfileForm> {
   late String kind, initial;
   late List<CrmRow> contacts;
   late CrmRow? source;
+  List<(String, String)>? comparison;
 
   @override
   void initState() {
@@ -329,21 +511,88 @@ class _ProfileFormState extends State<_ProfileForm> {
     }
   }
 
+  Future<void> discardAfterDenial() async {
+    final refresh = widget.refreshDetail;
+    Navigator.of(context).pop();
+    await refresh?.call();
+  }
+
   Future<void> reload() async {
     if (busy || source == null) return;
-    if (!await _confirmClose(context, '读取新版档案？', '本次未保存的修改将被丢弃。', '读取新版') ||
-        !mounted) {
-      return;
-    }
     setState(() => busy = true);
     try {
       final value = await widget.scope.api.customer(crmValue(source!, 'id'));
       if (!mounted) return;
+      final latest = value['customer'] as CrmRow;
+      if (latest['id'] != source!['id'] ||
+          latest['kind'] != kind ||
+          latest['version'] is! int ||
+          !widget.scope.founder ||
+          value['canEditProfile'] != true) {
+        await discardAfterDenial();
+        return;
+      }
+      final old = source!;
+      if (kind == 'ENTERPRISE') {
+        bool complete(Object? rows) {
+          if (rows is! List) return false;
+          final ids = <String>{};
+          return rows.every(
+            (row) =>
+                row is CrmRow &&
+                row['id'] is String &&
+                (row['id'] as String).isNotEmpty &&
+                ids.add(row['id'] as String),
+          );
+        }
+
+        if (!complete(old['contacts']) || !complete(latest['contacts'])) {
+          setState(() => error = '联系人列表不完整，无法安全合并，请返回详情重新核对。');
+          return;
+        }
+      }
+      final mine = {for (final e in text.entries) e.key: e.value.text};
+      final mineOwner = ownerId, mineOwnerName = ownerName;
+      final mineContacts = contacts;
       setState(() {
-        restore(value['customer'] as CrmRow);
+        restore(latest);
+        final differences = <(String, String)>[];
+        for (final field in _profileFields.where(
+          (f) => _applies(f.key, kind),
+        )) {
+          if (mine[field.key] == _formText(old[field.key])) continue;
+          if (mine[field.key] != text[field.key]!.text) {
+            differences.add((
+              field.label,
+              '新版：${text[field.key]!.text}\n我的：${mine[field.key]}',
+            ));
+          }
+          text[field.key]!.text = mine[field.key]!;
+        }
+        if (mineOwner != old['ownerId']) {
+          differences.add((
+            '我方跟进负责人',
+            '新版：${ownerName ?? "无"}\n我的：${mineOwnerName ?? "无"}',
+          ));
+          ownerId = mineOwner;
+          ownerName = mineOwnerName;
+        }
+        contacts = _reconcileContacts(
+          crmRows(old['contacts']),
+          mineContacts,
+          contacts,
+          differences,
+        );
+        comparison = differences;
         error = null;
-        conflict = false;
       });
+    } on ApiFailure catch (e) {
+      if (!mounted) return;
+      if ([401, 403, 404].contains(e.statusCode)) {
+        await discardAfterDenial();
+      } else {
+        setState(() => error = _error(e));
+      }
     } catch (e) {
       if (mounted) setState(() => error = _error(e));
     } finally {
@@ -376,6 +625,10 @@ class _ProfileFormState extends State<_ProfileForm> {
       Navigator.of(context).pop(created);
     } on ApiFailure catch (e) {
       if (!mounted) return;
+      if (source != null && [401, 403, 404].contains(e.statusCode)) {
+        await discardAfterDenial();
+        return;
+      }
       if (e.code == 'CUSTOMER_POSSIBLE_DUPLICATE' &&
           confirmedDuplicate != fingerprint) {
         final confirmed = await _confirmClose(
@@ -427,7 +680,19 @@ class _ProfileFormState extends State<_ProfileForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (error != null) ...[crmHint(error!, error: true), crmGap],
-            if (conflict) CrmButton('读取新版', busy ? null : reload),
+            if (conflict && comparison == null)
+              CrmButton('读取新版', busy ? null : reload),
+            if (comparison case final differences?) ...[
+              crmSection('资料已更新，请核对最新值'),
+              if (differences.isNotEmpty) crmFields(differences),
+              CrmButton(
+                '已核对，继续编辑',
+                () => setState(() {
+                  comparison = null;
+                  conflict = false;
+                }),
+              ),
+            ],
             CrmSegments(const ['个人客户', '企业客户'], kind == 'INDIVIDUAL' ? 0 : 1, (
               index,
             ) async {
@@ -461,8 +726,8 @@ class _ProfileFormState extends State<_ProfileForm> {
               if (field.key == 'creditCode') crmSection('企业信息'),
               _field(field, text[field.key]!, !busy),
             ],
-            crmSection('业务负责人'),
-            CrmButton(ownerName ?? '选择业务负责人', busy ? null : pickOwner),
+            crmSection('我方跟进负责人'),
+            CrmButton(ownerName ?? '选择我方跟进负责人', busy ? null : pickOwner),
             if (ownerId != null)
               CrmButton(
                 '清除负责人',
@@ -511,6 +776,8 @@ class _ValueForm extends StatefulWidget {
     this.submitLabel = '保存',
     this.dateRange,
     this.onConflict,
+    this.reloadDraft,
+    this.inSheet = false,
   });
   final String title, submitLabel;
   final List<_ValueField> fields;
@@ -518,6 +785,8 @@ class _ValueForm extends StatefulWidget {
   final (String, String)? dateRange;
   final Future<void> Function(CrmRow, String) submit;
   final VoidCallback? onConflict;
+  final Future<CrmRow?> Function()? reloadDraft;
+  final bool inSheet;
   @override
   State<_ValueForm> createState() => _ValueFormState();
 }
@@ -532,6 +801,8 @@ class _ValueFormState extends State<_ValueForm> {
       ),
   };
   late final initial = jsonEncode(payload());
+  late CrmRow baseline = Map.of(widget.initial);
+  CrmRow? comparison;
   bool busy = false, stale = false;
   String? error;
 
@@ -588,6 +859,34 @@ class _ValueFormState extends State<_ValueForm> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
+      if (widget.reloadDraft != null && e is ApiFailure) {
+        if ([401, 403, 404].contains(e.statusCode)) {
+          setState(() => stale = true);
+          await widget.reloadDraft!();
+          if (mounted) Navigator.of(context).pop(false);
+          return;
+        }
+        if (e.code == 'VERSION_CONFLICT') {
+          setState(() => stale = true);
+          final latest = await widget.reloadDraft!();
+          if (!mounted) return;
+          if (latest == null) {
+            Navigator.of(context).pop(false);
+            return;
+          }
+          for (final f in widget.fields.where((f) => f.key != 'reason')) {
+            if (text[f.key]!.text == _formText(baseline[f.key])) {
+              text[f.key]!.text = _formText(latest[f.key]);
+            }
+          }
+          setState(() {
+            baseline = Map.of(latest);
+            comparison = latest;
+            requests.clear();
+          });
+          return;
+        }
+      }
       setState(() {
         error = _error(e);
         stale =
@@ -602,52 +901,104 @@ class _ValueFormState extends State<_ValueForm> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: false,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) close();
-    },
-    child: CrmFrame(
-      title: widget.title,
-      subtitle: '客户手帐',
-      back: close,
-      dock: SizedBox(
-        width: double.infinity,
-        child: CrmButton(
-          busy ? '处理中…' : widget.submitLabel,
-          busy || stale ? null : save,
-          primary: true,
-        ),
+  Widget build(BuildContext context) {
+    final actions = SizedBox(
+      width: double.infinity,
+      child: CrmButton(
+        busy ? '处理中…' : widget.submitLabel,
+        busy || stale ? null : save,
+        primary: true,
       ),
-      body: Form(
-        key: form,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (error != null) ...[crmHint(error!, error: true), crmGap],
-            for (final field in widget.fields)
-              if (field.choices.isEmpty || field.choices.length > 3)
-                _field(field, text[field.key]!, !busy)
-              else ...[
-                crmSection(field.label),
-                CrmSegments(
-                  field.choices.values.toList(),
-                  field.choices.keys.toList().indexOf(text[field.key]!.text),
-                  (index) {
-                    if (!busy) {
-                      setState(
-                        () => text[field.key]!.text = field.choices.keys
-                            .elementAt(index),
-                      );
-                    }
-                  },
-                ),
-                crmGap,
+    );
+    final body = busy && stale && widget.reloadDraft != null
+        ? const LinearProgressIndicator()
+        : Form(
+            key: form,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null) ...[crmHint(error!, error: true), crmGap],
+                if (comparison case final latest?) ...[
+                  crmSection('资料已更新，请核对最新值'),
+                  crmFields([
+                    for (final f in widget.fields.where(
+                      (f) => f.key != 'reason',
+                    ))
+                      (
+                        f.label,
+                        f.choices[_formText(latest[f.key])] ??
+                            _shown(latest, f.key),
+                      ),
+                  ]),
+                  CrmButton(
+                    '已核对，继续编辑',
+                    () => setState(() {
+                      stale = false;
+                      comparison = null;
+                    }),
+                    plain: true,
+                  ),
+                  crmGap,
+                ],
+                for (final field in widget.fields)
+                  if (field.choices.isEmpty || field.choices.length > 3) ...[
+                    _field(field, text[field.key]!, !busy),
+                    if (field.suggestions.isNotEmpty) ...[
+                      ValueListenableBuilder(
+                        valueListenable: text[field.key]!,
+                        builder: (_, value, _) => Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final level in field.suggestions)
+                              ChoiceChip(
+                                label: Text(level),
+                                selected: value.text == level,
+                                onSelected: busy
+                                    ? null
+                                    : (selected) => text[field.key]!.text =
+                                          selected ? level : '',
+                              ),
+                          ],
+                        ),
+                      ),
+                      crmGap,
+                    ],
+                  ] else ...[
+                    crmSection(field.label),
+                    CrmSegments(
+                      field.choices.values.toList(),
+                      field.choices.keys.toList().indexOf(
+                        text[field.key]!.text,
+                      ),
+                      (index) {
+                        if (!busy) {
+                          setState(
+                            () => text[field.key]!.text = field.choices.keys
+                                .elementAt(index),
+                          );
+                        }
+                      },
+                    ),
+                    crmGap,
+                  ],
               ],
-          ],
-        ),
-      ),
-    ),
-  );
+            ),
+          );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) close();
+      },
+      child: widget.inSheet
+          ? CrmSheetBody(widget.title, body, close: close, actions: actions)
+          : CrmFrame(
+              title: widget.title,
+              subtitle: '客户手帐',
+              back: close,
+              dock: actions,
+              body: body,
+            ),
+    );
+  }
 }
