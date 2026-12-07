@@ -43,7 +43,7 @@ public class MemberValueService implements cn.workpanel.module.commerce.api.Memb
                 var old=previous.getFirst();if(!Boolean.TRUE.equals(old.get("same")))throw conflict("该文件已确认，不能改写原确认结果");
                 return receipt(actor,customer,(String)old.get("id"),0,false,prepared);
             }
-            String source=ledger.source(actor,customer,sha,confirmation.cutoffNote(),rows,confirmation);
+            String source=ledger.source(actor,customer,sha,confirmation.cutoffNote(),rows,confirmation,prepared.reportedUsed());
             BigDecimal balance=ledger.balance(actor,customer);int applied=0;
             for(var excluded:confirmation.orders()){
                 if(!excluded.memberProduct()&&!ledger.findOrder(actor,excluded.orderNo()).isEmpty())

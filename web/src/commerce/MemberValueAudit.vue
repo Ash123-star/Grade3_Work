@@ -4,7 +4,7 @@ import {CommerceError,commerceApi,commerceErrorMessage,downloadCommerce} from '.
 import {commandKey} from '../crm/api';
 const emit=defineEmits<{denied:[message:string]}>();
 const labels={CREDIT:'订单入账',OPENING_USED:'期初已用',DEBIT:'消费',REVERSAL:'冲正'};
-interface Entry {id:string;customerId:string;customerName:string;kind:keyof typeof labels;amount:string;balanceBefore:string;balanceAfter:string;actorName:string;businessAt:string;reason?:string;content?:string;reversed:boolean}
+interface Entry {id:string;customerId:string;customerName:string;kind:keyof typeof labels;amount:string;balanceBefore:string;balanceAfter:string;actorName:string;businessAt:string;reason?:string;content?:string;evidenceRef?:string;reconciliationSource?:string;reversed:boolean}
 const filters=ref({customerId:'',actorId:'',from:'',to:'',kind:''});
 const applied=ref({...filters.value}),rows=ref<Entry[]>([]),cursor=ref(0),busy=ref(false),error=ref(''),notice=ref('');
 const selected=ref<Entry>(),reason=ref(''),available=ref(false);
@@ -56,7 +56,7 @@ onBeforeUnmount(()=>controller.abort());
     <div v-if="rows.length" class="table-scroll" tabindex="0" role="region" aria-label="权益交易">
       <table><thead><tr><th>交易编号</th><th>客户</th><th>类型</th><th>金额（元）</th><th>变动前 / 后</th><th>经办人</th><th>业务时间</th><th>内容 / 原因</th><th>操作</th></tr></thead>
         <tbody><tr v-for="row in rows" :key="row.id"><td>{{row.id}}</td><td>{{row.customerName}}</td><td>{{labels[row.kind]}}</td>
-          <td>{{row.amount}}</td><td>{{row.balanceBefore}} / {{row.balanceAfter}}</td><td>{{row.actorName}}</td><td>{{new Date(row.businessAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}}</td><td>{{[row.content,row.reason].filter(Boolean).join(' / ')}}</td>
+          <td>{{row.amount}}</td><td>{{row.balanceBefore}} / {{row.balanceAfter}}</td><td>{{row.actorName}}</td><td>{{new Date(row.businessAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}}</td><td>{{[row.content,row.reason].filter(Boolean).join(' / ')}}<div v-if="row.evidenceRef">凭据 {{row.evidenceRef}} · 批次 {{row.reconciliationSource}}</div></td>
           <td><button v-if="row.kind==='DEBIT'&&!row.reversed" :disabled="busy" @click="selected=row;reason=''">全额冲正</button><span v-if="row.reversed">已冲正</span></td>
         </tr></tbody></table>
     </div>

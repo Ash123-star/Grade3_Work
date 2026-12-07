@@ -20,12 +20,12 @@ public class MemberValueRepository {
     public boolean createAccount(Actor a,String customer,LocalDate end){
         return db.update("INSERT INTO member_value_accounts VALUES (?,?,?) ON CONFLICT DO NOTHING",a.company(),customer,end)==1;
     }
-    public String source(Actor a,String customer,String sha,String note,Object rows,Object decisions){
+    public String source(Actor a,String customer,String sha,String note,Object rows,Object decisions,BigDecimal reported){
         String id=Db.id();
         db.update("""
-            INSERT INTO member_value_sources(id,company_id,customer_id,sha256,actor_id,cutoff_note,source_rows,decisions)
-            VALUES (?,?,?,?,?,?,?::jsonb,?::jsonb)
-            """,id,a.company(),customer,sha,a.id(),note,db.write(rows),db.write(decisions));
+            INSERT INTO member_value_sources(id,company_id,customer_id,sha256,actor_id,cutoff_note,source_rows,decisions,reported_used)
+            VALUES (?,?,?,?,?,?,?::jsonb,?::jsonb,?)
+            """,id,a.company(),customer,sha,a.id(),note,db.write(rows),db.write(decisions),reported);
         return id;
     }
     public List<Map<String,Object>> previousSource(Actor a,String customer,String sha,Object decisions){
@@ -49,6 +49,20 @@ public class MemberValueRepository {
             """,a.company(),customer).stream().findFirst();
     }
     public BigDecimal balance(Actor a,String customer){return new BigDecimal(Db.str(summary(a,customer),"balance"));}
+    public Optional<BigDecimal> reconciliationSnapshot(Actor a,String customer,String source){
+        return db.rows("""
+            SELECT reported_used FROM (SELECT id,reported_used FROM member_value_sources
+                WHERE company_id=? AND customer_id=? ORDER BY ingest_sequence DESC LIMIT 1) latest
+            WHERE id=? AND reported_used IS NOT NULL AND NOT EXISTS
+                (SELECT 1 FROM member_value_entries WHERE source_id=latest.id AND kind='OPENING_USED')
+            """,a.company(),customer,source).stream().map(row->(BigDecimal)row.get("reported_used")).findFirst();
+    }
+    public boolean recordEvidence(Actor a,String customer,String entry,String source,String evidence,String reason){
+        return db.update("""
+            INSERT INTO member_value_reconciliations(company_id,customer_id,entry_id,source_id,evidence_ref,reason)
+            VALUES (?,?,?,?,?,?) ON CONFLICT(company_id,evidence_ref) DO NOTHING
+            """,a.company(),customer,entry,source,evidence,reason)==1;
+    }
     public record Entry(String kind, BigDecimal amount, BigDecimal before, BigDecimal after, OffsetDateTime occurred,
                         Object detail,String key,String source,String order,String hash,String original){}
     public String append(Actor a,String customer,Entry e){
@@ -100,10 +114,12 @@ public class MemberValueRepository {
             SELECT e.id,e.customer_id AS "customerId",c.name AS "customerName",e.kind,e.amount::text,
               e.balance_before::text AS "balanceBefore",e.balance_after::text AS "balanceAfter",e.actor_id AS "actorId",
               e.actor_name AS "actorName",e.business_at AS "businessAt",e.created_at AS "createdAt",
-              e.detail->>'content' AS content,e.detail->>'quantity' AS quantity,e.detail->>'reason' AS reason,
+              e.detail->>'content' AS content,e.detail->>'quantity' AS quantity,coalesce(x.reason,e.detail->>'reason') AS reason,
+              x.evidence_ref AS "evidenceRef",x.source_id AS "reconciliationSource",
               e.order_no AS "orderNo",e.reversal_of AS "reversalOf",
               EXISTS(SELECT 1 FROM member_value_entries r WHERE r.reversal_of=e.id) AS reversed
             FROM member_value_entries e JOIN customers c ON (c.company_id,c.id)=(e.company_id,e.customer_id)
+            LEFT JOIN member_value_reconciliations x ON (x.company_id,x.customer_id,x.entry_id)=(e.company_id,e.customer_id,e.id)
             WHERE e.company_id=?
             """);
         var args=new ArrayList<Object>();args.add(a.company());

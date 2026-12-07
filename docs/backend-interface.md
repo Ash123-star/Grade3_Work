@@ -44,6 +44,7 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 - `POST /imports`：指定管理员；multipart `file` 与 JSON `confirmation={completeHistory,cutoffNote,orders:[{orderNo,memberProduct,memberPaid}]}`。以明确选择的订单集合定位一个完整来源用户名组，不以用户名绑定 CRM 客户。多组分次确认；跨组重号、漏选同组订单或空白用户名拒绝。重名异人须在来源侧核清，不能据姓名拆账。混合商品填写会员实付分摊。可选 `snapshot={openingUsed,expiresOn,reason}` 表示人工核实的累计已省、期限（未知传空串）及依据，与原始行同时归档；不会放行有问题的支付或订单字段。初次历史不全或累计已省大于有效实付拒绝整笔；后续快照不覆盖已用或自动更新到期日。回执含 `sourceId/applied/openingCreated/sourceUsed/total/used/balance/expiresOn`。
 - `GET` 根路径为金额摘要；`GET /entries?cursor=0&limit=50` 为独立明细授权，均不返回原始收货资料。新服务端在 CRM 详情返回 `memberValueEnabled`，已有账户按权限分别附 `memberValue` 和 `canReadMemberHistory`。仅有明细授权时流水不返回变动前后余额，手机也不显示摘要和扣减入口。
+- `POST /imports/{source}/external-use`：仅指定管理员可凭该客户最新非期初批次补记外部已兑现的单笔消费。传 `expectedUsed`（核对时的本地累计已用）、`amount`、`businessAt`、公司内唯一逐笔 `evidenceRef` 和 `reason`。过时的金额、来源、重复凭据或超过正差/可用余额均返回 409，不留流水；相同幂等请求返回原回执 `id/balance/used`。负差不自动冲正或退款。凭据、来源与核对依据仅在管理员流水和导出可见；误记复用原全额冲正入口。
 - `POST /debits`：有效客户消费授权（不是只读授权）；输入 `amount/businessAt/type/content/quantity/reason`，类型 `ACTIVITY/SERVICE/GOODS/OTHER`。事务校验余额，返回 `id/balance`。`POST /debits/{id}/reversal`：仅指定管理员，`{reason}` 全额冲正一次。两者均保留操作人、余额与原单分摊，非现金退款。
 - 客户详情 `memberValue.canDebit` 仅对当前直接扣减授权为真。金额类范围本身不授予跟进写入。指定管理员另可用 `GET /api/commerce/member-value-audit` 和 `GET /api/commerce/member-value-audit/export` 核查、导出；两口共用 `customerId/actorId/kind/from/to`（上海业务日期，含首末两日）。查询使用 `cursor/limit`，导出 `format=xlsx|csv`，超过 2000 行须缩小条件，不静默截断。
 

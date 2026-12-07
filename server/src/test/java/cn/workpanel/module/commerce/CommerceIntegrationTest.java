@@ -493,6 +493,46 @@ class CommerceIntegrationTest {
         } finally {db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
     }
     private String userId(String token){return (String)db.one("SELECT user_id FROM sessions WHERE token_hash=?",Db.hash(token)).get("user_id");}
+    @Test void externalUseNeedsLatestSourceUniqueEvidenceAndCurrentAmounts() throws Exception {
+        String customer=createCustomer(admin),root="/commerce/member-value/"+customer,adminId=userId(admin);
+        String file=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
+            +"\n1,来源甲,2028/1/1,,2,0,0,010,,,,,,,会员,10,10,已完成,已支付,2020/1/1";
+        var confirmation=Map.of("completeHistory",true,"cutoffNote","已核实","orders",
+            List.of(Map.of("orderNo","010","memberProduct",true,"memberPaid","10")));
+        var use=new java.util.HashMap<>(Map.of("expectedUsed","2","amount","2","evidenceRef","receipt-1",
+            "reason","仅管理员可读的逐笔核对说明","businessAt",ORDERED));
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
+        try{
+            String opening=importValue(200,admin,root,file,confirmation,"initial").path("sourceId").asText();
+            postExternal(409,root,opening,admin,use,"no-opening");
+            String older=importValue(200,admin,root,file.replace(",,2,",",,5,"),confirmation,"older").path("sourceId").asText();
+            String latest=importValue(200,admin,root,file.replace(",,2,",",,7,"),confirmation,"latest").path("sourceId").asText();
+            postExternal(409,root,older,admin,use,"old-source");
+            postExternal(403,root,latest,employee,use,"role");
+            postExternal(409,"/commerce/member-value/"+createCustomer(admin),latest,admin,use,"wrong-customer");
+            use.put("amount","6");postExternal(409,root,latest,admin,use,"too-large");
+            use.put("amount","2");use.put("evidenceRef"," ");postExternal(400,root,latest,admin,use,"blank");
+            use.put("evidenceRef","receipt-1");
+            var first=postExternal(200,root,latest,admin,use,"accepted");
+            assertEquals("6.00",first.path("balance").asText());
+            assertEquals(first,postExternal(200,root,latest,admin,use,"accepted"));
+            use.put("evidenceRef","receipt-2");postExternal(409,root,latest,admin,use,"stale");
+            use.put("evidenceRef","receipt-1");use.put("expectedUsed","4");postExternal(409,root,latest,admin,use,"reuse");
+            use.put("evidenceRef","receipt-2");use.put("amount","3");
+            assertEquals("3.00",postExternal(200,root,latest,admin,use,"second").path("balance").asText());
+            assertEquals(2,db.count("SELECT count(*) FROM member_value_reconciliations WHERE customer_id=?",customer));
+            assertEquals(4,get(200,root+"/entries",admin).size());
+            assertFalse(get(200,root+"/entries",admin).toString().contains("仅管理员可读"));
+            var audit=get(200,"/commerce/member-value-audit?customerId="+customer+"&kind=DEBIT",admin);
+            assertEquals("receipt-2",audit.get(0).path("evidenceRef").asText());
+            assertEquals(latest,audit.get(0).path("reconciliationSource").asText());
+            assertEquals("仅管理员可读的逐笔核对说明",audit.get(0).path("reason").asText());
+            assertEquals(7,db.count("SELECT sum(amount)::bigint FROM member_value_allocations WHERE customer_id=?",customer));
+        }finally{db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+    }
+    private JsonNode postExternal(int status,String root,String source,String token,Object body,String key)throws Exception{
+        return decode(status,http.send(jsonCommand(root+"/imports/"+source+"/external-use",token,body,key),HttpResponse.BodyHandlers.ofString()));
+    }
     private HttpRequest jsonCommand(String path,String token,Object body,String key)throws Exception{
         return request(path,token).header("Content-Type","application/json").header("Idempotency-Key",key)
             .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
