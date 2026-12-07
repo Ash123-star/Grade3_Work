@@ -44,6 +44,13 @@ public class MemberValueController {
         return privateResult(service.debit(Actor.current(req),customer,command,key));
     }
     public record Reversal(String reason){}
+    /** 对当前可见的同客户服务扣款；需有效消费授权和 Idempotency-Key，无输入版本。返回交易 id/balance；
+     * 非法金额400，失权403，服务不匹配404，余额不足或已有有效扣款409。 */
+    @PostMapping("/deliveries/{delivery}/debit")
+    public ResponseEntity<Map<String,Object>> debitDelivery(HttpServletRequest req,@PathVariable String customer,
+            @PathVariable String delivery,@RequestHeader("Idempotency-Key") String key,@RequestBody MemberValueService.Debit command){
+        return privateResult(service.debit(Actor.current(req),customer,delivery,command,key));
+    }
     /** 指定管理员凭外部逐笔编号补记实际消费。Idempotency-Key 必填，expectedUsed 校验当前已用；
      * 返回 id/balance/used；金额或凭据无效400，失权403，快照过时、余额不足或凭据重复409。 */
     @PostMapping("/imports/{source}/external-use")
