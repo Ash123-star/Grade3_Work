@@ -875,10 +875,10 @@ class _DetailState extends State<_Detail> {
               ],
               if (row['customerStatus'] == 'ARCHIVED')
                 crmHint('客户已归档，此记录仅供查看。'),
-              if (widget.scope.managesDelivery &&
+              if ((widget.scope.managesDelivery || row['canRequestEdit'] == true) &&
                   review == null &&
                   row['customerStatus'] != 'ARCHIVED') ...[
-                if (transition != null) ...[
+                if (widget.scope.managesDelivery && transition != null) ...[
                   CrmButton(
                     _actions[transition]!,
                     () => change(transition, row),
@@ -894,6 +894,8 @@ class _DetailState extends State<_Detail> {
                 ('客户', crmValue(row, 'customerName')),
                 ('业务日期', crmValue(row, 'businessDate')),
                 ('业务负责人', crmValue(row, 'ownerName')),
+                ('地点', crmValue(row, 'location')),
+                ('实际结果／说明', crmValue(row, 'outcome')),
                 (
                   '参与员工',
                   crmRows(
@@ -912,6 +914,8 @@ class _DetailState extends State<_Detail> {
                   ),
                 ),
               crmGap,
+              for (final file in crmRows(row['attachments']))
+                _FollowupFileView(file, onUnavailable: reload),
               CrmButton('刷新记录', withdrawing ? null : reload, plain: true),
             ],
           );
@@ -983,17 +987,17 @@ class _DeliveryError extends StatelessWidget {
       Semantics(liveRegion: true, child: crmHint(message, error: true));
 }
 
-class _Change extends StatefulWidget {
+class _Change extends ConsumerStatefulWidget {
   const _Change(this.scope, {this.customerId, this.current, this.action});
   final _Scope scope;
   final String? customerId, action;
   final CrmRow? current;
 
   @override
-  State<_Change> createState() => _ChangeState();
+  ConsumerState<_Change> createState() => _ChangeState();
 }
 
-class _ChangeState extends State<_Change> {
+class _ChangeState extends ConsumerState<_Change> {
   final form = GlobalKey<FormState>();
   final keys = <String, String>{};
   late final title = TextEditingController(
@@ -1003,6 +1007,35 @@ class _ChangeState extends State<_Change> {
     text: widget.current?['businessDate'] as String?,
   );
   final reason = TextEditingController();
+  final debitAmount = TextEditingController();
+  final debitReason = TextEditingController();
+  final debitQuantity = TextEditingController(text: '1');
+  late final location = TextEditingController(text: widget.current?['location'] as String?);
+  late final outcome = TextEditingController(text: widget.current?['outcome'] as String?);
+  final participationFiles = <_FollowupUpload>[];
+  bool useMemberValue = false;
+  bool canDebit = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.action == null && widget.customerId != null) {
+      widget.scope.api
+          .customer(widget.customerId!)
+          .then((data) {
+            if (mounted) {
+              setState(
+                () => canDebit =
+                    (data['memberValue'] as CrmRow?)?['canDebit'] == true,
+              );
+            }
+          })
+          .catchError((Object _) {
+            // Submission rechecks current authorization on the server.
+          });
+    }
+  }
+
   CrmRow? activity;
   String? kind;
   late CrmRow? owner = widget.current == null
@@ -1024,6 +1057,12 @@ class _ChangeState extends State<_Change> {
     title.dispose();
     date.dispose();
     reason.dispose();
+    debitAmount.dispose();
+    debitReason.dispose();
+    debitQuantity.dispose();
+    location.dispose();
+    outcome.dispose();
+    for (final file in participationFiles) { file.token?.cancel(); }
     super.dispose();
   }
 
@@ -1031,7 +1070,11 @@ class _ChangeState extends State<_Change> {
     if (responsible) {
       final result = await widget.scope.open<CrmRow>(
         context,
-        _EmployeePicker(widget.scope, const {}),
+        _EmployeePicker(
+          widget.scope,
+          const {},
+          organization: !widget.scope.managesDelivery,
+        ),
       );
       if (!mounted || result == null) return;
       setState(() {
@@ -1047,6 +1090,7 @@ class _ChangeState extends State<_Change> {
           {if (owner != null) crmValue(owner!, 'id')},
           maximum: 50,
           initial: people,
+          organization: !widget.scope.managesDelivery,
         ),
       );
       if (!mounted || result == null) return;
@@ -1086,6 +1130,10 @@ class _ChangeState extends State<_Change> {
 
   Future<void> save() async {
     if (busy || refreshRequired) return;
+    if (participationFiles.any((file) => file.saved == null)) {
+      setState(() => error = '请先完成附件上传或移除失败的附件。');
+      return;
+    }
     FocusScope.of(context).unfocus();
     if (!form.currentState!.validate()) {
       setState(() => error = '请检查表单中的必填项和日期格式。');
@@ -1118,18 +1166,55 @@ class _ChangeState extends State<_Change> {
         'businessDate': date.text.trim(),
       },
       if (editFields) ...{
+        'location': location.text.trim(),
+        'outcome': outcome.text.trim(),
         'ownerId': owner!['id'],
         'participants': people.map((p) => crmValue(p, 'id')).toList()..sort(),
       },
+      if (creating) 'attachmentIds': participationFiles.map((file) => file.saved!.id).toList()..sort(),
     };
-    final key = keys.putIfAbsent(jsonEncode(body), newCalendarCommandKey);
+    CrmRow? debit;
+    if (useMemberValue) {
+      final businessDate = activity?['businessDate'] ?? date.text;
+      debit = {
+        'amount': debitAmount.text.trim(),
+        'businessAt': '${businessDate}T00:00:00+08:00',
+        'type': activity == null ? 'SERVICE' : 'ACTIVITY',
+        'content': activity?['title'] ?? title.text.trim(),
+        'quantity': int.parse(debitQuantity.text.trim()),
+        'reason': debitReason.text.trim(),
+      };
+    }
+    final key = keys.putIfAbsent(
+      jsonEncode([body, debit]),
+      newCalendarCommandKey,
+    );
     setState(() {
       busy = true;
       error = null;
     });
     try {
       final result = widget.action == null
-          ? await widget.scope.api.create(body, key)
+          ? useMemberValue || !widget.scope.managesDelivery
+                ? await widget.scope.api.registerParticipation(
+                    widget.customerId!,
+                    {...body}..remove('customerId'),
+                    debit,
+                    key,
+                  )
+                : await widget.scope.api.create(body, key)
+          : !widget.scope.managesDelivery && widget.action == 'EDIT'
+          ? await widget.scope.api.submitCustomerChangeRequest(
+              crmValue(widget.current!, 'customerId'),
+              {
+                'changeType': 'PARTICIPATION_UPDATE',
+                'deliveryId': widget.current!['id'],
+                'expectedVersion': widget.current!['version'],
+                'reason': reason.text.trim(),
+                'changes': {...body}..removeWhere((key, _) => const {'action','version','reason'}.contains(key)),
+              },
+              key,
+            )
           : await widget.scope.api.submit(
               crmValue(widget.current!, 'id'),
               body,
@@ -1169,6 +1254,42 @@ class _ChangeState extends State<_Change> {
         ),
       );
 
+  Future<void> pickParticipationFiles() async {
+    if (busy) return;
+    final selected = await ref.read(attachmentPickerProvider)(false);
+    if (!mounted || selected == null) return;
+    if (selected.length + participationFiles.length > 5) {
+      setState(() => error = '一次最多添加5份附件');
+      return;
+    }
+    for (final file in selected) {
+      try { file.validate(); }
+      catch (e) { setState(() => error = _error(e)); return; }
+    }
+    for (final file in selected) {
+      if (!mounted) return;
+      final upload = _FollowupUpload(file);
+      setState(() => participationFiles.add(upload));
+      await uploadParticipationFile(upload);
+    }
+  }
+
+  Future<void> uploadParticipationFile(_FollowupUpload file) async {
+    if (busy || file.sending) return;
+    final token = CancelToken();
+    setState(() { file.sending = true; file.error = null; file.token = token; });
+    try {
+      final saved = await ref.read(repositoryProvider).uploadAttachment(file.file, cancelToken: token);
+      if (mounted && !token.isCancelled && participationFiles.contains(file)) {
+        setState(() => file.saved = saved);
+      }
+    } catch (e) {
+      if (mounted && !token.isCancelled) setState(() => file.error = _error(e));
+    } finally {
+      if (mounted) setState(() => file.sending = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
@@ -1207,7 +1328,7 @@ class _ChangeState extends State<_Change> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (editFields) ...[
-              if (creating) ...[
+              if (creating && widget.scope.managesDelivery) ...[
                 CrmButton(
                   activity == null ? '选择活动' : '更换活动',
                   busy ? null : pickActivity,
@@ -1272,6 +1393,65 @@ class _ChangeState extends State<_Change> {
                   ),
                 ),
               crmGap,
+              TextFormField(controller: location, enabled: !busy,
+                maxLength: 500, decoration: const InputDecoration(labelText: '地点（选填）')),
+              TextFormField(controller: outcome, enabled: !busy, maxLength: 4000, maxLines: 4,
+                decoration: const InputDecoration(labelText: '实际结果／说明（选填）')),
+              if (creating) ...[
+                CrmButton('添加参与附件', busy || participationFiles.length >= 5 ? null : pickParticipationFiles),
+                for (final file in participationFiles)
+                  ListTile(title: Text(safeAttachmentName(file.file.name)),
+                    subtitle: Text(file.error ?? (file.saved != null ? '已上传' : '上传中')),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (file.error != null) IconButton(tooltip: '重试上传', icon: const Icon(Icons.refresh),
+                        onPressed: busy ? null : () => uploadParticipationFile(file)),
+                      IconButton(tooltip: '移除附件', icon: const Icon(Icons.close), onPressed: busy ? null : () {
+                        file.token?.cancel(); setState(() => participationFiles.remove(file));
+                      }),
+                    ])),
+              ],
+            ],
+            if (creating && canDebit) ...[
+              CheckboxListTile(
+                title: const Text('同时登记会员消费'),
+                value: useMemberValue,
+                onChanged: busy
+                    ? null
+                    : (value) =>
+                          setState(() => useMemberValue = value ?? false),
+              ),
+              if (useMemberValue) ...[
+                TextFormField(
+                  controller: debitAmount,
+                  enabled: !busy,
+                  decoration: const InputDecoration(labelText: '兑现价值（元）'),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (value) {
+                    final amount = value?.trim() ?? '';
+                    return RegExp(
+                              r'^[0-9]{1,14}(\.[0-9]{1,2})?$',
+                            ).hasMatch(amount) &&
+                            RegExp('[1-9]').hasMatch(amount)
+                        ? null
+                        : '请输入正数金额，最多两位小数';
+                  },
+                ),
+                input(debitReason, '扣减原因', 500),
+                TextFormField(
+                  controller: debitQuantity,
+                  enabled: !busy,
+                  decoration: const InputDecoration(labelText: '数量'),
+                  keyboardType: TextInputType.number,
+                  validator: (value) {
+                    final number = int.tryParse(value?.trim() ?? '');
+                    return number != null && number > 0 && number <= 1000000
+                        ? null
+                        : '请输入1至1000000的整数';
+                  },
+                ),
+              ],
             ],
             if (widget.action != null) input(reason, '申请理由', 500),
           ],

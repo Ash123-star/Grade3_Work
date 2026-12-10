@@ -820,6 +820,14 @@ class _CustomerContentState extends State<_CustomerContent> {
   Widget followups(CrmRow data, bool active) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (active && data['canAppendProgress'] == true)
+        CrmButton('登记客户参与', () async {
+          final saved = await widget.scope.open<String>(
+            context,
+            _Change(widget.scope, customerId: id),
+          );
+          if (mounted && saved != null) await widget.refresh();
+        }),
       crmSection(
         '跟进记录',
         action:

@@ -108,16 +108,17 @@ public class HrRepository {
     }
 
     public boolean isContractAttachment(String id) {
-        return db.count("SELECT count(*) FROM employee_contracts WHERE attachment_id=?", id) > 0;
+        return db.count("SELECT count(*) FROM employee_contracts WHERE attachment_id=?", id) > 0
+            ||db.count("SELECT count(*) FROM employee_contract_generations WHERE docx_id=? OR pdf_id=?",id,id)>0;
     }
 
     public void requireCompanyAttachment(String company, String id) {
-        db.one("SELECT id FROM employee_contracts WHERE company_id=? AND attachment_id=?", company, id);
+        db.one("SELECT id FROM employee_contracts WHERE company_id=? AND attachment_id=? UNION ALL SELECT employee_id FROM employee_contract_generations WHERE company_id=? AND (docx_id=? OR pdf_id=?)", company,id,company,id,id);
     }
 
     public boolean attachmentInUse(String id) {
         return isContractAttachment(id)
-            || db.count("SELECT count(*) FROM customer_progress_attachments WHERE attachment_id=?", id) > 0
+            || db.count("SELECT count(*) FROM (SELECT attachment_id FROM customer_progress_attachments UNION ALL SELECT attachment_id FROM customer_participation_attachments) customer_files WHERE attachment_id=?", id) > 0
             || db.count("SELECT count(*) FROM attachment_bindings WHERE attachment_id=?", id) > 0
             || db.count("SELECT count(*) FROM users WHERE profile->>'avatarAttachmentId'=?", id) > 0
             || db.count("SELECT count(*) FROM generated_files WHERE attachment_id=?", id) > 0;
@@ -134,7 +135,7 @@ public class HrRepository {
     public List<Map<String, Object>> lockExpiring(LocalDate day, String company) {
         return db.rows("""
             SELECT id,company_id,version FROM employee_contracts
-            WHERE ends_on=? AND (?::text IS NULL OR company_id=?) FOR UPDATE SKIP LOCKED
+            WHERE ends_on=? AND lifecycle_state<>'ENDED' AND (?::text IS NULL OR company_id=?) FOR UPDATE SKIP LOCKED
             """, day, company, company);
     }
 
@@ -147,5 +148,8 @@ public class HrRepository {
 
     public void audit(Actor actor, String type, String id, Map<String, Object> metadata, String reason) {
         db.audit(actor, type, id, Map.of(), metadata, reason);
+    }
+    public void contractState(Actor actor,String id,String state) {
+        Db.conflict(db.update("UPDATE employee_contracts SET lifecycle_state=? WHERE company_id=? AND id=?",state,actor.company(),id));
     }
 }

@@ -387,6 +387,43 @@ class CommerceIntegrationTest {
             company,customer,employeeId);
         decode(403,http.send(command,HttpResponse.BodyHandlers.ofString()));
     }
+    @Test void participationAndDebitCommitTogetherAndReplayDoesNotChargeTwice() throws Exception {
+        String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
+        String adminId=userId(admin),employeeId=userId(employee),window=Db.id();
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
+        try {
+            String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
+                +"\n1,联合登记客户,2020/1/1,,20,0,0,JOINT-001,,,,,,,会员,100,100,已完成,已支付,2020/1/1";
+            var confirmation=Map.of("completeHistory",true,"cutoffNote","合成完整历史","orders",
+                List.of(Map.of("orderNo","JOINT-001","memberProduct",true,"memberPaid","100.00")));
+            importValue(200,admin,root,csv,confirmation,"joint-init");
+            db.update("""
+                INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,reason,starts_at)
+                VALUES (?,?,?,?,?,'联合登记测试',now()-interval '1 day')
+                """,window,company,customer,employeeId,adminId);
+            for(String resource:List.of("field:contacts","collection:memberDebit"))
+                db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,?)",window,resource);
+            var participation=Map.of("kind","SALON","title","合成参与","businessDate","2026-12-10",
+                "ownerId",employeeId,"participants",List.of());
+            var debit=new java.util.HashMap<String,Object>(Map.of("amount","81.00","businessAt",ORDERED,
+                "type","SERVICE","content","参与服务","quantity",1,"reason","确认兑现"));
+            String path="/customers/"+customer+"/participations";
+            decode(409,http.send(jsonCommand(path,employee,Map.of("participation",participation,"debit",debit),"joint"),HttpResponse.BodyHandlers.ofString()));
+            assertEquals(0,db.count("SELECT count(*) FROM offline_deliveries WHERE company_id=? AND customer_id=?",company,customer));
+            assertEquals("80.00",get(200,root,admin).path("balance").asText());
+            debit.put("amount","12.50");
+            var command=jsonCommand(path,employee,Map.of("participation",participation,"debit",debit),"joint");
+            var receipt=decode(201,http.send(command,HttpResponse.BodyHandlers.ofString()));
+            assertFalse(receipt.path("transactionId").asText().isBlank());
+            assertEquals("67.50",receipt.path("balance").asText());
+            assertEquals(receipt,decode(201,http.send(command,HttpResponse.BodyHandlers.ofString())));
+            assertEquals(1,db.count("SELECT count(*) FROM offline_deliveries WHERE company_id=? AND customer_id=?",company,customer));
+            assertEquals(1,db.count("SELECT count(*) FROM member_delivery_debits WHERE company_id=? AND customer_id=?",company,customer));
+            db.update("UPDATE customer_share_windows SET ends_at=now()-interval '1 minute' WHERE id=?",window);
+            decode(403,http.send(command,HttpResponse.BodyHandlers.ofString()));
+            assertEquals("67.50",get(200,root,admin).path("balance").asText());
+        } finally { db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId); }
+    }
     @Test void memberValueIsTenantScopedConservesMoneyAndRechecksGrantsOnReplay()throws Exception{
         String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
         String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)

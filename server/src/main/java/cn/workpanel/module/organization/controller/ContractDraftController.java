@@ -25,4 +25,9 @@ public class ContractDraftController {
     public Object update(HttpServletRequest r, @PathVariable String employee, @RequestBody Map<String,Object> body) {
         return drafts.update(Actor.current(r), employee, body);
     }
+    /** 指定管理账号按version改变合同状态；待签须完整条款及结构化期限，签署须独立附件和人工确认日期。
+     * reason必填，无幂等键，以version防重复；非法400、越权403、旧版本/非法转换409。已签不得覆盖，newAgreement显式新建修订草稿并保留旧归档。 */
+    @PostMapping("/status") public Object status(HttpServletRequest r,@PathVariable String employee,@RequestBody Map<String,Object> body){
+        return drafts.transition(Actor.current(r),employee,body);
+    }
 }

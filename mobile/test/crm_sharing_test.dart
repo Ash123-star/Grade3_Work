@@ -58,6 +58,8 @@ class _Fixture {
   Map<String, dynamic>? memberValue;
   bool historyOnly = false;
   final debitKeys = <String>[];
+  final participationKeys = <String>[];
+  Map<String, dynamic>? participationCommand;
   String serverWechat = 'old-wx';
   List<String>? editableOverride;
   final changeKeys = <String>[];
@@ -173,6 +175,14 @@ class _Fixture {
         memberValue!['balance'] = '7500.00';
         memberValue!['used'] = '2500.00';
         ok({'id': 'debit-test', 'balance': '7500.00'});
+      case ('POST', '/customers/c/participations'):
+        participationKeys.add(r.headers['Idempotency-Key'] as String);
+        participationCommand = Map<String, dynamic>.from(r.data as Map);
+        if (participationKeys.length == 1) {
+          fail(503, 'TRY_AGAIN');
+          return;
+        }
+        ok({'id': 'participation', 'transactionId': 'joint-debit'}, 201);
       case ('POST', '/customers/c/change-requests'):
         changeKey = r.headers['Idempotency-Key'] as String?;
         changeKeys.add(changeKey!);
@@ -260,6 +270,7 @@ class _Fixture {
       case ('GET', '/organization/people'):
         ok({
           'items': [
+            {'id': 'user', 'name': '本人', 'status': 'ACTIVE'},
             {
               'id': 'p1',
               'name': '陈同事',
@@ -421,6 +432,36 @@ void main() {
           ))
           .load();
     }
+  });
+  testWidgets('员工参与与扣款联合提交，非法金额拦截且失败重试保留幂等键', (tester) async {
+    final fixture = _Fixture()..memberValue = {'canDebit': true};
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '跟进');
+    await tap(tester, '登记客户参与');
+    await tap(tester, '业务类型');
+    await tap(tester, '沙龙');
+    await fill(tester, '业务标题', '参与沙龙');
+    await tap(tester, '选择业务日期');
+    await tap(tester, '确定');
+    await tap(tester, '选择业务负责人');
+    await tap(tester, '本人');
+    await tap(tester, '同时登记会员消费');
+    await fill(tester, '兑现价值（元）', '0');
+    await fill(tester, '扣减原因', '已确认兑现');
+    await tap(tester, '登记');
+    expect(fixture.participationKeys, isEmpty);
+    await fill(tester, '兑现价值（元）', '12.50');
+    await tap(tester, '登记');
+    await tap(tester, '登记');
+    expect(fixture.participationKeys, hasLength(2));
+    expect(fixture.participationKeys.toSet(), hasLength(1));
+    expect((fixture.participationCommand!['debit'] as Map)['amount'], '12.50');
+    expect(
+      (fixture.participationCommand!['participation'] as Map)['ownerId'],
+      'user',
+    );
+    expect(fixture.debitKeys, isEmpty);
   });
   testWidgets('只授流水不显示账户余额或扣款入口，到期清空记录', (tester) async {
     final fixture = _Fixture()

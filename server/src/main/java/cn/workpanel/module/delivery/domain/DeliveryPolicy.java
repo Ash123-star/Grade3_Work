@@ -24,10 +24,11 @@ public final class DeliveryPolicy {
         if (!"ACTIVE".equals(actor.status()) || actor.mustChange()) throw ApiError.forbidden();
     }
 
-    public record Draft(String kind, String title, String businessDate, String ownerId, List<String> participants) {
+    public record Draft(String kind, String title, String businessDate, String ownerId, List<String> participants,
+                        String location, String outcome) {
         public Map<String, Object> snapshot() {
             return Map.of("kind", kind, "title", title, "businessDate", businessDate, "ownerId", ownerId,
-                    "participants", participants);
+                    "participants", participants, "location", location, "outcome", outcome);
         }
 
         public List<String> employees() {
@@ -60,7 +61,20 @@ public final class DeliveryPolicy {
                 throw ApiError.bad("INVALID_PARTICIPANTS", "参与员工无效、重复或已是负责人");
             }
         }
-        return new Draft(kind, title, date, owner, List.copyOf(participants));
+        return new Draft(kind, title, date, owner, List.copyOf(participants), optionalText(body,"location",500), optionalText(body,"outcome",4000));
+    }
+
+    private static String optionalText(Map<String,Object> body,String field,int max) {
+        if(!body.containsKey(field))return "";
+        if(!(body.get(field) instanceof String value)||value.strip().length()>max||value.indexOf('\0')>=0)
+            throw ApiError.bad("INVALID_FIELD",field+" 格式或长度不正确");
+        return value.strip();
+    }
+
+    public static Map<String,Object> withDetails(Map<String,Object> body,Map<String,Object> current) {
+        var result=new HashMap<>(body);
+        for(String field:List.of("location","outcome"))result.putIfAbsent(field,current.getOrDefault(field,""));
+        return result;
     }
 
     public static String text(Map<String, Object> body, String field, int max) {
@@ -72,7 +86,7 @@ public final class DeliveryPolicy {
     public static String action(Map<String, Object> body) {
         String action = Db.required(body, "action");
         switch (action) {
-            case "EDIT" -> Db.fields(body, "version", "reason", "action", "kind", "title", "businessDate", "ownerId", "participants");
+            case "EDIT" -> Db.fields(body, "version", "reason", "action", "kind", "title", "businessDate", "ownerId", "participants", "location", "outcome");
             case "END_ACTIVITY", "CONFIRM_DELIVERY" -> Db.fields(body, "version", "reason", "action");
             default -> throw ApiError.bad("INVALID_ACTION", "线下业务操作无效");
         }

@@ -101,6 +101,7 @@ public class HrService {
             repo.createContract(actor, id, employee, title, start, end, attachment);
         } else {
             var old = repo.contract(actor, id, true);
+            if(!"LEGACY".equals(old.get("lifecycle_state")))throw new ApiError(409,"CONTRACT_IMMUTABLE","已签合同请通过新修订草稿维护，不能覆盖归档");
             if (((Number) old.get("version")).intValue() != version) throw ApiError.conflict();
             if (!attachment.equals(old.get("attachment_id")))
                 throw ApiError.bad("CONTRACT_ATTACHMENT_IMMUTABLE", "合同附件归档后不可替换，请归档新合同");

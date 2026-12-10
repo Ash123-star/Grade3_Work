@@ -334,11 +334,10 @@ onBeforeUnmount(() => {
         <p v-if="!members.items.length" class="empty-state commerce-empty">没有符合条件的商城会员。</p>
         <div v-else class="table-scroll commerce-table" role="region" aria-label="商城会员列表" tabindex="0">
           <table role="table">
-            <thead><tr><th scope="col">会员编号</th><th scope="col">等级</th><th scope="col">状态</th>
+            <thead><tr><th scope="col">会员编号</th><th scope="col">状态</th>
               <th scope="col">加入日期</th><th scope="col">到期日期</th></tr></thead>
             <tbody><tr v-for="member in members.items" :key="member.externalMemberId">
               <th scope="row" data-label="会员编号"><CommerceReference :value="member.externalMemberId" /></th>
-              <td data-label="等级">{{ member.level || '—' }}</td>
               <td data-label="状态"><span class="badge" :class="{ inactive: member.status !== 'ACTIVE' }">{{ memberStatuses[member.status] }}</span></td>
               <td data-label="加入日期">{{ member.joinedAt ?? '—' }}</td><td data-label="到期日期">{{ member.expiresAt ?? '—' }}</td>
             </tr></tbody>

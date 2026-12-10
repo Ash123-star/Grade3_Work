@@ -358,6 +358,46 @@ void main() {
     },
   );
 
+  testWidgets(
+    'password supports keyboard deletion, visibility preserves cursor and clear retains focus',
+    (t) async {
+      await launch(t);
+      final password = find.byType(TextFormField).at(1);
+      await t.enterText(password, 'abc123XYZ');
+      final controller = t.widget<TextFormField>(password).controller!;
+      controller.selection = const TextSelection.collapsed(offset: 6);
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await t.pump();
+      expect(controller.text, 'abc12XYZ');
+      controller.selection = const TextSelection(
+        baseOffset: 3,
+        extentOffset: 5,
+      );
+      await t.tap(find.byTooltip('显示密码'));
+      await t.pumpAndSettle();
+      expect(
+        controller.selection,
+        const TextSelection(baseOffset: 3, extentOffset: 5),
+      );
+      expect(t.widget<TextFormField>(password).focusNode!.hasFocus, isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await t.pump();
+      expect(controller.text, 'abcXYZ');
+      await t.tap(find.byTooltip('隐藏密码'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('清空密码'));
+      await t.pumpAndSettle();
+      expect(controller.text, isEmpty);
+      expect(t.widget<TextFormField>(password).focusNode!.hasFocus, isTrue);
+      expect(find.byTooltip('清空密码'), findsNothing);
+      await t.enterText(password, 'new-password');
+      expect(controller.text, 'new-password');
+      expect(adapter.requests.where((r) => r.path == '/auth/login'), isEmpty);
+      await close(t);
+    },
+  );
+
   testWidgets('invalid login keeps fields and never claims expired session', (
     t,
   ) async {

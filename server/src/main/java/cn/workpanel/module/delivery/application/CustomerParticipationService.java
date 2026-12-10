@@ -18,10 +18,12 @@ public class CustomerParticipationService {
     private final CustomerSharingRepository sharing;
     private final MemberValueService value;
     private final CommandKeys keys;
+    private final cn.workpanel.module.customer.infrastructure.CustomerProgressAttachmentRepository files;
 
     public CustomerParticipationService(DeliveryRepository deliveries,CustomerSharingRepository sharing,
-            MemberValueService value,CommandKeys keys){
+            MemberValueService value,CommandKeys keys,cn.workpanel.module.customer.infrastructure.CustomerProgressAttachmentRepository files){
         this.deliveries=deliveries;this.sharing=sharing;this.value=value;this.keys=keys;
+        this.files=files;
     }
     private void requireScope(Actor a,String customer,boolean charge){
         DeliveryPolicy.requireActiveReader(a);
@@ -41,7 +43,8 @@ public class CustomerParticipationService {
         Actor a=deliveries.actor(request,true);
         requireScope(a,customer,charge);
         var input=registration.participation();
-        Db.fields(input,"activityId","kind","title","businessDate","ownerId","participants");
+        Db.fields(input,"activityId","kind","title","businessDate","ownerId","participants","location","outcome","attachmentIds");
+        var attachments=CustomerSharing.attachments(input.get("attachmentIds"));
         String activity=input.get("activityId")==null?null:DeliveryPolicy.text(input,"activityId",128);
         var payload=new TreeMap<String,Object>();
         payload.put("customer",customer);payload.put("participation",input);payload.put("debit",registration.debit());
@@ -54,6 +57,7 @@ public class CustomerParticipationService {
             String id=Db.id();
             deliveries.insert(a,id,customer,draft,activity);
             deliveries.markCustomerScoped(a,id);
+            files.bindParticipation(a,customer,id,attachments);
             deliveries.auditCreate(a,id,draft.snapshot());
             var receipt=new LinkedHashMap<String,Object>();
             receipt.put("id",id);receipt.put("version",1);
