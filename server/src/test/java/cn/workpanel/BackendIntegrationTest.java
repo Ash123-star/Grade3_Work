@@ -321,8 +321,26 @@ class BackendIntegrationTest {
         assertEquals("\"'=formula\"",cn.workpanel.module.analytics.application.AnalyticsService.csv("=formula"));
     }
     @Test @Order(7) void transactionalOutboxRemindersAndSseReplay() throws Exception {
-        long original=db.count("SELECT count(*) FROM outbox_events"); new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status->{ db.notify(Actor.from(db.one("SELECT * FROM users WHERE id=?",ids.get("alice"))),ids.get("alice"),"TEST_ROLLBACK",task,"rollback-only"); status.setRollbackOnly(); }); assertEquals(original,db.count("SELECT count(*) FROM outbox_events"));
-        messages.deliver(); long count=db.count("SELECT count(*) FROM notifications"); messages.deliver(); assertEquals(count,db.count("SELECT count(*) FROM notifications"));
+        var actor=Actor.from(db.one("SELECT * FROM users WHERE id=?",ids.get("alice")));
+        String rollbackKey="rollback-"+Db.id(), deliveryKey="delivery-"+Db.id();
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status->{
+            db.notify(actor,actor.id(),"TEST_ROLLBACK",task,rollbackKey); status.setRollbackOnly();
+        });
+        assertEquals(0,db.count("SELECT count(*) FROM outbox_events WHERE dedup_key=?",rollbackKey));
+        db.notify(actor,actor.id(),"TEST_DELIVERY",task,deliveryKey);
+        String deliveryEvent=Db.str(db.one("SELECT id FROM outbox_events WHERE dedup_key=?",deliveryKey),"id");
+        // The scheduler may consume other batches concurrently; assert this event, not a global count.
+        for(int attempt=0;attempt<50&&db.count("SELECT count(*) FROM notifications WHERE id=?",deliveryEvent)==0;attempt++){
+            messages.deliverNow(); Thread.sleep(100);
+        }
+        assertEquals(1,db.count("SELECT count(*) FROM notifications WHERE id=? AND recipient_id=?",deliveryEvent,actor.id()));
+        // Simulate redelivery of the same persisted event and retain the exact-once assertion.
+        db.update("UPDATE outbox_events SET delivered_at=NULL WHERE id=?",deliveryEvent);
+        for(int attempt=0;attempt<50&&db.count("SELECT count(*) FROM outbox_events WHERE id=? AND delivered_at IS NULL",deliveryEvent)>0;attempt++){
+            messages.deliverNow(); Thread.sleep(100);
+        }
+        assertEquals(0,db.count("SELECT count(*) FROM outbox_events WHERE id=? AND delivered_at IS NULL",deliveryEvent));
+        assertEquals(1,db.count("SELECT count(*) FROM notifications WHERE id=?",deliveryEvent));
         var notifications=get("/notifications","alice"); assertTrue(notifications.get("unread").asInt()>0);
         messages.reminders(); long reminders=db.count("SELECT count(*) FROM outbox_events WHERE type='DEADLINE'"); messages.reminders(); assertEquals(reminders,db.count("SELECT count(*) FROM outbox_events WHERE type='DEADLINE'"));
         var stream=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/notifications/stream")).header("Authorization","Bearer "+tokens.get("alice")).header("Last-Event-ID","0").GET().build(),HttpResponse.BodyHandlers.ofInputStream());
