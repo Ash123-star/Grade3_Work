@@ -74,9 +74,12 @@ function saveDraft(payload:Record<string,any>,version:number){void act(async()=>
   if(!draft.value)return;
   const path=draftPath(draft.value.employee_id);
   const body:Record<string,any>={version,fields:payload.fields};
-  if(payload.title!==undefined)body.title=payload.title;
-  if(payload.startsOn)body.startsOn=payload.startsOn;
-  if(payload.endsOn)body.endsOn=payload.endsOn;
+  const currentTitle=draft.value.title??'';
+  if(payload.title!==undefined && payload.title!==currentTitle)body.title=payload.title;
+  const currentStart=String(draft.value.starts_on??'').slice(0,10);
+  const currentEnd=String(draft.value.ends_on??'').slice(0,10);
+  if(payload.startsOn && payload.startsOn!==currentStart)body.startsOn=payload.startsOn;
+  if(payload.endsOn && payload.endsOn!==currentEnd)body.endsOn=payload.endsOn;
   try{draft.value=await api(path,'PUT',body);}
   catch(e){
     if(e instanceof HrRequestError && e.status===404)closeDraft();
@@ -172,7 +175,7 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     <label>工作职责<textarea v-model="p.duties" :readonly="!capability.manage || busy" maxlength="4000"/></label>
     <button v-if="capability.manage" :disabled="busy" @click="duties(p)">保存职责</button>
     <p v-if="p.contract_draft_version" class="hr-meta">合同：{{ draftStatusLabel[p.contract_draft_status] || p.contract_draft_status }}</p>
-    <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">{{ p.contract_draft_status==='DRAFT' ? '填写合同草稿' : '查看合同' }}</button>
+    <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">{{ p.contract_draft_status && p.contract_draft_status!=='DRAFT' ? '查看合同' : '填写合同草稿' }}</button>
     <ContractDraftEditor v-if="draft?.employee_id===p.id && draft" :key="`${p.id}:${draft.version}`"
       :draft="draft" :latest="latestDraft" :busy="busy" @save="saveDraft" @submit="submitDraft" @sign="signDraft"
       @terminate="terminateDraft" @download="downloadAttachment" @close="closeDraft" @compared="latestDraft=null;error=''"/>
@@ -201,7 +204,7 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
   </form>
 </dialog>
 <section v-if="selected" class="hr-panel hr-detail-panel"><div class="hr-panel-head"><h2 ref="detailHeading" tabindex="-1">合同详情：{{selected.title}}</h2><span class="hr-pill">v{{selected.version}}</span></div><p class="hr-meta">{{selected.starts_on}} 至 {{selected.ends_on}}</p><button :disabled="busy" @click="download(selected)">下载此合同</button><h3>修订记录</h3><p v-for="v in history" :key="v.version" class="hr-history-row">版本 {{v.version}} · {{v.snapshot.title}} · {{v.snapshot.starts_on}} 至 {{v.snapshot.ends_on}}</p><button :disabled="busy" @click="closeDetail">关闭详情</button></section>
-<section class="hr-panel"><div class="hr-panel-head"><h2>已归档合同（{{total}}）</h2><input v-model.trim="contractSearch" class="hr-filter" type="search" aria-label="筛选已归档合同" placeholder="按合同名称或员工筛选…"></div><p v-if="!contracts.length" class="hr-muted">暂无合同</p><div v-else class="hr-card-grid"><article v-for="c in contracts.filter(item => !contractSearch || `${item.title ?? ''}${item.employee_name ?? ''}`.toLowerCase().includes(contractSearch.toLowerCase()))" :key="c.id"><h3>{{c.title}} <span class="hr-pill" :class="{ muted: c.status === 'TERMINATED' }">{{ c.status === 'TERMINATED' ? '已终止' : '已签署' }}</span></h3><p class="hr-meta">{{c.employee_name}} · {{String(c.starts_on).slice(0,10)}} 至 {{String(c.ends_on).slice(0,10)}}</p><div class="hr-card-actions"><button :disabled="busy" @click="view(c.id,$event)">查看详情</button><button :disabled="busy" @click="download(c)">下载合同</button><button v-if="capability.manage" :disabled="busy" @click="edit(c,$event)">修订</button></div></article></div><div class="hr-pager"><button :disabled="busy||cursor===0" @click="page(-20)">上一页</button><button :disabled="busy||cursor+20>=total" @click="page(20)">下一页</button></div></section>
+<section class="hr-panel"><div class="hr-panel-head"><h2>已归档合同（{{total}}）</h2><input v-model.trim="contractSearch" class="hr-filter" type="search" aria-label="筛选已归档合同" placeholder="按合同名称或员工筛选…"></div><p v-if="!contracts.length" class="hr-muted">暂无合同</p><div v-else class="hr-card-grid"><article v-for="c in contracts.filter(item => !contractSearch || `${item.title ?? ''}${item.employee_name ?? ''}`.toLowerCase().includes(contractSearch.toLowerCase()))" :key="c.id"><h3><span>{{c.title}}</span> <span class="hr-pill" :class="{ muted: c.status === 'TERMINATED' }">{{ c.status === 'TERMINATED' ? '已终止' : '已签署' }}</span></h3><p class="hr-meta">{{c.employee_name}} · {{String(c.starts_on).slice(0,10)}} 至 {{String(c.ends_on).slice(0,10)}}</p><div class="hr-card-actions"><button :disabled="busy" @click="view(c.id,$event)">查看详情</button><button :disabled="busy" @click="download(c)">下载合同</button><button v-if="capability.manage" :disabled="busy" @click="edit(c,$event)">修订</button></div></article></div><div class="hr-pager"><button :disabled="busy||cursor===0" @click="page(-20)">上一页</button><button :disabled="busy||cursor+20>=total" @click="page(20)">下一页</button></div></section>
 </template></main></template>
 <style scoped>
 .contract-drawer{margin:0 0 0 auto;width:min(480px,100%);height:100dvh;max-height:100dvh;border:0;padding:24px}.contract-drawer::backdrop{background:#12282266}

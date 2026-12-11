@@ -13,8 +13,10 @@ async function load(start:number) {
   try {
     const page=await props.request(`/api/reviews/routing-incidents?cursor=${start}&limit=${size}`);
     rows.value=page.items; total.value=page.total; offset.value=start;
-    config.value=await props.request('/api/reviews/fallback-reviewer');
-    configPick.value=config.value?.reviewerId ?? '';
+    try {
+      config.value=await props.request('/api/reviews/fallback-reviewer');
+      configPick.value=config.value?.reviewerId ?? '';
+    } catch { config.value=null; configPick.value=''; }
   } catch(e) {error.value=e instanceof Error?e.message:'异常列表加载失败';}
   finally {busy.value=false;}
 }
@@ -68,7 +70,7 @@ onMounted(()=>load(0));
               <option v-for="c in config?.candidates || []" :key="c.id" :value="c.id">{{ c.name }}</option>
             </select>
             <button :disabled="busy||!picked[row.id]" @click="assign(row)">指派</button>
-            <RouterLink :to="{path:'/',query:{search:row.applicant_name}}">核对直属关系</RouterLink>
+            <RouterLink :to="{path:'/',query:{search:row.applicant_name}}">核对员工直属关系</RouterLink>
           </template></td></tr></tbody></table></div>
     <footer v-if="!error" class="pagination"><span>共 {{total}} 条</span><div>
       <button :disabled="busy||!offset" @click="load(Math.max(0,offset-size))">上一页</button>

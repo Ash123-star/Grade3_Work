@@ -45,7 +45,7 @@ function terminate(){if(terminationReason.value.trim())emit('terminate',baseline
 </script>
 <template>
   <form aria-label="未签合同草稿" @submit.prevent="submit">
-    <fieldset :disabled="busy"><legend>未签合同草稿 · {{statusLabels[baseline.status]||baseline.status}} · v{{baseline.version}}</legend>
+    <fieldset :disabled="busy"><legend>未签合同草稿 · {{ baseline.status==='DRAFT' ? '' : (statusLabels[baseline.status]||baseline.status)+' · ' }}v{{baseline.version}}</legend>
       <p v-if="baseline.last_generation_error" role="alert">上次生成失败（尝试 {{baseline.generation_attempts}} 次）：{{baseline.last_generation_error}}</p>
       <label>合同名称<input v-model="title" maxlength="200" :readonly="baseline.status!=='DRAFT'"></label>
       <div class="hr-date-row">
