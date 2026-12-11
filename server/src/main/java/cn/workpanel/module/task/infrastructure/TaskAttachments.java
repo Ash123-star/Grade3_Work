@@ -26,7 +26,7 @@ public final class TaskAttachments {
         var rows=db.rows("SELECT owner_id,task_id FROM attachments f WHERE id=? AND company_id=? AND storage_state='READY' AND (expires_at IS NULL OR expires_at>now()) AND NOT EXISTS(SELECT 1 FROM employee_contracts ec WHERE ec.attachment_id=f.id) AND NOT EXISTS(SELECT 1 FROM generated_files g WHERE g.attachment_id=f.id)"+(lock?" FOR UPDATE":""),id,a.company());
         if(rows.isEmpty()) throw ApiError.notFound();
         if(db.count("SELECT count(*) FROM (SELECT attachment_id FROM customer_progress_attachments UNION ALL SELECT attachment_id FROM customer_participation_attachments) customer_files WHERE attachment_id=?",id)>0) throw new ApiError(409,"ATTACHMENT_BOUND","附件已关联客户跟进");
-        if(db.count("SELECT count(*) FROM employee_contracts WHERE attachment_id=?",id)>0) throw ApiError.notFound();
+        if(db.count("SELECT count(*) FROM (SELECT attachment_id FROM employee_contracts UNION ALL SELECT docx_id FROM employee_contract_generations UNION ALL SELECT pdf_id FROM employee_contract_generations) contract_files WHERE attachment_id=?",id)>0) throw ApiError.notFound();
         var f=rows.getFirst(); String bound=Db.str(f,"task_id");
         if(sameTask!=null&&sameTask.equals(bound)) return false;
         if(!a.id().equals(Db.str(f,"owner_id"))) throw ApiError.forbidden();

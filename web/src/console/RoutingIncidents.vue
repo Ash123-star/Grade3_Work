@@ -5,12 +5,13 @@ type Incident = {id:string;kind:string;applicant_id:string;applicant_name:string
 const props=defineProps<{request:(url:string,method?:string,body?:Record<string,unknown>)=>Promise<any>}>();
 const rows=ref<Incident[]>([]), offset=ref(0), total=ref(0), busy=ref(false), error=ref('');
 const fallback=ref<{applicant:string;name:string;reviewerId:string;version:number;reason:string}|null>(null);
-const managers=ref<{id:string;name:string}[]>([]);
+const managers=ref<{id:string;name:string;role:string;business_position?:string}[]>([]);
 async function editFallback(row:Incident){
   busy.value=true;error.value='';
   try{
     const current=await props.request(`/api/admin/employees/${encodeURIComponent(row.applicant_id)}/review-fallback`);
-    managers.value=await props.request('/api/admin/managers');
+    const people=await props.request('/api/admin/managers');
+    managers.value=people.filter((person:{role:string;business_position?:string})=>['FOUNDER','DIRECTOR','LEADER'].includes(person.role)||['GENERAL_MANAGER','DEPUTY_GENERAL_MANAGER'].includes(person.business_position??''));
     fallback.value={applicant:row.applicant_id,name:row.applicant_name,reviewerId:current.reviewerId??'',version:current.version,reason:''};
   }catch(e){error.value=e instanceof Error?e.message:'配置读取失败'}finally{busy.value=false}
 }
@@ -50,7 +51,7 @@ onMounted(()=>load(0));
     <form v-if="fallback" aria-label="配置后备审核人" @submit.prevent="saveFallback">
       <fieldset :disabled="busy"><legend>{{fallback.name}} · 后备审核负责人</legend>
         <p>仅在直属审核人不可用时启用；不改变客户审核链及专门审核规则。</p>
-        <label>后备审核人<select v-model="fallback.reviewerId"><option value="">不配置后备</option>
+        <label>后备审核人<select v-model="fallback.reviewerId" aria-label="后备审核人"><option value="">不配置后备</option>
           <option v-for="person in managers.filter(p=>p.id!==fallback!.applicant)" :key="person.id" :value="person.id">{{person.name}}</option></select></label>
         <label>配置原因<textarea v-model="fallback.reason" required maxlength="500"/></label>
         <button type="submit">保存并恢复待分派申请</button><button type="button" @click="fallback=null">取消</button>

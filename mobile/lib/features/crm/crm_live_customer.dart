@@ -214,37 +214,6 @@ class _CustomerContentState extends State<_CustomerContent> {
     refresh();
   }
 
-  Future<void> memberForm(CrmRow? member) async {
-    final saved = await widget.scope.open<bool>(
-      context,
-      _ValueForm(
-        title: member == null ? '绑定商城会员' : '编辑商城会员',
-        fields: const [
-          _ValueField('mallMemberId', '商城会员 ID', 200, required: true),
-          _ValueField(
-            'level',
-            '会员等级（可自定义）',
-            100,
-            suggestions: ['普通会员', '银卡', '金卡', '黑卡'],
-          ),
-          _ValueField('joinedAt', '加入日期', 10, date: true),
-          _ValueField('expiresAt', '到期日期', 10, date: true),
-          _ValueField('status', '会员状态', 16, choices: _memberStates),
-        ],
-        initial: member ?? const {'status': 'ACTIVE'},
-        dateRange: ('joinedAt', 'expiresAt'),
-        submit: (body, _) => widget.scope.api.saveMembership(id, {
-          ...body,
-          'joinedAt': body['joinedAt'] == '' ? null : body['joinedAt'],
-          'expiresAt': body['expiresAt'] == '' ? null : body['expiresAt'],
-          'version': member?['version'] ?? 0,
-        }),
-        onConflict: refresh,
-      ),
-    );
-    if (mounted && saved == true) refresh();
-  }
-
   Future<void> grant() async {
     final saved = await widget.scope.open<bool>(
       context,
@@ -759,22 +728,12 @@ class _CustomerContentState extends State<_CustomerContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        crmSection(
-          '商城会员',
-          action: writable
-              ? CrmButton(
-                  member == null ? '绑定会员' : '编辑会员',
-                  () => memberForm(member),
-                  plain: true,
-                )
-              : null,
-        ),
+        crmSection('商城会员'),
         if (member == null)
           crmHint('暂无绑定商城会员')
         else
           crmFields([
             ('会员 ID', crmValue(member, 'mallMemberId')),
-            ('会员等级', _shown(member, 'level')),
             ('资格状态', _memberStates[status] ?? '未知'),
             ('加入日期', _shown(member, 'joinedAt')),
             ('到期日期', _shown(member, 'expiresAt', '未设置')),
@@ -805,13 +764,23 @@ class _CustomerContentState extends State<_CustomerContent> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       CrmSegments(
-        ['线下业务', '商城订单'],
-        businessTab,
+        [
+          '线下业务',
+          if (widget.scope.administrator || widget.scope.founder) '商城订单',
+        ],
+        widget.scope.administrator || widget.scope.founder ? businessTab : 0,
         (next) => setState(() => businessTab = next),
       ),
       crmGap,
-      if (businessTab == 0)
-        _Records(widget.scope, profile, employee: false, embedded: true)
+      if (businessTab == 0 ||
+          !(widget.scope.administrator || widget.scope.founder))
+        _Records(
+          widget.scope,
+          profile,
+          employee: false,
+          embedded: true,
+          allowCreate: widget.data['canRegisterParticipation'] == true,
+        )
       else
         _Orders(widget.scope, id, hasMember),
     ],
@@ -820,7 +789,7 @@ class _CustomerContentState extends State<_CustomerContent> {
   Widget followups(CrmRow data, bool active) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (active && data['canAppendProgress'] == true)
+      if (active && data['canRegisterParticipation'] == true)
         CrmButton('登记客户参与', () async {
           final saved = await widget.scope.open<String>(
             context,
@@ -877,7 +846,10 @@ class _CustomerContentState extends State<_CustomerContent> {
           (data['memberValueEnabled'] != true &&
               data.containsKey('membership')))
         '会员',
-      if (widget.scope.administrator || widget.scope.founder) '业务',
+      if (widget.scope.administrator ||
+          widget.scope.founder ||
+          data['canReadParticipations'] == true)
+        '业务',
       '跟进',
       '任务',
     ];

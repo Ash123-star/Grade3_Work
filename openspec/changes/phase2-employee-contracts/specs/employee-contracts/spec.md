@@ -40,3 +40,15 @@ P0。系统 SHALL 为入职员工及存量在职且无归档的员工建立唯�
 #### Scenario: Partial and conflicting edits
 - **WHEN** 指定管理员保存草稿，但尚未填写工资、期限或上传附件
 - **THEN** SHALL 允许以当前版本部分保存；旧版本写入拒绝，不覆盖已保存内容，不产生归档或提醒。
+
+### Requirement: Versioned contract files and signing lifecycle
+P0 / Issue #130。系统 SHALL 采用general-draft-v1结构，对同一不可变字段版本异步生成DOCX/PDF；不完整文本 MUST 标明草稿。生成任务 SHALL 持久化且同版本唯一，失败可显式重试，过期租约可恢复；两种文件同时完成才能下载。文件 MUST 使用现有私有存储并实时校验指定管理账号，不能通过上传者身份、其他业务绑定或旧会话绕过。
+#### Scenario: Generation failure and replay
+- **WHEN** 同版重复请求或对象存储暂时失败
+- **THEN** SHALL 复用同一任务，不重复建员工或草稿，不返回半成品；重试成功后两种格式内容及版本一致，旧版文件继续对应旧快照。
+#### Scenario: Ready and signed are different
+- **WHEN** 管理账号将草稿转为待签
+- **THEN** SHALL 验证主要条款、合同类型和期限；转为SIGNED MUST 另有独立签署附件、人工确认和非未来签署日期，生成文件不得自动签署。
+#### Scenario: Signed revision and termination
+- **WHEN** 已签合同被修改或终止
+- **THEN** MUST 拒绝覆盖原文；终止保留新归档版本并停止后续提醒，只有显式newAgreement才能建立修订草稿，历史文本、签署附件与版本保持不变。

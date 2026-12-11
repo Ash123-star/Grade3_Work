@@ -9,14 +9,12 @@ class _ValueField {
     this.date = false,
     this.multiline = false,
     this.choices = const {},
-    this.suggestions = const [],
     this.maximum,
   });
   final String key, label;
   final int limit;
   final bool required, date, multiline;
   final Map<String, String> choices;
-  final List<String> suggestions;
   final int? maximum;
 }
 
@@ -944,26 +942,6 @@ class _ValueFormState extends State<_ValueForm> {
                 for (final field in widget.fields)
                   if (field.choices.isEmpty || field.choices.length > 3) ...[
                     _field(field, text[field.key]!, !busy),
-                    if (field.suggestions.isNotEmpty) ...[
-                      ValueListenableBuilder(
-                        valueListenable: text[field.key]!,
-                        builder: (_, value, _) => Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final level in field.suggestions)
-                              ChoiceChip(
-                                label: Text(level),
-                                selected: value.text == level,
-                                onSelected: busy
-                                    ? null
-                                    : (selected) => text[field.key]!.text =
-                                          selected ? level : '',
-                              ),
-                          ],
-                        ),
-                      ),
-                      crmGap,
-                    ],
                   ] else ...[
                     crmSection(field.label),
                     CrmSegments(

@@ -152,17 +152,11 @@
 
 **信息最小化**：审批不是临时永久共享。申请详情不返回整个客户快照；员工失去客户授权后，自己的历史申请只返回编号、类型、时间、状态和经办信息，隐藏旧值/新值/凭证等敏感内容。通知只含申请类型与待办标识，不携带电话、合同、金额等私密正文。
 
-### 审核人异常提醒与恢复处理（下阶段待实现）
+### 审核人异常提醒与恢复处理（目标与处理规则）
 
-用户要求将上述审核、并发及异常处理问题纳入下阶段修改计划。本节明确提醒对象、处理责任、操作入口和恢复条件；不是对现有功能完成情况的描述。客户审核链已确认，非 CRM 后备审批负责人和异常恢复按本节方案列入待实施范围，具体权限配置在对应规格中细化，不由开发时临时猜测。
+本节定义提醒对象、处理责任、入口与恢复目标，不作为全部岗位和设备的完成声明。早期“组织维护不触发恢复”等源码现状已被替代：当前复用ReviewRoutingService的持久异常、组织变更恢复和定时恢复，V63增加显式后备配置；配置限指定管理账号，普通ADMIN身份不自动具业务资格。实际本地结果、外部限制与未完成事项见[验证入口](backend-validation.md)及相关OpenSpec tasks。
 
-**当前缺口（源码核对，未做运行验收）**：
-
-- [ReviewRepository.unassignedRecipients](../server/src/main/java/cn/workpanel/module/review/infrastructure/ReviewRepository.java) 选择同公司启用且已完成首次改密的 `ADMIN`，排除申请人；[ReviewApplicationService.unassigned](../server/src/main/java/cn/workpanel/module/review/application/ReviewApplicationService.java) 再加入申请人。当前并非通知所有创始人；缺少有效管理员时只提醒申请人，没有可靠的管理处理对象。
-- [AdminConsoleService.reviseEmployee](../server/src/main/java/cn/workpanel/module/organization/application/AdminConsoleService.java) 直接维护员工直属关系后，没有调用待审申请的重新分派逻辑；审核模块部分路径虽有 `reconcile`，不能据此认为 Web 补配上级后旧申请必然恢复。
-- [移动消息入口](../mobile/lib/features/common/detail_pages.dart) 将管理员收到的缺审核人提醒导向直属汇报关系维护，但缺少申请与异常原因的统一处理页面；现有“重新分配审核人”按钮主要面向线下交付缺审核人的情况，普通申请没有完整的统一恢复入口。通知已读不等于审核阻塞已解决。
-
-下阶段须按异常类型落实处理责任：
+按异常类型落实处理责任：
 
 | 异常 | 负责处理的提醒对象 | 处理入口与动作 | 申请人看到的进度 |
 | --- | --- | --- | --- |

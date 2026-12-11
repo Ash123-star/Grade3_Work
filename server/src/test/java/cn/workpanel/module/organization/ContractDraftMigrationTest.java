@@ -40,6 +40,20 @@ class ContractDraftMigrationTest {
             assertEquals(1,db.queryForObject("SELECT count(*) FROM employee_contract_draft_versions WHERE employee_id='pending'",Integer.class));
             assertEquals(0,db.queryForObject("SELECT count(*) FROM employee_contract_drafts WHERE employee_id IN ('archived','disabled')",Integer.class));
             assertEquals("signed-file",db.queryForObject("SELECT attachment_id FROM employee_contracts WHERE id='old' AND version=1",String.class));
+            Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("61").load().migrate();
+            db.update("INSERT INTO customers(id,company_id,kind,name) VALUES ('legacy-customer','default','INDIVIDUAL','合成历史客户')");
+            db.update("INSERT INTO offline_deliveries(id,company_id,customer_id,owner_id,kind,title,business_date) VALUES ('legacy-participation','default','legacy-customer','active','SALON','历史参与','2025-01-01')");
+            Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("64").load().migrate();
+            assertEquals("LEGACY",db.queryForObject("SELECT lifecycle_state FROM employee_contracts WHERE id='old'",String.class));
+            assertEquals("signed-file",db.queryForObject("SELECT attachment_id FROM employee_contracts WHERE id='old'",String.class));
+            assertEquals("2025-01-01",db.queryForObject("SELECT ends_on::text FROM employee_contracts WHERE id='old'",String.class));
+            assertEquals("DRAFT",db.queryForObject("SELECT status FROM employee_contract_drafts WHERE employee_id='active'",String.class));
+            assertEquals("active",db.queryForObject("SELECT fields->>'employee' FROM employee_contract_drafts WHERE employee_id='active'",String.class));
+            assertEquals("",db.queryForObject("SELECT location||outcome FROM offline_deliveries WHERE id='legacy-participation'",String.class));
+            assertEquals("历史参与",db.queryForObject("SELECT title FROM offline_deliveries WHERE id='legacy-participation'",String.class));
+            assertEquals(0,db.queryForObject("SELECT count(*) FROM employee_contract_generations",Integer.class));
+            db.update("UPDATE users SET status='ACTIVE' WHERE id='disabled'");
+            assertEquals("DRAFT",db.queryForObject("SELECT status FROM employee_contract_drafts WHERE employee_id='disabled'",String.class));
         } finally {
             new JdbcTemplate(source).execute("DROP SCHEMA IF EXISTS "+schema+" CASCADE");
         }

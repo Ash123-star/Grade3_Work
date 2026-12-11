@@ -26,7 +26,7 @@ public class HrRepository {
         return db.rows("""
             SELECT u.id,u.name,u.department_id,dep.name department_name,u.business_position,u.status,
               u.id=? AS is_admin,COALESCE(d.duties,'') duties,COALESCE(d.version,0) duties_version,
-              draft.version AS contract_draft_version,
+              draft.version AS contract_draft_version,draft.status AS contract_status,
               CASE WHEN u.id=? THEN 'MANAGE' ELSE 'NONE' END access,0 AS grant_version
             FROM users u
             LEFT JOIN departments dep ON dep.id=u.department_id AND dep.company_id=u.company_id
@@ -150,6 +150,6 @@ public class HrRepository {
         db.audit(actor, type, id, Map.of(), metadata, reason);
     }
     public void contractState(Actor actor,String id,String state) {
-        Db.conflict(db.update("UPDATE employee_contracts SET lifecycle_state=? WHERE company_id=? AND id=?",state,actor.company(),id));
+        Db.conflict(db.update("UPDATE employee_contracts SET lifecycle_state=?,version=version+CASE WHEN ?='ENDED' THEN 1 ELSE 0 END WHERE company_id=? AND id=? AND lifecycle_state=?",state,state,actor.company(),id,state.equals("ENDED")?"SIGNED":"LEGACY"));
     }
 }

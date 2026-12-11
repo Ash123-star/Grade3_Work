@@ -51,6 +51,10 @@ class CustomerIntegrationTest {
     }
     @BeforeEach void reset(){
         for(String c:List.of(company,other)) {
+            db.update("DELETE FROM customer_participation_attachments WHERE company_id=?",c);
+            db.update("DELETE FROM member_delivery_debits WHERE company_id=?",c);
+            db.update("DELETE FROM offline_delivery_participants WHERE company_id=?",c);
+            db.update("DELETE FROM offline_deliveries WHERE company_id=?",c);
             db.update("DELETE FROM reporting_relations WHERE company_id=?",c);
             db.update("DELETE FROM customer_benefit_redemptions WHERE company_id=?",c);
             db.update("DELETE FROM customer_progress WHERE company_id=?",c);
@@ -563,6 +567,48 @@ class CustomerIntegrationTest {
         assertEquals(1,result.path("progress").size());
     }
 
+    @Test void participationDetailsFilesAndEmployeeChangesUseCurrentCustomerScope() throws Exception {
+        String customer=create().path("id").asText(),path="/customers/"+customer;
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name","field:contacts")),null);
+        String file=upload("employee"),foreign=upload("otherAdmin");
+        var draft=new HashMap<String,Object>(Map.of("kind","SALON","title","参与原文","businessDate","2026-12-10",
+            "ownerId",uid("employee"),"participants",List.of(),"location","合成会场","outcome","实际完成","attachmentIds",List.of(file,foreign)));
+        call(404,"POST",path+"/participations","employee",Map.of("participation",draft),"participation-files");
+        assertEquals(0,db.count("SELECT count(*) FROM offline_deliveries WHERE customer_id=?",customer));
+        draft.put("attachmentIds",List.of(file));
+        var receipt=call(201,"POST",path+"/participations","employee",Map.of("participation",draft),"participation-files");
+        String delivery=receipt.path("id").asText();
+        var record=call(200,"GET","/offline-deliveries/"+delivery,"employee",null,null);
+        assertEquals("合成会场",record.path("location").asText());assertEquals("实际完成",record.path("outcome").asText());
+        assertEquals(file,record.path("attachments").get(0).path("id").asText());
+        assertEquals(1,call(200,"GET","/offline-deliveries?customerId="+customer,"employee",null,null).path("total").asInt());
+        assertEquals(200,send("GET","/attachments/"+file,"employee",null,null).statusCode());
+        call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",2,"resources",List.of("field:contacts")),null);
+        assertEquals(0,call(200,"GET","/offline-deliveries?customerId="+customer,"colleague",null,null).path("total").asInt());
+        assertEquals(404,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
+        call(200,"PUT",path+"/service-team","admin",team("colleague","secondFounder",0),"participation-team");
+        var request=new HashMap<String,Object>(Map.of("changeType","PARTICIPATION_UPDATE","deliveryId",delivery,"expectedVersion",1,
+            "reason","参与内容核对","changes",Map.of("title","批准后的参与内容","location","更新会场")));
+        var review=call(202,"POST",path+"/change-requests","employee",request,"participation-change");String reviewId=review.path("reviewId").asText();
+        assertEquals("CUSTOMER",call(200,"GET","/offline-deliveries/"+delivery,"employee",null,null).at("/pendingReview/kind").asText());
+        assertEquals("参与原文",call(200,"GET","/offline-deliveries/"+delivery,"employee",null,null).path("title").asText());
+        call(403,"POST","/reviews/"+reviewId+"/decision","employee",Map.of("approve",true,"expectedVersion",1),null);
+        call(200,"POST","/reviews/"+reviewId+"/decision","colleague",Map.of("approve",true,"expectedVersion",1),null);
+        var updated=call(200,"GET","/offline-deliveries/"+delivery,"employee",null,null);
+        assertEquals("批准后的参与内容",updated.path("title").asText());assertEquals("更新会场",updated.path("location").asText());
+        assertEquals(2,updated.path("version").asInt());assertEquals(1,updated.path("attachments").size());
+        request.put("expectedVersion",2);request.put("changes",Map.of("outcome","失权后不能生效"));
+        String pending=call(202,"POST",path+"/change-requests","employee",request,"participation-revoked").path("reviewId").asText();
+        int version=call(200,"GET",path,"admin",null,null).path("expectedVersion").asInt();
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",version,"resources",List.of()),null);
+        assertEquals(404,send("GET","/attachments/"+file,"employee",null,null).statusCode());
+        call(403,"GET","/offline-deliveries?customerId="+customer,"employee",null,null);
+        call(403,"POST","/reviews/"+pending+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
+        assertEquals("实际完成",db.one("SELECT outcome FROM offline_deliveries WHERE id=?",delivery).get("outcome"));
+        db.update("UPDATE attachments SET expires_at=now()-interval '1 minute' WHERE id=?",file);
+        new StorageCleanup(db,objectStorage,transactionManager,true).tick();
+        assertEquals("READY",db.one("SELECT storage_state FROM attachments WHERE id=?",file).get("storage_state"));
+    }
     @Test void attachmentSubmissionIsAtomicAndDownloadsFollowCurrentProgressVisibility() throws Exception {
         String customer=create().path("id").asText(),path="/customers/"+customer;
         call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name")),null);

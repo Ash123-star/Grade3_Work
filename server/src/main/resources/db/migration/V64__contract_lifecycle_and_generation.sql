@@ -1,3 +1,4 @@
+ALTER TABLE employee_contracts ADD CONSTRAINT employee_contracts_company_id_unique UNIQUE(company_id,id);
 ALTER TABLE employee_contract_drafts
     ADD COLUMN status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','READY_TO_SIGN','SIGNED','ENDED','VOID')),
     ADD COLUMN term_type text,
@@ -28,3 +29,6 @@ CREATE TABLE employee_contract_generations (
     FOREIGN KEY(company_id,pdf_id) REFERENCES attachments(company_id,id),
     CHECK((state='READY')=(docx_id IS NOT NULL AND pdf_id IS NOT NULL))
 );
+CREATE INDEX employee_contract_generation_docx ON employee_contract_generations(docx_id) WHERE docx_id IS NOT NULL;
+CREATE INDEX employee_contract_generation_pdf ON employee_contract_generations(pdf_id) WHERE pdf_id IS NOT NULL;
+CREATE INDEX employee_contract_generation_queue ON employee_contract_generations(state,updated_at);

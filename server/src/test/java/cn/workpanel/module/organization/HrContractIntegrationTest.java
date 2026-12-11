@@ -22,6 +22,26 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
  @org.junit.jupiter.api.AfterEach void releaseAdmin(){db.update("UPDATE users SET account=? WHERE id=?","org-"+admin,admin);}
  void oldGrant(String who,String level){db.update("INSERT INTO hr_grants(company_id,user_id,access) VALUES (?,?,?)",company,who,level);}
  @Autowired ContractReminders reminders;
+ @Test void configuredFallbackRestoresSameNonCrmRequestWithoutChangingItsCandidate()throws Exception {
+  db.update("DELETE FROM reporting_relations WHERE company_id=? AND employee_id=?",company,admin);
+  String request=call(200,"POST","/organization/users/"+employee+"/revisions",admin,
+    Map.of("version",1,"reason","后备审核验收","name","等待后备审批")).path("id").asText();
+  assertEquals(0,call(200,"GET","/reviews/"+request,admin,null).path("steps").size());
+  String path="/admin/employees/"+admin+"/review-fallback";
+  call(403,"GET",path,employee,null);
+  call(400,"PUT",path,admin,Map.of("reviewerId",admin,"version",0,"reason","禁止自审"));
+  call(400,"PUT",path,admin,Map.of("reviewerId",employee,"version",0,"reason","不能选择无管理资格员工"));
+  call(400,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","管理员身份本身不构成业务上级资格"));
+  db.update("UPDATE users SET business_position='GENERAL_MANAGER' WHERE id=?",reviewer);
+  call(404,"PUT",path,admin,Map.of("reviewerId",foreign,"version",0,"reason","不能跨公司"));
+  call(200,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","配置明确的后备负责人"));
+  call(409,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","旧版本不能覆盖"));
+  var current=call(200,"GET","/reviews/"+request,admin,null);
+  assertEquals(reviewer,current.path("steps").get(0).path("reviewer_id").asText());
+  assertNotEquals("等待后备审批",db.one("SELECT name FROM users WHERE id=?",employee).get("name"));
+  call(200,"POST","/reviews/"+request+"/decision",reviewer,Map.of("approve",true,"expectedVersion",1));
+  assertEquals("等待后备审批",db.one("SELECT name FROM users WHERE id=?",employee).get("name"));
+ }
  @Autowired cn.workpanel.module.message.application.MessageApplicationService messages;
  @org.junit.jupiter.api.AfterEach void closeEvents(){db.update("UPDATE outbox_events SET delivered_at=now() WHERE company_id=?",company);}
 

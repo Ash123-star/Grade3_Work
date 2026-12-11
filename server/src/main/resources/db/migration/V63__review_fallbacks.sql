@@ -14,7 +14,7 @@ CREATE FUNCTION effective_review_manager(tenant text, applicant text) RETURNS te
         UNION ALL
         SELECT m.id,1 priority FROM review_fallbacks f JOIN users m ON m.company_id=f.company_id AND m.id=f.reviewer_id
         WHERE f.company_id=tenant AND f.applicant_id=applicant AND m.id<>applicant
-          AND m.role IN ('ADMIN','FOUNDER','DIRECTOR','LEADER') AND m.status='ACTIVE' AND NOT m.must_change_password
+          AND (m.role IN ('FOUNDER','DIRECTOR','LEADER') OR m.business_position IN ('GENERAL_MANAGER','DEPUTY_GENERAL_MANAGER')) AND m.status='ACTIVE' AND NOT m.must_change_password
           AND NOT EXISTS (WITH RECURSIVE chain(id,path) AS (
               SELECT manager_id,ARRAY[employee_id,manager_id] FROM reporting_relations WHERE company_id=tenant AND employee_id=m.id
               UNION ALL SELECT r.manager_id,c.path||r.manager_id FROM reporting_relations r JOIN chain c ON r.employee_id=c.id

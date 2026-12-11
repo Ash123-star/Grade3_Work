@@ -97,6 +97,8 @@ public class CustomerSharingService {
         boolean legacy=!founder&&sharing.legacyAccess(a,id);
         result.put("canEditProfile",founder);
         result.put("canAppendProgress",founder||legacy||editable.stream().anyMatch(CustomerSharing::allowsFollowup));
+        result.put("canReadParticipations",founder||resources.stream().anyMatch(CustomerSharing::allowsFollowup));
+        result.put("canRegisterParticipation",founder||editable.stream().anyMatch(CustomerSharing::allowsFollowup));
         result.put("canProposeEntry",founder||legacy||editable.contains("collection:entries"));
         var profile=customers.get(a,id);
         result.put("expectedVersion",profile.get("version"));

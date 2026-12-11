@@ -2,23 +2,33 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
-## 二期剩余项核对（2026-12-10，未完成云端验收）
+## 二期剩余项修复与本地验收（2026-12-11，Issue #130）
 
-依据用户提供的二期开发方案与《测试结果与规划差异》，本轮跳过已记录通过的 A01 标准导入、A02 导出/重放及模拟器绑定订单回查、已测输入边界与登录必填项。方案以前部业务修订为准，建议项不作为已确认需求失败。核对基线为 `e05e6489b0392e34ce4404e1793a6f3226e402e0`；工作区另有用户暂存的表单、锁文件及认证测试修改，未提交或推送。
+对照用户提供的二期方案与《测试结果与规划差异》，跳过已签收的A01/A02云端页面操作、已测文件边界和登录必填；本次修复涉及的模块另作回归。用户已将范围限定为仓库代码，云端部署由其他人员负责。修复基于用户推送的`68dce9a6388823b7dabb58f335af377a9b4e09e7`继续；原表单、锁文件及认证测试已在该WIP基线中保留。本节不把原云端账号权限阻塞写成已解除。
 
-| 剩余项目 | 本轮证据与结论 |
+| 项目 | 当前代码与验收边界 |
 | --- | --- |
-| A03–A05 会员入账、流水、冲正；普通员工扣款 | 用户指定继续验收 `https://39.96.84.51:8443/`。浏览器窗口能被列出，但首次捕获和重新识别窗口后捕获均失败：`could not capture accessibility state for browser window 1509404`。没有读到页面、确认当前会话或执行云端业务操作；附件记录的权限阻塞尚未复验，不能认定已解除或仍然复现。 |
-| D04 参与与扣款联合登记 | 本地已新增客户跟进中的员工登记入口与可选消费表单，调用既有联合接口；未扣款的管理角色旧入口兼容保留。CRM分析退出0、HTTP夹具16/16通过，新增用例覆盖无效金额拦截和联合提交失败同键重试。隔离Docker PostgreSQL16专项 `CommerceIntegrationTest` 17/17，退出0并成功打包：80余额扣12.50余67.50、重复提交仅一笔、余额不足整笔回滚、失权重放403。数据库日志 `output/phase2-fixes/backend.log`。先前39项专项通过是新增测试前的后端基线；新增测试首次编译因遗漏HashMap导入失败，修正后取得上述17项通过结果。不是云端或真机验收；参与完整字段和正文审核尚未完成。 |
-| D02/D03 会员等级与入口 | 本地 `CommerceView.vue` 已移除会员等级表头及单元格；`npm.cmd run build` 退出 0，类型检查和生产构建通过，`git diff --check` 退出 0。尚未部署或执行本轮云端 UI 复验。经营概览、商城会员、文件导入等入口仍在；入口收敛属于建议项，未以此判业务失败。 |
-| D05 普通员工修改参与内容 | `OfflineDeliveryService.submit` 先调用 operator，`ReviewPolicy` 的操作员仍要求 ACTIVE ADMIN/FOUNDER。普通员工的旧修改链未覆盖规划建议；本轮未做云端提单。 |
-| D06 参与记录字段 | `CustomerParticipationService` 的允许字段仅含 activityId、kind、title、businessDate、ownerId、participants，尚无地点、实际结果及附件字段。源码模型未覆盖规划；活动可选已有实现，不要求恢复旧方案的活动必选。 |
-| D07 合同生成与状态 | `ContractDraftController` 仅提供 GET/PUT 草稿；关联 tasks 3.2 仍未完成。草稿已有历史验证，不重复测试；同版 DOCX/PDF、生成失败重试及签署状态不能签收。 |
-| D08 非 CRM 后备审核人 | `ReviewRoutingService` 已有组织变更恢复、定时恢复及异常记录；默认非 CRM 选人仍调用 `directManager`。不把整个恢复机制判为缺失；独立后备配置与正式账号运行仍待验收，属于建议项。 |
-| 限时共享、旧附件失权、客户审核链、关联任务及活动权限 | 现有隔离测试记录继续保留；本轮未运行正式岗位与云端链路，不新增通过结论。 |
-| 私有 OSS、实体 Android 与锁屏通知 | 本轮未取得运行证据，保持待验收。 |
+| D02 会员等级 | Web等级列已移除；移动旧会员仅回读，移除等级及绑定/编辑入口。保留来源快照和旧接口兼容，不删旧数据。 |
+| D04 联合登记 | 手机接入参与+可选消费的单次提交，正数金额/数量、上传失败重试及同内容同键重试通过；真库验证80扣12.50余67.50、余额不足整体回滚、同键不重复扣款、失权重放拒绝。 |
+| D05 修改与回读 | 普通员工从客户详情回读本人参与记录，提交PARTICIPATION_UPDATE后原值不变；按客户服务团队批准、失权拒绝及记录中的待审/撤回入口通过。不把旧交付独立审批冒充客户正文审核。 |
+| D06 参与详情与附件 | V62保存地点/实际结果/专用附件；验证失败整笔回滚、文件不得跨公司或跨业务复用、原上传者撤权拒绝及清理保护；手机表单和本人参与过滤已验证。 |
+| D07 合同 | V64同版DOCX/PDF持久生成、存储失败显式重试、状态完整性校验、签署附件人工确认、已签不可覆盖、终止留版本及新建修订通过。已核对中文PDF渲染，输出位于`output/contract-rendering/`；生成不是签署。 |
+| D08 后备审核 | V63显式配置、配置版本与原因、普通ADMIN不自动具业务资格、自审/跨公司拒绝、恢复原待分派申请通过。客户/成员/交付专用路由保留，配置不授予额外业务写权限。 |
+| D01及外部验收 | 指定管理账号的严格判定未放宽；云端账号映射、生产私有OSS、实体机及锁屏通知未在本轮验收。D03信息结构收敛仍为单独的体验建议，本轮未重构主导航。 |
 
-环境：初检时Docker Linux引擎命名管道不存在，用户启动后已恢复；引擎29.8.2，使用本地数据库运行时与Maven/Java21镜像进行隔离测试，未连接生产库。用户随后明确本轮只修改仓库，由其他人员部署；云端账号配置和真机签收不在本轮范围。联合登记增量的OpenSpec严格校验54/54、退出0；只勾选具备本轮运行证据的7.6。参与完整字段、正文审核和合同生成仍未完成。工作区另有用户暂存修改，未提交或推送。
+本机Windows，Docker29.8.2、隔离PostgreSQL16.15/Redis/Neo4j、Maven3.9.9/Java21镜像及`D:/flutter`。证据均在Git忽略的`output/phase2-fixes/`；全程未连接云端业务库或签署真实合同。
+
+| 命令与结果 | 证据和限制 |
+| --- | --- |
+| `scripts/test-backend.ps1 -DockerMaven -Tests CommerceIntegrationTest,CustomerIntegrationTest,DeliveryIntegrationTest,HrContractIntegrationTest,ContractDraftMigrationTest,ContractLifecycleIntegrationTest,ContractLifecycleTest,ReviewIntegrationTest,OssStorageIntegrationTest`：退出0，82项通过、无跳过 | `backend-final.log`。后续参与回读/待审增量另跑Customer/Delivery/Commerce专项47/47，退出0，见`participation-final.log`；不是82+47个独立用例。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests ContractLifecycleIntegrationTest`：退出0，3/3 | `openapi-check.log`；导出并核对运行时OpenAPI新路径及PARTICIPATION_UPDATE说明。静态快照只同步相关差异，未无关重排旧接口。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests ContractDraftMigrationTest`：退出0，1/1 | `migration-final.log`；V57→58补缺及含历史合同、草稿和参与数据的V61→64升级，原附件/日期/正文保持，升级后启用员工仍建草稿。 |
+| Web `npm.cmd run build`；`npx.cmd playwright test --config playwright.admin.config.ts hr.spec.ts console.spec.ts activities.spec.ts --workers=2`：均退出0，70/70 | `web-build-final.log`、`web-final.log`，1440px/390px，包含生成失败重试、待签/签署区分及后备配置。页面HTTP使用契约夹具，非云端UI签收。 |
+| Flutter CRM分析退出0；`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart test/crm_release_entry_test.dart`：退出0，22/22 | `flutter-analyze-final.log`、`flutter-final.log`，含上传重试、参与回读/提审/撤回及旧会员只读；这是客户端契约夹具。 |
+| `openspec.cmd validate --all --strict`：退出0，54/54；`git diff --check`：退出0 | `openspec-final.log`。保留云端、正式OSS和Android设备/打包的未完成任务，不归档全部change。 |
+| 非Mock Android调试APK构建：退出1，未生成本轮APK | `android-build.log`：Gradle下载PKIX证书链错误；仅对进程使用Windows现有信任库重试仍失败，见`android-build-system-trust.log`。未关闭TLS验证或修改系统信任设置，不把Dart测试通过当作Android打包通过。 |
+
+安全/隐私证据包括实时客户范围、附件失权和指定管理账号；可靠性证据包括联合事务、幂等、失败重试及不可变合同历史。合同对象存储使用显式端口替身，OSS专项使用本机测试端口，不代表生产供应商已验收。早期失败（新测试状态码、夹具清理和标签匹配）保留在`backend-complete.log`、`web-tests.log`，修正后以上述复验为准；原型、任务勾选和历史通过不能替代外部环境验收。
 
 ## 客户授权与审核修订（2026-12-06，Issue #130）
 

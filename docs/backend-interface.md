@@ -1,4 +1,4 @@
-> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 按本文线下业务章节执行独立审批，创始人不得免审或自审。部门经理仅由当前有效直属上级审批，其他创始人不可代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
+> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 按本文线下业务章节执行独立审批，创始人不得免审或自审。非CRM申请优先当前有效直属上级，缺失时仅可采用指定管理账号显式配置的有业务资格后备，其他人员不可自行代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
 
 # 后端接口文档
 
@@ -7,6 +7,12 @@
 `GET /api/customers/discovery` 是同公司有效员工的名称目录，仅投影 `id` 和 `name`；不更改正常 `/customers` 的可见客户。客户下的 `service-team` 由创始人查询和按独立团队版本保存，`sharing` 新增带生效时间、可选结束时间和资源范围的授权，旧 `grants` 契约保留。`access-requests` 仅申请读取，不授予写入或消费能力；新增命令使用 `Idempotency-Key`。审批按服务团队与当前权限单级分派，版本冲突须重新核对。
 
 `GET /api/reviews/routing-incidents?cursor=0&limit=20` 仅向配置的本公司有效 Web 管理账号返回待配置摘要，不返回客户名称、申请内容、理由或联系方式。处理关系修复后重用原申请；重建审核步骤不表示批准，也不改变业务目标版本。
+
+指定管理账号可 `GET/PUT /api/admin/employees/{applicant}/review-fallback`。GET 未配置返回 `{reviewerId:"",version:0}`；PUT 提交 `{reviewerId,version,reason}`，空编号取消后备，旧版本409，跨公司404、自审/无业务管理资格400、非指定账号403。只在有效直属审核人缺失时采用显式后备，不改变客户服务团队、成员确认、交付专门审批或任务参与者确认；不会赋予候选人原本没有的业务写权限。配置变更同事务恢复原待分派申请，不自动批准。业务职位与系统角色分开：普通 ADMIN 身份本身不提供后备审核资格。
+
+客户参与登记沿用 `POST /api/customers/{customer}/participations`，必填 `Idempotency-Key`，body 为 `{participation,debit?}`。participation 含 kind/title/businessDate/ownerId/participants、可选 activityId、location（≤500字）、outcome（≤4000字）、attachmentIds（最多5份本人未占用的私有上传）。地点/结果/附件与可选扣款同事务保存；无效文件或不足余额不留下半条记录。附件回读必须仍有客户服务范围；普通员工另须为负责人或参与者，上传者不能绕过撤权，其他业务不得重用、清理不得误删。`GET /offline-deliveries/{id}` 返回这些字段和受保护附件元数据。
+
+普通员工修改参与正文使用现有客户 `POST /api/customers/{customer}/change-requests`：`{changeType:"PARTICIPATION_UPDATE",deliveryId,expectedVersion,reason,changes}`，Idempotency-Key 必填，成功202，客户为审核目标、expectedVersion为参与记录版本。只允许当前有服务范围且本人参与的记录，changes 仅含 kind/title/businessDate/ownerId/participants/location/outcome，附件关联保持不变；禁止更改类型或已绑定活动的名称/日期。按客户服务团队单级审核，批准前原值不变；自审403、失权403、旧版本409，修改事实不会重复扣款。
 
 ## OSS文件与公开素材
 
@@ -315,6 +321,10 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 `/api/hr` 保留。GET `/me`、`/employees?cursor=0&limit=100`、`/contracts?cursor=0&limit=20`、`/contracts/{id}`、`/contracts/{id}/history`、`/reminders`，以及合同、职责写入和 POST `/reminders/run` 均只限同公司、在职、已完成首次改密且匹配 `ADMIN_ACCOUNT` 的管理员。无有效配置默认拒绝。`PUT /grants/{id}` 已停用，对有效请求返回 403，不写历史授权。
 合同写入：employeeId/title/startsOn/endsOn/attachmentId/version；新建 version=0，更新须传当前版本。日期 YYYY-MM-DD；可省略 `recipients`，旧客户端只兼容单元素数组 `[当前管理账号ID]`，其他值 400。职责写入 duties/version。401 认证、403 无权、404 对象不可见/不存在、400 输入错误、409 版本冲突。附件沿用 `/api/attachments/{id}`，合同权限优先于原上传者权限。
 
-初始未签草稿：员工目录额外返回可空 `contract_draft_version`。指定管理账号通过 `GET /api/hr/employees/{id}/contract-draft` 获取 `employee_id/status=DRAFT/version/template_version/fields`。`PUT` 传 `{version,fields}`，仅更改提供的字段（`employer/employee/term/work/hours/pay/benefits/protection/termination/additional`，每项最多 4000 字）；同版同值不产生新版本，旧版 409。草稿不等于签署，不进入归档列表或到期提醒；已有归档不因 V58 补建草稿。
+初始未签草稿：员工目录额外返回可空 `contract_draft_version/contract_status`。指定管理账号通过 `GET /api/hr/employees/{id}/contract-draft` 获取 `employee_id/status/version/template_version/fields` 及期限、签署日期、归档引用。`PUT` 传 `{version,fields}`，仅在DRAFT状态修改提供的字段（`employer/employee/term/work/hours/pay/benefits/protection/termination/additional`，每项最多4000字，拒绝非法控制字符）；同版同值不产生新版本，旧版409，待签须先退回草稿，已签不可覆盖。已有归档不因V58补建草稿。
+
+`POST /api/hr/employees/{id}/contract-draft/status` 提交 `{version,status,reason,...}`，以版本防重，无独立幂等键：DRAFT→READY_TO_SIGN 要求除additional外的条款非空及 termType（FIXED/INDEFINITE/TASK）、startsOn，固定期限另填 endsOn；非固定期限不填结束日。READY_TO_SIGN→SIGNED 必须提供独立上传 attachmentId、非未来 signedOn 和 confirmSigned=true，才建立私有归档；生成PDF不改变签署状态。SIGNED→ENDED 保留归档版本历史并停止后续到期扫描；SIGNED/ENDED/VOID 新建DRAFT须显式 newAgreement=true，不覆盖旧版及签署附件。READY_TO_SIGN 可退回DRAFT，DRAFT/READY_TO_SIGN可VOID。非法输入400、越权403、非法转换/版本冲突409，所有操作限本公司指定管理账号。
+
+合同文件：`POST /api/hr/employees/{id}/contract-draft/generation` 传 `{version}`，将已保存的不可变版本入持久队列，同版本唯一，FAILED重试复用该任务；`GET .../generation?version=N` 返回 NOT_REQUESTED/QUEUED/RUNNING/READY/FAILED。后台10秒扫描，一批最多4项，运行租约15分钟后可恢复；DOCX/PDF同时成功才READY，失败不阻塞档案且不返回半成品。`GET .../generation/{version}/{docx|pdf}` 实时校验指定管理账号并禁止缓存，未就绪409；两种格式使用同一模板与字段快照，半填文本明确标草稿，旧版可回读。生成文件保存在现有私有OSS，原上传者失权同样拒绝，不能作为任务或头像重用。
 
 员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；附件不可替换，续签附件须新建合同。提醒列表返回当前管理账号本人最新100条合同提醒，不按历史接收人分派。POST提醒扫描仅处理本公司当天30/7/0节点，重复调用去重，不补发错过的历史节点。写接口不自动重试。

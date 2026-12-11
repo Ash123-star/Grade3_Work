@@ -39,7 +39,7 @@ public class CustomerProgressAttachmentRepository {
             if(f.get("task_id")!=null||f.get("expires_at")!=null
                 ||bound(a.company(),id)
                 ||db.count("SELECT count(*) FROM attachment_bindings WHERE attachment_id=?",id)>0
-                ||db.count("SELECT count(*) FROM employee_contracts WHERE attachment_id=?",id)>0
+                ||db.count("SELECT count(*) FROM (SELECT attachment_id FROM employee_contracts UNION ALL SELECT docx_id FROM employee_contract_generations UNION ALL SELECT pdf_id FROM employee_contract_generations) contract_files WHERE attachment_id=?",id)>0
                 ||db.count("SELECT count(*) FROM generated_files WHERE attachment_id=?",id)>0
                 ||db.count("SELECT count(*) FROM users WHERE company_id=? AND profile->>'avatarAttachmentId'=?",a.company(),id)>0)
                 throw new ApiError(409,"ATTACHMENT_BOUND","附件已占用或不是可关联的私有上传文件");

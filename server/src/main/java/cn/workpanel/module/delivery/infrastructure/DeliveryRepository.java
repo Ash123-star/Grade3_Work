@@ -81,6 +81,10 @@ public class DeliveryRepository {
             args.add(employee);
         }
         if (pendingOnly) where += " AND d.delivery_status='PENDING'";
+        if(!cn.workpanel.module.delivery.domain.DeliveryPolicy.isCompanyReader(a)) {
+            where+=" AND (d.owner_id=? OR EXISTS(SELECT 1 FROM offline_delivery_participants self WHERE self.company_id=d.company_id AND self.delivery_id=d.id AND self.employee_id=?))";
+            args.add(a.id());args.add(a.id());
+        }
         if (!"FOUNDER".equals(a.role())) {
             where += " AND " + scopedRead("d");
             args.add(a.id());
@@ -123,6 +127,14 @@ public class DeliveryRepository {
                 FROM review_requests r JOIN users u ON u.company_id=r.company_id AND u.id=r.applicant_id
                 WHERE r.company_id=? AND r.target_id=? AND r.kind='OFFLINE_DELIVERY' AND r.status='PENDING'
                 """, a.company(), id).stream().findFirst();
+    }
+    public Optional<Map<String,Object>> pendingCustomerEdit(Actor a,String delivery) {
+        return db.rows("""
+            SELECT id,'EDIT' AS action,'CUSTOMER' AS kind,true AS "canWithdraw",true AS "canOpen"
+            FROM review_requests WHERE company_id=? AND applicant_id=? AND kind='CUSTOMER_ENTRY_UPDATE'
+              AND candidate->>'changeType'='PARTICIPATION_UPDATE' AND candidate->>'deliveryId'=? AND status='PENDING'
+            ORDER BY created_at DESC LIMIT 1
+            """,a.company(),a.id(),delivery).stream().findFirst();
     }
 
     public Map<String,Object> activeActivity(Actor a,String id){

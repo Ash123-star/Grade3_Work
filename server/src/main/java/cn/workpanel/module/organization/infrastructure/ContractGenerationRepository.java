@@ -32,7 +32,16 @@ public class ContractGenerationRepository {
     public Actor requester(Map<String,Object> job){return Actor.from(db.one("SELECT * FROM users WHERE company_id=? AND id=?",job.get("company_id"),job.get("requested_by")));}
     public void finish(Map<String,Object> job,String docx,String pdf){
         for(String id:new TreeSet<>(List.of(docx,pdf)))
-            db.one("SELECT id FROM attachments WHERE company_id=? AND id=? AND storage_state='READY' AND expires_at IS NULL FOR UPDATE",job.get("company_id"),id);
+            db.one("""
+                SELECT id FROM attachments f WHERE company_id=? AND id=? AND storage_state='READY' AND expires_at IS NULL AND task_id IS NULL
+                AND NOT EXISTS(SELECT 1 FROM attachment_bindings b WHERE b.company_id=f.company_id AND b.attachment_id=f.id)
+                AND NOT EXISTS(SELECT 1 FROM customer_progress_attachments b WHERE b.company_id=f.company_id AND b.attachment_id=f.id)
+                AND NOT EXISTS(SELECT 1 FROM customer_participation_attachments b WHERE b.company_id=f.company_id AND b.attachment_id=f.id)
+                AND NOT EXISTS(SELECT 1 FROM employee_contracts b WHERE b.company_id=f.company_id AND b.attachment_id=f.id)
+                AND NOT EXISTS(SELECT 1 FROM generated_files b WHERE b.company_id=f.company_id AND b.attachment_id=f.id)
+                AND NOT EXISTS(SELECT 1 FROM users u WHERE u.company_id=f.company_id AND u.profile->>'avatarAttachmentId'=f.id)
+                FOR UPDATE
+                """,job.get("company_id"),id);
         Db.conflict(db.update("""
             UPDATE employee_contract_generations SET state='READY',docx_id=?,pdf_id=?,error_code=NULL,updated_at=now()
             WHERE company_id=? AND employee_id=? AND version=? AND lease=? AND state='RUNNING'

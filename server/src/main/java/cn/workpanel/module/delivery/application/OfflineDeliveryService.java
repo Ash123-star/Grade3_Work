@@ -52,7 +52,9 @@ public class OfflineDeliveryService {
             throw ApiError.bad("INVALID_FILTER", "请选择一个客户或员工");
         }
         if (!DeliveryPolicy.isCompanyReader(actor)) {
-            if (!customer.isEmpty() || !actor.id().equals(employee)) throw ApiError.forbidden();
+            if (!customer.isEmpty()) {
+                if(sharing.grants(actor,customer).stream().noneMatch(cn.workpanel.module.customer.domain.CustomerSharing::allowsFollowup))throw ApiError.forbidden();
+            }else if(!actor.id().equals(employee))throw ApiError.forbidden();
         }
         return repo.list(actor, customer, employee, pendingOnly, cursor, limit);
     }
@@ -71,6 +73,7 @@ public class OfflineDeliveryService {
             if (!participating) throw ApiError.forbidden();
             result.put("canRequestEdit",sharing.editable(actor,Db.str(result,"customerId")).stream()
                 .anyMatch(cn.workpanel.module.customer.domain.CustomerSharing::allowsFollowup));
+            repo.pendingCustomerEdit(actor,id).ifPresent(review->result.put("pendingReview",review));
             return result;
         }
         repo.pending(actor, id).ifPresent(pending -> {
@@ -125,6 +128,8 @@ public class OfflineDeliveryService {
         String hash = repo.hash(List.of("CHANGE", id, action, version, reason, normalized));
         repo.lockKey(actor, key);
         return repo.replay(actor, key, hash).orElseGet(() -> {
+            var original=repo.get(actor,id,false);
+            repo.customer(actor,Db.str(original,"customerId"),true);
             var current = repo.get(actor, id, true);
             if (!Objects.equals(version, current.get("version"))) throw ApiError.conflict();
             if (repo.pending(actor, id).isPresent()) {

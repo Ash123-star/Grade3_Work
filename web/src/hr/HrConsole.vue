@@ -10,6 +10,7 @@ const staffSearch=ref(''), contractSearch=ref('');
 const uploadKey=ref(0);
 const draft=ref<{employee_id:string;version:number;fields:Record<string,string>}|null>(null);
 const latestDraft=ref<typeof draft.value>(null);
+const generation=ref<{state:string;errorCode?:string}|null>(null);
 class HrRequestError extends Error { constructor(readonly status:number,message:string){super(message)} }
 const reminders=ref<Row[]>([]), selected=ref<Row|null>(null), history=ref<Row[]>([]);
 const detailHeading=ref<HTMLElement|null>(null), formHeading=ref<HTMLElement|null>(null);
@@ -18,7 +19,7 @@ let operation: AbortController | undefined;
 let detailTrigger: HTMLElement | undefined;
 let editTrigger: HTMLElement | undefined;
 let mounted = true;
-function closeDraft(){draft.value=null;latestDraft.value=null;}
+function closeDraft(){draft.value=null;latestDraft.value=null;generation.value=null;}
 function clearPrivate(){capability.value=null;people.value=[];contracts.value=[];reminders.value=[];selected.value=null;closeDraft();history.value=[];detailTrigger=undefined;cursor.value=0;total.value=0;reset();}
 async function request<T>(path:string, init:RequestInit, decode:(response:Response)=>Promise<T>):Promise<T>{
   const signal=operation!.signal;
@@ -63,7 +64,26 @@ function daysLabel(end:string){
 }
 function scan(){void act(async()=>{const r=await api('/hr/reminders/run','POST');await load();message.value=`扫描完成，新增 ${r.queued} 条提醒`})}
 function draftPath(employee:string){return '/hr/employees/'+encodeURIComponent(employee)+'/contract-draft';}
-function openDraft(employee:string){void act(async()=>{draft.value=await api(draftPath(employee));});}
+function openDraft(employee:string){void act(async()=>{draft.value=await api(draftPath(employee));generation.value=null;});}
+function generateContract(version:number){void act(async()=>{if(draft.value)generation.value=await api(draftPath(draft.value.employee_id)+'/generation','POST',{version});});}
+function refreshGeneration(version:number){void act(async()=>{if(draft.value)generation.value=await api(draftPath(draft.value.employee_id)+'/generation?version='+version);});}
+function downloadContract(version:number,format:string){void act(async()=>{
+  if(!draft.value)return;
+  const blob=await request(draftPath(draft.value.employee_id)+`/generation/${version}/${format}`,{},r=>r.blob());
+  const url=URL.createObjectURL(blob);try{const link=document.createElement('a');link.href=url;link.download=`contract-v${version}.${format}`;link.click();}finally{URL.revokeObjectURL(url);}
+});}
+function transitionContract(command:Record<string,unknown>){void act(async()=>{
+  if(!draft.value)return;
+  const {signature,...body}=command;
+  if(command.status==='SIGNED'){
+    if(!(signature instanceof File)||!signature.size||signature.size>10*1024*1024)throw new Error('请选择不超过10MB的签署附件');
+    const data=new FormData();data.append('file',signature);
+    const uploaded=await request('/attachments',{method:'POST',body:data},r=>r.json());body.attachmentId=uploaded.id;
+  }
+  const path=draftPath(draft.value.employee_id);
+  try{draft.value=await api(path+'/status','POST',body);latestDraft.value=null;generation.value=null;message.value='合同状态已更新';}
+  catch(e){if(e instanceof HrRequestError&&e.status===409)latestDraft.value=await readDraft(path);throw e;}
+});}
 async function readDraft(path:string){
   try{return await api(path);}
   catch(e){if(e instanceof HrRequestError && e.status===404)closeDraft();throw e;}
@@ -71,7 +91,7 @@ async function readDraft(path:string){
 function saveDraft(fields:Record<string,string>,version:number){void act(async()=>{
   if(!draft.value)return;
   const path=draftPath(draft.value.employee_id);
-  try{draft.value=await api(path,'PUT',{version,fields});}
+  try{draft.value=await api(path,'PUT',{version,fields});generation.value=null;}
   catch(e){
     if(e instanceof HrRequestError && e.status===404)closeDraft();
     if(!(e instanceof HrRequestError) || e.status!==409)throw e;
@@ -139,9 +159,12 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     <p class="hr-meta">部门：{{ p.department_name || '未分配' }} · 岗位：{{ ({NONE:'未设置',GENERAL_MANAGER:'总经理',DEPUTY_GENERAL_MANAGER:'副总经理'} as Record<string,string>)[p.business_position] ?? p.business_position }}</p>
     <label>工作职责<textarea v-model="p.duties" :readonly="!capability.manage || busy" maxlength="4000"/></label>
     <button v-if="capability.manage" :disabled="busy" @click="duties(p)">保存职责</button>
-    <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">填写合同草稿</button>
+    <p v-if="p.contract_status" class="hr-meta">合同状态：{{({DRAFT:'草稿',READY_TO_SIGN:'待签署',SIGNED:'已签署',ENDED:'已终止',VOID:'已作废'} as Record<string,string>)[p.contract_status]}}</p>
+    <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">{{!p.contract_status || p.contract_status==='DRAFT'?'填写合同草稿':'查看合同文本'}}</button>
     <ContractDraftEditor v-if="draft?.employee_id===p.id && draft" :key="`${p.id}:${draft.version}`"
-      :draft="draft" :latest="latestDraft" :busy="busy" @save="saveDraft" @close="closeDraft" @compared="latestDraft=null;error=''"/>
+      :draft="draft" :latest="latestDraft" :busy="busy" :generation="generation"
+      @save="saveDraft" @close="closeDraft" @compared="latestDraft=null;error=''"
+      @transition="transitionContract" @generate="generateContract" @refresh-generation="refreshGeneration" @download="downloadContract"/>
   </article>
   </div>
 </section>
@@ -166,8 +189,8 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     </fieldset>
   </form>
 </dialog>
-<section v-if="selected" class="hr-panel hr-detail-panel"><div class="hr-panel-head"><h2 ref="detailHeading" tabindex="-1">合同详情：{{selected.title}}</h2><span class="hr-pill">v{{selected.version}}</span></div><p class="hr-meta">{{selected.starts_on}} 至 {{selected.ends_on}}</p><button :disabled="busy" @click="download(selected)">下载此合同</button><h3>修订记录</h3><p v-for="v in history" :key="v.version" class="hr-history-row">版本 {{v.version}} · {{v.snapshot.title}} · {{v.snapshot.starts_on}} 至 {{v.snapshot.ends_on}}</p><button :disabled="busy" @click="closeDetail">关闭详情</button></section>
-<section class="hr-panel"><div class="hr-panel-head"><h2>已归档合同（{{total}}）</h2><input v-model.trim="contractSearch" class="hr-filter" type="search" aria-label="筛选已归档合同" placeholder="按合同名称或员工筛选…"></div><p v-if="!contracts.length" class="hr-muted">暂无合同</p><div v-else class="hr-card-grid"><article v-for="c in contracts.filter(item => !contractSearch || `${item.title ?? ''}${item.employee_name ?? ''}`.toLowerCase().includes(contractSearch.toLowerCase()))" :key="c.id"><h3>{{c.title}}</h3><p class="hr-meta">{{c.employee_name}} · {{String(c.starts_on).slice(0,10)}} 至 {{String(c.ends_on).slice(0,10)}}</p><div class="hr-card-actions"><button :disabled="busy" @click="view(c.id,$event)">查看详情</button><button :disabled="busy" @click="download(c)">下载合同</button><button v-if="capability.manage" :disabled="busy" @click="edit(c,$event)">修订</button></div></article></div><div class="hr-pager"><button :disabled="busy||cursor===0" @click="page(-20)">上一页</button><button :disabled="busy||cursor+20>=total" @click="page(20)">下一页</button></div></section>
+<section v-if="selected" class="hr-panel hr-detail-panel"><div class="hr-panel-head"><h2 ref="detailHeading" tabindex="-1">合同详情：{{selected.title}}</h2><span class="hr-pill">v{{selected.version}}</span></div><p class="hr-meta">{{selected.starts_on}} 至 {{selected.ends_on || '无固定结束日期'}}</p><button :disabled="busy" @click="download(selected)">下载此合同</button><h3>修订记录</h3><p v-for="v in history" :key="v.version" class="hr-history-row">版本 {{v.version}} · {{v.snapshot.title}} · {{v.snapshot.starts_on}} 至 {{v.snapshot.ends_on || '无固定结束日期'}}</p><button :disabled="busy" @click="closeDetail">关闭详情</button></section>
+<section class="hr-panel"><div class="hr-panel-head"><h2>已归档合同（{{total}}）</h2><input v-model.trim="contractSearch" class="hr-filter" type="search" aria-label="筛选已归档合同" placeholder="按合同名称或员工筛选…"></div><p v-if="!contracts.length" class="hr-muted">暂无合同</p><div v-else class="hr-card-grid"><article v-for="c in contracts.filter(item => !contractSearch || `${item.title ?? ''}${item.employee_name ?? ''}`.toLowerCase().includes(contractSearch.toLowerCase()))" :key="c.id"><h3>{{c.title}}</h3><p class="hr-meta">{{c.employee_name}} · {{String(c.starts_on).slice(0,10)}} 至 {{c.ends_on ? String(c.ends_on).slice(0,10) : '无固定结束日期'}}</p><div class="hr-card-actions"><button :disabled="busy" @click="view(c.id,$event)">查看详情</button><button :disabled="busy" @click="download(c)">下载合同</button><button v-if="capability.manage && (!c.lifecycle_state || c.lifecycle_state === 'LEGACY')" :disabled="busy" @click="edit(c,$event)">修订</button></div></article></div><div class="hr-pager"><button :disabled="busy||cursor===0" @click="page(-20)">上一页</button><button :disabled="busy||cursor+20>=total" @click="page(20)">下一页</button></div></section>
 </template></main></template>
 <style scoped>
 .contract-drawer{margin:0 0 0 auto;width:min(480px,100%);height:100dvh;max-height:100dvh;border:0;padding:24px}.contract-drawer::backdrop{background:#12282266}

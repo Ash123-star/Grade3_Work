@@ -37,7 +37,7 @@ public class ContractDraftService {
         var patch = new LinkedHashMap<String,String>();
         input.forEach((key, value) -> {
             if (!(key instanceof String name) || !FIELDS.contains(name)
-                || !(value instanceof String text) || text.length() > 4000 || text.indexOf('\0') >= 0)
+                || !(value instanceof String text) || text.length() > 4000 || text.matches("(?s).*[\\p{Cntrl}&&[^\\r\\n\\t]].*"))
                 throw ApiError.bad("INVALID_DRAFT_FIELDS", "合同草稿字段或长度不正确");
             patch.put(name, text.strip());
         });
@@ -82,6 +82,7 @@ public class ContractDraftService {
             hr.contractState(actor,archive,"SIGNED");hr.saveVersion(actor,archive,1,hr.contract(actor,archive,false));
         }else if(target.equals("ENDED")) {
             hr.contractState(actor,archive,"ENDED");
+            var ended=hr.contract(actor,archive,false);hr.saveVersion(actor,archive,((Number)ended.get("version")).intValue(),ended);
         }else if(target.equals("DRAFT")) {
             signed=null;archive=null;type="";start=null;end=null;
         }

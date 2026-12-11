@@ -57,6 +57,9 @@ class _Fixture {
   bool changeConflict = false, loseField = false;
   Map<String, dynamic>? memberValue;
   bool historyOnly = false;
+  bool readParticipations = false;
+  Map<String, dynamic>? legacyMember;
+  Map<String, dynamic>? participationRecord;
   final debitKeys = <String>[];
   final participationKeys = <String>[];
   Map<String, dynamic>? participationCommand;
@@ -127,7 +130,7 @@ class _Fixture {
               'version': version,
             },
           },
-          if (founder) 'membership': null,
+          if (founder) 'membership': legacyMember,
           if (founder) 'benefits': [],
           if (historyOnly) ...{
             'memberValueEnabled': true,
@@ -142,6 +145,8 @@ class _Fixture {
           'expectedVersion': version,
           'editableFields': editableOverride ?? (editable ? ['wechat'] : []),
           'canAppendProgress': canAppend,
+          'canRegisterParticipation': canAppend,
+          'canReadParticipations': readParticipations,
           'editableEntryIds': [],
           'editableContactIds': [if (profile.containsKey('contacts')) 'c1'],
           if (lifetimeSeconds != null) ...{
@@ -183,6 +188,38 @@ class _Fixture {
           return;
         }
         ok({'id': 'participation', 'transactionId': 'joint-debit'}, 201);
+        participationRecord = {
+          ...Map<String, dynamic>.from(
+            participationCommand!['participation'] as Map,
+          ),
+          'id': 'participation',
+          'customerId': 'c',
+          'customerName': '山海客户',
+          'customerStatus': 'ACTIVE',
+          'version': 1,
+          'ownerName': '本人',
+          'participantDetails': [],
+          'activityStatus': 'SCHEDULED',
+          'deliveryStatus': 'PENDING',
+          'canRequestEdit': true,
+        };
+      case ('GET', '/offline-deliveries'):
+        ok({
+          'items': [if (participationRecord != null) participationRecord],
+          'total': participationRecord == null ? 0 : 1,
+        });
+      case ('GET', '/offline-deliveries/participation'):
+        ok({
+          ...participationRecord!,
+          if (changeRequest != null && !withdrawn)
+            'pendingReview': {
+              'id': 'review',
+              'kind': 'CUSTOMER',
+              'action': 'EDIT',
+              'canWithdraw': true,
+              'canOpen': true,
+            },
+        });
       case ('POST', '/customers/c/change-requests'):
         changeKey = r.headers['Idempotency-Key'] as String?;
         changeKeys.add(changeKey!);
@@ -462,6 +499,62 @@ void main() {
       'user',
     );
     expect(fixture.debitKeys, isEmpty);
+  });
+  testWidgets('参与附件失败可重试，员工从客户回读并按客户审核链申请修改和撤回', (tester) async {
+    final fixture = _Fixture()..readParticipations = true;
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '业务');
+    expect(find.text('商城订单'), findsNothing);
+    await tap(tester, '登记线下业务');
+    await tap(tester, '业务类型');
+    await tap(tester, '沙龙');
+    await fill(tester, '业务标题', '参与记录验收');
+    await fill(tester, '地点（选填）', '合成会场');
+    await fill(tester, '实际结果／说明（选填）', '已完成服务');
+    await tap(tester, '选择业务日期');
+    await tap(tester, '确定');
+    await tap(tester, '选择业务负责人');
+    await tap(tester, '本人');
+    await tap(tester, '添加参与附件');
+    await tap(tester, '登记');
+    expect(fixture.participationKeys, isEmpty);
+    final retry = find.byTooltip('重试上传');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    await tap(tester, '登记');
+    await tap(tester, '登记');
+    final participation = fixture.participationCommand!['participation'] as Map;
+    expect(participation['location'], '合成会场');
+    expect(participation['outcome'], '已完成服务');
+    expect(participation['attachmentIds'], ['file']);
+    expect(find.text('参与记录验收'), findsWidgets);
+    await tap(tester, '修改资料');
+    await fill(tester, '业务标题', '拟修改参与内容');
+    await fill(tester, '申请理由', '请负责人核对');
+    await tap(tester, '提交审核');
+    expect(fixture.changeRequest!['changeType'], 'PARTICIPATION_UPDATE');
+    expect(fixture.changeRequest!['deliveryId'], 'participation');
+    expect((fixture.changeRequest!['changes'] as Map)['title'], '拟修改参与内容');
+    expect(find.text('修改资料待审，正式记录尚未改变。'), findsOneWidget);
+    await tap(tester, '撤回申请');
+    expect(fixture.withdrawn, isTrue);
+  });
+  testWidgets('旧会员仅回读，不展示等级或移动绑定入口', (tester) async {
+    final fixture = _Fixture(founder: true)
+      ..legacyMember = {
+        'mallMemberId': 'legacy-member',
+        'level': '金卡',
+        'status': 'ACTIVE',
+      };
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '会员');
+    expect(find.text('legacy-member'), findsOneWidget);
+    expect(find.text('会员等级'), findsNothing);
+    expect(find.text('绑定会员'), findsNothing);
+    expect(find.text('编辑会员'), findsNothing);
   });
   testWidgets('只授流水不显示账户余额或扣款入口，到期清空记录', (tester) async {
     final fixture = _Fixture()

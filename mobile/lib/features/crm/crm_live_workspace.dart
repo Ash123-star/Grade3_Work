@@ -603,12 +603,13 @@ class _Records extends StatefulWidget {
     this.identity, {
     required this.employee,
     this.embedded = false,
+    this.allowCreate = false,
     this.backLabel = '返回',
     this.onBack,
   });
   final _Scope scope;
   final CrmRow identity;
-  final bool employee, embedded;
+  final bool employee, embedded, allowCreate;
   final String backLabel;
   final VoidCallback? onBack;
 
@@ -638,9 +639,9 @@ class _RecordsState extends State<_Records> {
   @override
   Widget build(BuildContext context) {
     final createButton =
-        widget.scope.managesDelivery &&
+        (widget.scope.managesDelivery || widget.allowCreate) &&
             !widget.employee &&
-            widget.identity['status'] == 'ACTIVE'
+            (widget.identity['status'] == 'ACTIVE' || widget.allowCreate)
         ? SizedBox(
             width: double.infinity,
             child: CrmButton('登记线下业务', create, primary: true),
@@ -779,14 +780,18 @@ class _DetailState extends State<_Detail> {
     if (mounted) reload();
   }
 
-  Future<void> withdraw(String id) async {
+  Future<void> withdraw(String id, {bool customer = false}) async {
     if (withdrawing) return;
     setState(() {
       withdrawing = true;
       error = null;
     });
     try {
-      await widget.scope.api.withdraw(id);
+      if (customer) {
+        await widget.scope.api.withdrawCustomerChangeRequest(id);
+      } else {
+        await widget.scope.api.withdraw(id);
+      }
       if (mounted) reload();
     } catch (e) {
       if (mounted) setState(() => error = _error(e));
@@ -868,14 +873,20 @@ class _DetailState extends State<_Detail> {
                 if (review['canWithdraw'] == true)
                   CrmButton(
                     withdrawing ? '正在撤回' : '撤回申请',
-                    withdrawing ? null : () => withdraw(crmValue(review, 'id')),
+                    withdrawing
+                        ? null
+                        : () => withdraw(
+                            crmValue(review, 'id'),
+                            customer: review['kind'] == 'CUSTOMER',
+                          ),
                     plain: true,
                   ),
                 crmGap,
               ],
               if (row['customerStatus'] == 'ARCHIVED')
                 crmHint('客户已归档，此记录仅供查看。'),
-              if ((widget.scope.managesDelivery || row['canRequestEdit'] == true) &&
+              if ((widget.scope.managesDelivery ||
+                      row['canRequestEdit'] == true) &&
                   review == null &&
                   row['customerStatus'] != 'ARCHIVED') ...[
                 if (widget.scope.managesDelivery && transition != null) ...[
@@ -1010,8 +1021,12 @@ class _ChangeState extends ConsumerState<_Change> {
   final debitAmount = TextEditingController();
   final debitReason = TextEditingController();
   final debitQuantity = TextEditingController(text: '1');
-  late final location = TextEditingController(text: widget.current?['location'] as String?);
-  late final outcome = TextEditingController(text: widget.current?['outcome'] as String?);
+  late final location = TextEditingController(
+    text: widget.current?['location'] as String?,
+  );
+  late final outcome = TextEditingController(
+    text: widget.current?['outcome'] as String?,
+  );
   final participationFiles = <_FollowupUpload>[];
   bool useMemberValue = false;
   bool canDebit = false;
@@ -1062,7 +1077,9 @@ class _ChangeState extends ConsumerState<_Change> {
     debitQuantity.dispose();
     location.dispose();
     outcome.dispose();
-    for (final file in participationFiles) { file.token?.cancel(); }
+    for (final file in participationFiles) {
+      file.token?.cancel();
+    }
     super.dispose();
   }
 
@@ -1171,7 +1188,9 @@ class _ChangeState extends ConsumerState<_Change> {
         'ownerId': owner!['id'],
         'participants': people.map((p) => crmValue(p, 'id')).toList()..sort(),
       },
-      if (creating) 'attachmentIds': participationFiles.map((file) => file.saved!.id).toList()..sort(),
+      if (creating)
+        'attachmentIds':
+            participationFiles.map((file) => file.saved!.id).toList()..sort(),
     };
     CrmRow? debit;
     if (useMemberValue) {
@@ -1211,7 +1230,11 @@ class _ChangeState extends ConsumerState<_Change> {
                 'deliveryId': widget.current!['id'],
                 'expectedVersion': widget.current!['version'],
                 'reason': reason.text.trim(),
-                'changes': {...body}..removeWhere((key, _) => const {'action','version','reason'}.contains(key)),
+                'changes': {...body}
+                  ..removeWhere(
+                    (key, _) =>
+                        const {'action', 'version', 'reason'}.contains(key),
+                  ),
               },
               key,
             )
@@ -1263,8 +1286,12 @@ class _ChangeState extends ConsumerState<_Change> {
       return;
     }
     for (final file in selected) {
-      try { file.validate(); }
-      catch (e) { setState(() => error = _error(e)); return; }
+      try {
+        file.validate();
+      } catch (e) {
+        setState(() => error = _error(e));
+        return;
+      }
     }
     for (final file in selected) {
       if (!mounted) return;
@@ -1277,9 +1304,15 @@ class _ChangeState extends ConsumerState<_Change> {
   Future<void> uploadParticipationFile(_FollowupUpload file) async {
     if (busy || file.sending) return;
     final token = CancelToken();
-    setState(() { file.sending = true; file.error = null; file.token = token; });
+    setState(() {
+      file.sending = true;
+      file.error = null;
+      file.token = token;
+    });
     try {
-      final saved = await ref.read(repositoryProvider).uploadAttachment(file.file, cancelToken: token);
+      final saved = await ref
+          .read(repositoryProvider)
+          .uploadAttachment(file.file, cancelToken: token);
       if (mounted && !token.isCancelled && participationFiles.contains(file)) {
         setState(() => file.saved = saved);
       }
@@ -1393,22 +1426,58 @@ class _ChangeState extends ConsumerState<_Change> {
                   ),
                 ),
               crmGap,
-              TextFormField(controller: location, enabled: !busy,
-                maxLength: 500, decoration: const InputDecoration(labelText: '地点（选填）')),
-              TextFormField(controller: outcome, enabled: !busy, maxLength: 4000, maxLines: 4,
-                decoration: const InputDecoration(labelText: '实际结果／说明（选填）')),
+              TextFormField(
+                controller: location,
+                enabled: !busy,
+                maxLength: 500,
+                decoration: const InputDecoration(labelText: '地点（选填）'),
+              ),
+              TextFormField(
+                controller: outcome,
+                enabled: !busy,
+                maxLength: 4000,
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: '实际结果／说明（选填）'),
+              ),
               if (creating) ...[
-                CrmButton('添加参与附件', busy || participationFiles.length >= 5 ? null : pickParticipationFiles),
+                CrmButton(
+                  '添加参与附件',
+                  busy || participationFiles.length >= 5
+                      ? null
+                      : pickParticipationFiles,
+                ),
                 for (final file in participationFiles)
-                  ListTile(title: Text(safeAttachmentName(file.file.name)),
-                    subtitle: Text(file.error ?? (file.saved != null ? '已上传' : '上传中')),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (file.error != null) IconButton(tooltip: '重试上传', icon: const Icon(Icons.refresh),
-                        onPressed: busy ? null : () => uploadParticipationFile(file)),
-                      IconButton(tooltip: '移除附件', icon: const Icon(Icons.close), onPressed: busy ? null : () {
-                        file.token?.cancel(); setState(() => participationFiles.remove(file));
-                      }),
-                    ])),
+                  ListTile(
+                    title: Text(safeAttachmentName(file.file.name)),
+                    subtitle: Text(
+                      file.error ?? (file.saved != null ? '已上传' : '上传中'),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (file.error != null)
+                          IconButton(
+                            tooltip: '重试上传',
+                            icon: const Icon(Icons.refresh),
+                            onPressed: busy
+                                ? null
+                                : () => uploadParticipationFile(file),
+                          ),
+                        IconButton(
+                          tooltip: '移除附件',
+                          icon: const Icon(Icons.close),
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  file.token?.cancel();
+                                  setState(
+                                    () => participationFiles.remove(file),
+                                  );
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ],
             if (creating && canDebit) ...[

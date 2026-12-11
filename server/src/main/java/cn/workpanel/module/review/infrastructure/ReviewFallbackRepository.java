@@ -17,7 +17,7 @@ public class ReviewFallbackRepository {
         for(String id:new TreeSet<>(List.of(actor.id(),applicant,reviewer.isBlank()?applicant:reviewer)))
             db.one("SELECT id FROM users WHERE company_id=? AND id=? FOR SHARE",actor.company(),id);
         if(!reviewer.isBlank()) {
-            var rows=db.rows("SELECT id FROM users WHERE company_id=? AND id=? AND role IN ('ADMIN','FOUNDER','DIRECTOR','LEADER') AND status='ACTIVE' AND NOT must_change_password",actor.company(),reviewer);
+            var rows=db.rows("SELECT id FROM users WHERE company_id=? AND id=? AND (role IN ('FOUNDER','DIRECTOR','LEADER') OR business_position IN ('GENERAL_MANAGER','DEPUTY_GENERAL_MANAGER')) AND status='ACTIVE' AND NOT must_change_password",actor.company(),reviewer);
             if(rows.isEmpty()||reviewer.equals(applicant))throw ApiError.bad("INVALID_REVIEWER","请选择本公司有效管理人员，不能选择申请人本人");
             if(db.count("""
                 WITH RECURSIVE chain(id,path) AS (
