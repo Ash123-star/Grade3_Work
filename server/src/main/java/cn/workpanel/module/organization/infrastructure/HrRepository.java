@@ -24,7 +24,7 @@ public class HrRepository {
 
     public List<Map<String, Object>> people(Actor actor, int cursor, int limit) {
         return db.rows("""
-            SELECT u.id,u.name,u.department_id,dep.name department_name,u.business_position,u.status,
+            SELECT u.id,u.name,u.department_id,dep.name department_name,u.team_id,tm.name team_name,u.business_position,u.status,
               u.id=? AS is_admin,COALESCE(d.duties,'') duties,COALESCE(d.version,0) duties_version,
               draft.version AS contract_draft_version,draft.status AS contract_draft_status,
               draft.title AS contract_draft_title,draft.starts_on AS contract_draft_starts_on,
@@ -32,6 +32,7 @@ public class HrRepository {
               CASE WHEN u.id=? THEN 'MANAGE' ELSE 'NONE' END access,0 AS grant_version
             FROM users u
             LEFT JOIN departments dep ON dep.id=u.department_id AND dep.company_id=u.company_id
+            LEFT JOIN teams tm ON tm.id=u.team_id AND tm.company_id=u.company_id
             LEFT JOIN employee_duties d ON d.company_id=u.company_id AND d.employee_id=u.id
             LEFT JOIN employee_contract_drafts draft ON draft.company_id=u.company_id AND draft.employee_id=u.id
             WHERE u.company_id=? ORDER BY u.name,u.id LIMIT ? OFFSET ?
@@ -51,16 +52,16 @@ public class HrRepository {
             actor.company(), id);
     }
 
-    public List<Map<String, Object>> contracts(Actor actor, int cursor, int limit) {
+    public List<Map<String, Object>> contracts(Actor actor, String employee, int cursor, int limit) {
         return db.rows("""
             SELECT c.*,u.name employee_name FROM employee_contracts c
             JOIN users u ON u.id=c.employee_id AND u.company_id=c.company_id
-            WHERE c.company_id=? ORDER BY c.created_at DESC,c.id LIMIT ? OFFSET ?
-            """, actor.company(), limit, cursor);
+            WHERE c.company_id=? AND (?='' OR c.employee_id=?) ORDER BY c.created_at DESC,c.id LIMIT ? OFFSET ?
+            """, actor.company(), employee, employee, limit, cursor);
     }
 
-    public long contractCount(String company) {
-        return db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?", company);
+    public long contractCount(String company, String employee) {
+        return db.count("SELECT count(*) FROM employee_contracts WHERE company_id=? AND (?='' OR employee_id=?)", company, employee, employee);
     }
 
     public void createContract(Actor actor, String id, String employee, String title, LocalDate start,
@@ -144,7 +145,7 @@ public class HrRepository {
 
     public boolean attachmentInUse(String id) {
         return isContractAttachment(id)
-            || db.count("SELECT count(*) FROM customer_progress_attachments WHERE attachment_id=?", id) > 0
+            || db.count("SELECT count(*) FROM (SELECT attachment_id FROM customer_progress_attachments UNION ALL SELECT attachment_id FROM customer_participation_attachments) customer_files WHERE attachment_id=?", id) > 0
             || db.count("SELECT count(*) FROM attachment_bindings WHERE attachment_id=?", id) > 0
             || db.count("SELECT count(*) FROM users WHERE profile->>'avatarAttachmentId'=?", id) > 0
             || db.count("SELECT count(*) FROM generated_files WHERE attachment_id=?", id) > 0;

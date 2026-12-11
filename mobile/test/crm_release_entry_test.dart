@@ -239,6 +239,8 @@ void main() {
     await tap('选择业务日期');
     await tap('确定');
     await tap('选择业务负责人');
+    await tap('运营部');
+    await tap('业务组');
     await tap('王负责人');
     await tap('登记');
     expect(fixture.create, containsPair('title', '独立回访'));
@@ -353,6 +355,8 @@ void main() {
     await tap('选择活动');
     await tap('现场参访');
     await tap('选择业务负责人');
+    await tap('运营部');
+    await tap('业务组');
     await tap('王负责人');
     await tap('登记');
     expect(fixture.create?['customerId'], 'customer');
@@ -450,6 +454,117 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('现场参访'), findsNothing);
     expect(find.text('无权访问客户目录'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: AppConfig.mock);
+
+  testWidgets('客户手帐方案B展示手帐抬头卡、客户书签卡、筛选标签与底部操作坞', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final queries = <Map<String, dynamic>>[];
+    final repository = HttpRepository('https://fixture.invalid/api', 'token');
+    repository.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (req, handler) {
+          if (req.path == '/customers') {
+            queries.add(Map<String, dynamic>.from(req.queryParameters));
+            final silent = req.queryParameters['silentDays'] == '30';
+            return handler.resolve(
+              Response(
+                requestOptions: req,
+                statusCode: 200,
+                data: {
+                  'items': silent
+                      ? <Map<String, dynamic>>[]
+                      : [
+                          {
+                            'id': 'c1',
+                            'name': '星澜新能源',
+                            'kind': 'ENTERPRISE',
+                            'tier': 'BLACK_VIP',
+                            'lifecycleStage': 'ACTIVE_CUSTOMER',
+                            'industry': '新能源装备',
+                            'ownerName': '林致远',
+                            'tags': ['重点客户'],
+                          },
+                          {'id': 'c2', 'name': '仅授权客户'},
+                        ],
+                  'total': silent ? 0 : 2,
+                },
+              ),
+            );
+          }
+          if (req.path == '/offline-deliveries/employees') {
+            return handler.resolve(
+              Response(
+                requestOptions: req,
+                statusCode: 200,
+                data: {
+                  'items': [
+                    {'id': 'e1', 'name': '林致远', 'status': 'ACTIVE'},
+                  ],
+                  'total': 1,
+                },
+              ),
+            );
+          }
+          return handler.resolve(
+            Response(requestOptions: req, statusCode: 200, data: {'items': []}),
+          );
+        },
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [httpRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    container.read(sessionProvider.notifier).state = const Session(
+      id: 'admin-1',
+      role: UserRole.admin,
+      token: 'token',
+    );
+    final router = container.read(routerProvider)..go('/crm/customers');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(theme: appTheme(), routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('星澜新能源'), findsOneWidget);
+    expect(find.text('黑卡'), findsOneWidget);
+    expect(find.text('活跃客户'), findsOneWidget);
+    expect(find.text('企业客户 · 新能源装备'), findsOneWidget);
+    expect(find.text('#重点客户'), findsOneWidget);
+    expect(find.text('仅授权客户'), findsOneWidget);
+    expect(find.text('部分授权'), findsOneWidget);
+    expect(find.text('仅显示已分享的内容'), findsOneWidget);
+    expect(find.text('导出可见客户'), findsOneWidget);
+    expect(find.text('申请访问客户'), findsOneWidget);
+
+    await tester.tap(find.text('筛选客户'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('30天'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('30天'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用筛选'));
+    await tester.pumpAndSettle();
+
+    expect(queries.last['silentDays'], '30');
+    expect(find.text('未跟进 ≥ 30天'), findsOneWidget);
+    expect(find.text('没有找到匹配客户'), findsOneWidget);
+
+    await tester.tap(find.text('清除筛选').first);
+    await tester.pumpAndSettle();
+    expect(find.text('星澜新能源'), findsOneWidget);
+
+    await tester.tap(find.text('员工视角'));
+    await tester.pumpAndSettle();
+    expect(find.text('林致远'), findsOneWidget);
+    expect(find.text('在职'), findsOneWidget);
+    expect(find.text('导出可见客户'), findsNothing);
+    expect(find.text('申请访问客户'), findsNothing);
     expect(tester.takeException(), isNull);
   }, skip: AppConfig.mock);
 }
@@ -600,7 +715,13 @@ class _DeliveryFixture {
   final keys = <String>[];
   final filters = <Map<String, dynamic>>[];
   final details = <String>[];
-  final employee = {'id': 'employee', 'name': '王负责人', 'status': 'ACTIVE'};
+  final employee = {
+    'id': 'employee',
+    'name': '王负责人',
+    'status': 'ACTIVE',
+    'departmentName': '运营部',
+    'teamName': '业务组',
+  };
 
   Map<String, dynamic> get record => {
     'id': 'delivery',

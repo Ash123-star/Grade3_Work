@@ -15,13 +15,16 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
     private final CustomerRepository customers;
     private final CustomerSharingRepository sharing;
     private final CustomerRevisionRepository revisions;
-    public CustomerReviewedRevision(CustomerRepository customers,CustomerSharingRepository sharing,CustomerRevisionRepository revisions){
+    private final cn.workpanel.module.delivery.infrastructure.DeliveryRepository deliveries;
+    public CustomerReviewedRevision(CustomerRepository customers,CustomerSharingRepository sharing,CustomerRevisionRepository revisions,cn.workpanel.module.delivery.infrastructure.DeliveryRepository deliveries){
         this.customers=customers;this.sharing=sharing;this.revisions=revisions;
+        this.deliveries=deliveries;
     }
     @Override public Set<String> kinds(){return Set.of("CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE");}
 
     Revision prepare(Actor applicant,String id,int version,Map<String,Object> command){
         String type=Db.required(command,"changeType");
+        if(type.equals("PARTICIPATION_UPDATE"))return participation(applicant,id,version,command);
         if(!Set.of("PROFILE","ENTRY_UPDATE","ENTRY_CREATE").contains(type))throw ApiError.bad("INVALID_CHANGE","无效的修改类型");
         Set<String> grants=sharing.editable(applicant,id);
         if(grants.isEmpty())throw forbiddenField();
@@ -84,6 +87,33 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
         return new Revision(before,envelope,original,customerVersion);
     }
     static ApiError forbiddenField(){return new ApiError(403,"UNAUTHORIZED_CUSTOMER_FIELD","只能修改已授权字段或条目");}
+
+    private Revision participation(Actor applicant,String customer,int version,Map<String,Object> command) {
+        var resources=sharing.editable(applicant,customer).stream().filter(CustomerSharing::allowsFollowup).sorted().toList();
+        if(resources.isEmpty())throw forbiddenField();
+        if(command.get("reviewResources") instanceof List<?> required && !resources.containsAll(required))throw forbiddenField();
+        var profile=customers.get(applicant,customer);
+        if(!"ACTIVE".equals(profile.get("status")))throw new ApiError(409,"CUSTOMER_ARCHIVED","客户已归档");
+        String delivery=Db.required(command,"deliveryId");
+        var current=deliveries.get(applicant,delivery,true);
+        if(!customer.equals(current.get("customerId")))throw ApiError.notFound();
+        if(!applicant.id().equals(current.get("ownerId"))&&!((List<?>)current.get("participants")).contains(applicant.id()))throw ApiError.forbidden();
+        if(!Objects.equals(version,current.get("version")))throw ApiError.conflict();
+        if(!(command.get("changes") instanceof Map<?,?> raw)||raw.isEmpty())throw ApiError.bad("INVALID_CHANGE","请填写拟修改的参与内容");
+        var changes=new LinkedHashMap<String,Object>();raw.forEach((k,v)->changes.put(k.toString(),v));
+        Db.fields(changes,"kind","title","businessDate","ownerId","participants","location","outcome");
+        var merged=new HashMap<>(current);merged.putAll(changes);
+        var draft=cn.workpanel.module.delivery.domain.DeliveryPolicy.draft(merged);
+        cn.workpanel.module.delivery.domain.DeliveryPolicy.validateEdit(draft,current);
+        deliveries.validateEmployees(applicant,draft);
+        changes.replaceAll((key,value)->draft.snapshot().get(key));
+        changes.entrySet().removeIf(e->Objects.equals(e.getValue(),current.get(e.getKey())));
+        var beforeChanges=new LinkedHashMap<String,Object>();changes.keySet().forEach(k->beforeChanges.put(k,current.get(k)));
+        var after=new LinkedHashMap<String,Object>();after.put("customerId",customer);after.put("deliveryId",delivery);
+        after.put("changeType","PARTICIPATION_UPDATE");after.put("changes",changes);after.put("reviewResources",resources);
+        var before=new LinkedHashMap<>(after);before.put("changes",beforeChanges);
+        return new Revision(before,after,current,((Number)profile.get("version")).intValue());
+    }
     /** A contact-specific grant permits patching identified contacts, never replacing the collection. */
     private static List<Map<String,Object>> authorizedContacts(Map<String,Object> profile,Map<String,Object> changes,Set<String> grants){
         if(!(changes.get("contacts") instanceof List<?> patches)||patches.isEmpty()||patches.size()>30)throw forbiddenField();
@@ -118,7 +148,11 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
         var revision=prepare(applicant,id,version,candidate);
         @SuppressWarnings("unchecked") var changes=(Map<String,Object>)revision.after().get("changes");
         String type=Db.str(candidate,"changeType");
-        if(type.equals("PROFILE")){
+        if(type.equals("PARTICIPATION_UPDATE")){
+            var merged=new HashMap<>(revision.original());merged.putAll(changes);
+            deliveries.edit(applicant,Db.str(candidate,"deliveryId"),version,cn.workpanel.module.delivery.domain.DeliveryPolicy.draft(merged));
+            sharing.bump(approver,id,revision.customerVersion());
+        }else if(type.equals("PROFILE")){
             if(changes.get("contacts") instanceof List<?>){
                 if(candidate.get("reviewResources") instanceof List<?> resources && !resources.contains("field:contacts")){
                     changes.put("contacts",mergedContacts(revision.original(),changes));

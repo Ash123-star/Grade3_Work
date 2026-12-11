@@ -364,6 +364,34 @@ class DeliveryIntegrationTest {
         assertTrue(last.at("/items/0/collaborator").asBoolean());
         assertEquals(2,last.at("/items/0/recordCount").asInt());
         assertEquals(2,db.count("SELECT count(*) FROM audit_records WHERE company_id=? AND type='OFFLINE_ACTIVITY_LINKED'",company));
+        String activityFilter="&activityId="+activity.path("id").asText();
+        var filtered=call(200,"GET",DELIVERIES+"?customerId="+customer+activityFilter+"&limit=1","founder",null,null);
+        assertEquals(2,filtered.path("total").asInt());assertEquals(1,filtered.path("items").size());
+        assertEquals("1",filtered.path("nextCursor").asText());
+        assertEquals(activity.path("id"),filtered.at("/items/0/activityId"));
+        assertEquals(2,call(200,"GET",DELIVERIES+"?employeeId="+uid("owner")+activityFilter,"founder",null,null).path("total").asInt());
+        call(404,"GET",DELIVERIES+"?customerId="+customer+"&activityId=missing","founder",null,null);
+        call(404,"GET",DELIVERIES+"?customerId="+customer+activityFilter,"outsider",null,null);
+        db.update("UPDATE offline_deliveries SET customer_scoped=true WHERE id=?",first);
+        assertEquals(1,call(200,"GET",DELIVERIES+"?customerId="+customer+activityFilter,"applicant",null,null).path("total").asInt());
+        assertEquals(2,call(200,"GET",DELIVERIES+"?customerId="+customer+activityFilter,"founder",null,null).path("total").asInt());
+    }
+
+    @Test void employeePickerSearchesOrganizationAndKeepsTenantAndActiveBoundaries() throws Exception {
+        String department=Db.id(),team=Db.id();
+        db.update("INSERT INTO departments(id,company_id,name) VALUES (?,?,'PickerDepartment')",department,company);
+        db.update("INSERT INTO teams(id,company_id,department_id,name) VALUES (?,?,?,'PickerTeam')",team,company,department);
+        for(String who:List.of("owner","participant","pending"))
+            db.update("UPDATE users SET department_id=?,team_id=? WHERE id=?",department,team,uid(who));
+        db.update("UPDATE users SET status='DISABLED' WHERE id=?",uid("participant"));
+        var page=call(200,"GET",DELIVERIES+"/employees?search=PickerDepartment&activeOnly=true","founder",null,null);
+        assertEquals(1,page.path("total").asInt());
+        assertEquals(uid("owner"),page.at("/items/0/id").asText());
+        assertEquals(department,page.at("/items/0/department_id").asText());
+        assertEquals("PickerTeam",page.at("/items/0/team_name").asText());
+        assertFalse(page.toString().contains("password_hash"));
+        assertEquals(2,call(200,"GET",DELIVERIES+"/employees?search=PickerTeam&activeOnly=false","founder",null,null).path("total").asInt());
+        assertEquals(0,call(200,"GET",DELIVERIES+"/employees?search=PickerTeam","otherFounder",null,null).path("total").asInt());
     }
 
     @Test void independentFounderApprovesAndEmployeesReadOnlyOwnParticipatedDeliveries() throws Exception {

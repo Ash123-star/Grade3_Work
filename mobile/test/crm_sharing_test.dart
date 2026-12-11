@@ -57,7 +57,13 @@ class _Fixture {
   bool changeConflict = false, loseField = false;
   Map<String, dynamic>? memberValue;
   bool historyOnly = false;
+  bool readParticipations = false;
+  Map<String, dynamic>? legacyMember;
+  Map<String, dynamic>? participationRecord;
   final debitKeys = <String>[];
+  final participationKeys = <String>[];
+  Map<String, dynamic>? participationCommand;
+  Map<String, String> deliveryQuery = const {};
   String serverWechat = 'old-wx';
   List<String>? editableOverride;
   final changeKeys = <String>[];
@@ -125,7 +131,7 @@ class _Fixture {
               'version': version,
             },
           },
-          if (founder) 'membership': null,
+          if (founder) 'membership': legacyMember,
           if (founder) 'benefits': [],
           if (historyOnly) ...{
             'memberValueEnabled': true,
@@ -140,6 +146,8 @@ class _Fixture {
           'expectedVersion': version,
           'editableFields': editableOverride ?? (editable ? ['wechat'] : []),
           'canAppendProgress': canAppend,
+          'canRegisterParticipation': canAppend,
+          'canReadParticipations': readParticipations,
           'editableEntryIds': [],
           'editableContactIds': [if (profile.containsKey('contacts')) 'c1'],
           if (lifetimeSeconds != null) ...{
@@ -173,6 +181,49 @@ class _Fixture {
         memberValue!['balance'] = '7500.00';
         memberValue!['used'] = '2500.00';
         ok({'id': 'debit-test', 'balance': '7500.00'});
+      case ('POST', '/customers/c/participations'):
+        participationKeys.add(r.headers['Idempotency-Key'] as String);
+        participationCommand = Map<String, dynamic>.from(r.data as Map);
+        if (participationKeys.length == 1) {
+          fail(503, 'TRY_AGAIN');
+          return;
+        }
+        ok({'id': 'participation', 'transactionId': 'joint-debit'}, 201);
+        participationRecord = {
+          ...Map<String, dynamic>.from(
+            participationCommand!['participation'] as Map,
+          ),
+          'id': 'participation',
+          'customerId': 'c',
+          'customerName': '山海客户',
+          'customerStatus': 'ACTIVE',
+          'version': 1,
+          'ownerName': '本人',
+          'participantDetails': [],
+          'activityStatus': 'SCHEDULED',
+          'deliveryStatus': 'PENDING',
+          'canRequestEdit': true,
+        };
+      case ('GET', '/offline-deliveries'):
+        deliveryQuery = {
+          for (final e in r.queryParameters.entries) e.key: '${e.value}',
+        };
+        ok({
+          'items': [if (participationRecord != null) participationRecord],
+          'total': participationRecord == null ? 0 : 1,
+        });
+      case ('GET', '/offline-deliveries/participation'):
+        ok({
+          ...participationRecord!,
+          if (changeRequest != null && !withdrawn)
+            'pendingReview': {
+              'id': 'review',
+              'kind': 'CUSTOMER',
+              'action': 'EDIT',
+              'canWithdraw': true,
+              'canOpen': true,
+            },
+        });
       case ('POST', '/customers/c/change-requests'):
         changeKey = r.headers['Idempotency-Key'] as String?;
         changeKeys.add(changeKey!);
@@ -261,11 +312,19 @@ class _Fixture {
         ok({
           'items': [
             {
+              'id': 'user',
+              'name': '本人',
+              'status': 'ACTIVE',
+              'departmentName': '运营部',
+              'teamName': '客户一组',
+            },
+            {
               'id': 'p1',
               'name': '陈同事',
               'status': 'ACTIVE',
               'role': 'EMPLOYEE',
               'departmentName': '市场部',
+              'teamName': '客户一组',
             },
             {
               'id': 'p2',
@@ -273,6 +332,7 @@ class _Fixture {
               'status': 'ACTIVE',
               'role': 'EMPLOYEE',
               'departmentName': '技术部',
+              'teamName': '客户一组',
             },
           ],
           'total': 2,
@@ -351,6 +411,7 @@ Future<ProviderContainer> _mount(
   _Fixture fixture, {
   double width = 390,
   double scale = 1,
+  Widget home = const LiveCrmWorkspace(),
 }) async {
   await tester.binding.setSurfaceSize(Size(width, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -393,7 +454,7 @@ Future<ProviderContainer> _mount(
             child: child!,
           ),
         ),
-        home: const LiveCrmWorkspace(),
+        home: home,
       ),
     ),
   );
@@ -421,6 +482,111 @@ void main() {
           ))
           .load();
     }
+  });
+  testWidgets('员工参与与扣款联合提交，非法金额拦截且失败重试保留幂等键', (tester) async {
+    final fixture = _Fixture()..memberValue = {'canDebit': true};
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '跟进');
+    await tap(tester, '登记客户参与');
+    await tap(tester, '业务类型');
+    await tap(tester, '沙龙');
+    await fill(tester, '业务标题', '参与沙龙');
+    await tap(tester, '选择业务日期');
+    await tap(tester, '确定');
+    await tap(tester, '选择业务负责人');
+    expect(find.text('本人'), findsNothing);
+    await tap(tester, '运营部');
+    await tap(tester, '客户一组');
+    await tap(tester, '本人');
+    await tap(tester, '选择参与员工');
+    await tap(tester, '市场部');
+    await tap(tester, '客户一组');
+    await tap(tester, '陈同事');
+    await fill(tester, '搜索姓名、部门或团队', '技术部');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    await tap(tester, '王同事');
+    await tap(tester, '确定（2）');
+    await tap(tester, '同时登记会员消费');
+    await fill(tester, '兑现价值（元）', '0');
+    await fill(tester, '扣减原因', '已确认兑现');
+    await tap(tester, '登记');
+    expect(fixture.participationKeys, isEmpty);
+    await fill(tester, '兑现价值（元）', '12.50');
+    await tap(tester, '登记');
+    await tap(tester, '登记');
+    expect(fixture.participationKeys, hasLength(2));
+    expect(fixture.participationKeys.toSet(), hasLength(1));
+    expect((fixture.participationCommand!['debit'] as Map)['amount'], '12.50');
+    expect(
+      (fixture.participationCommand!['participation'] as Map)['ownerId'],
+      'user',
+    );
+    expect(fixture.debitKeys, isEmpty);
+    expect(
+      (fixture.participationCommand!['participation'] as Map)['participants'],
+      ['p1', 'p2'],
+    );
+  });
+  testWidgets('参与附件失败可重试，员工从客户回读并按客户审核链申请修改和撤回', (tester) async {
+    final fixture = _Fixture()..readParticipations = true;
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '业务');
+    expect(find.text('商城订单'), findsNothing);
+    await tap(tester, '登记线下业务');
+    await tap(tester, '业务类型');
+    await tap(tester, '沙龙');
+    await fill(tester, '业务标题', '参与记录验收');
+    await fill(tester, '地点（选填）', '合成会场');
+    await fill(tester, '实际结果／说明（选填）', '已完成服务');
+    await tap(tester, '选择业务日期');
+    await tap(tester, '确定');
+    await tap(tester, '选择业务负责人');
+    await tap(tester, '运营部');
+    await tap(tester, '客户一组');
+    await tap(tester, '本人');
+    await tap(tester, '添加参与附件');
+    await tap(tester, '登记');
+    expect(fixture.participationKeys, isEmpty);
+    final retry = find.byTooltip('重试上传');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    await tap(tester, '登记');
+    await tap(tester, '登记');
+    final participation = fixture.participationCommand!['participation'] as Map;
+    expect(participation['location'], '合成会场');
+    expect(participation['outcome'], '已完成服务');
+    expect(participation['attachmentIds'], ['file']);
+    expect(find.text('参与记录验收'), findsWidgets);
+    await tap(tester, '修改资料');
+    await fill(tester, '业务标题', '拟修改参与内容');
+    await fill(tester, '申请理由', '请负责人核对');
+    await tap(tester, '提交审核');
+    expect(fixture.changeRequest!['changeType'], 'PARTICIPATION_UPDATE');
+    expect(fixture.changeRequest!['deliveryId'], 'participation');
+    expect((fixture.changeRequest!['changes'] as Map)['title'], '拟修改参与内容');
+    expect(find.text('修改资料待审，正式记录尚未改变。'), findsOneWidget);
+    await tap(tester, '撤回申请');
+    expect(fixture.withdrawn, isTrue);
+  });
+  testWidgets('旧会员仅回读，不展示等级或移动绑定入口', (tester) async {
+    final fixture = _Fixture(founder: true)
+      ..legacyMember = {
+        'mallMemberId': 'legacy-member',
+        'level': '金卡',
+        'status': 'ACTIVE',
+      };
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '会员');
+    expect(find.text('legacy-member'), findsOneWidget);
+    expect(find.text('会员等级'), findsNothing);
+    expect(find.text('绑定会员'), findsNothing);
+    expect(find.text('编辑会员'), findsNothing);
   });
   testWidgets('只授流水不显示账户余额或扣款入口，到期清空记录', (tester) async {
     final fixture = _Fixture()
@@ -458,8 +624,13 @@ void main() {
       }
       await tap(tester, '登记权益消费');
       await fill(tester, '消费内容', '一次服务');
-      await fill(tester, '兑现价值（元）', '500.00');
       await fill(tester, '扣减原因', '确认服务');
+      for (final amount in ['0', '1.001']) {
+        await fill(tester, '兑现价值（元）', amount);
+        await tap(tester, '确认扣减');
+        expect(fixture.debitKeys, isEmpty);
+      }
+      await fill(tester, '兑现价值（元）', '500.00');
       await tap(tester, '确认扣减');
       await tap(tester, '确认扣减');
       expect(fixture.debitKeys, hasLength(2));
@@ -526,10 +697,16 @@ void main() {
     await tap(tester, '分享资料');
     await tap(tester, '客户名称');
     final colleague = find.widgetWithText(CheckboxListTile, '陈同事');
+    expect(colleague, findsNothing);
+    await tap(tester, '市场部');
+    await tap(tester, '客户一组');
     await tester.ensureVisible(colleague);
     await tester.tap(colleague);
     await tester.pumpAndSettle();
+    await tap(tester, '技术部');
+    await tap(tester, '客户一组');
     await tap(tester, '王同事');
+    await capture(tester, 'share-colleagues-organization-tree-390');
     await fill(tester, '共享原因', '协作跟进');
     await capture(tester, 'share-selection-390');
     await tap(tester, '分享给2位同事');
@@ -598,6 +775,8 @@ void main() {
     await tap(tester, '山海客户');
     await tap(tester, '分享资料');
     await tap(tester, '客户名称');
+    await tap(tester, '技术部');
+    await tap(tester, '客户一组');
     await tap(tester, '王同事');
     await fill(tester, '共享原因', '限时协作');
     await tap(tester, '分享给1位同事');
@@ -748,6 +927,52 @@ void main() {
       'reason': '联系客户',
       'endsAt': null,
     });
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('读取申请未选范围或未填原因不能提交，只勾微信按文本提交', (tester) async {
+    final fixture = _Fixture();
+    await _mount(tester, fixture);
+    await tap(tester, '申请访问客户');
+    await tap(tester, '未分享客户');
+    await tap(tester, '提交读取申请');
+    expect(fixture.accessRequest, isNull);
+    await tap(tester, '微信号');
+    await tap(tester, '提交读取申请');
+    expect(fixture.accessRequest, isNull);
+    await fill(tester, '申请原因', '测试联系资料核对');
+    await tap(tester, '提交读取申请');
+    expect(fixture.accessRequest?['resources'], ['field:wechat']);
+    expect(fixture.accessRequest?['reason'], '测试联系资料核对');
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('我的线下活动只回读本人负责与参与的记录，不出现登记入口', (tester) async {
+    final fixture = _Fixture()
+      ..participationRecord = {
+        'id': 'participation',
+        'kind': 'COMPANY_VISIT',
+        'title': '批号-参访',
+        'businessDate': '2026-12-10',
+        'customerId': 'c',
+        'customerName': '山海客户',
+        'ownerName': '本人',
+        'participantDetails': [],
+        'activityStatus': 'SCHEDULED',
+        'deliveryStatus': 'PENDING',
+      };
+    await _mount(tester, fixture, home: const MyOfflineActivitiesPage());
+    expect(fixture.deliveryQuery['employeeId'], 'user');
+    expect(fixture.deliveryQuery.containsKey('customerId'), isFalse);
+    expect(find.text('批号-参访'), findsOneWidget);
+    expect(find.textContaining('山海客户'), findsWidgets);
+    expect(find.textContaining('2026-12-10'), findsWidgets);
+    expect(find.textContaining('活动待结束'), findsOneWidget);
+    expect(find.text('登记线下业务'), findsNothing);
+    await tap(tester, '批号-参访');
+    expect(find.text('业务资料'), findsOneWidget);
+    expect(find.text('业务负责人'), findsOneWidget);
+    expect(find.text('参与员工'), findsOneWidget);
+    expect(find.text('本人'), findsOneWidget);
+    expect(find.text('修改资料'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

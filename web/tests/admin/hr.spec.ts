@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 const identity={id:'hr-user',name:'管理员',role:'ADMIN',status:'ACTIVE',must_change_password:false};
+
 test('管理员可以分次填写未签草稿，不需要上传附件或填写工资',async({page})=>{
  let version=1;
  const fields:Record<string,string>={employee:'测试员工',employer:'测试公司'};
@@ -134,7 +135,7 @@ test('合同归档与提醒详情保留历史',async({page},info)=>{
   else if(path==='/api/hr/me')data={admin:true,manage:true};
   else if(path==='/api/hr/employees')data=[
     {id:'a',name:'管理员甲',business_position:'NONE',duties:'',access:'NONE',status:'ACTIVE',is_admin:true},
-    {id:'e',name:'员工甲',department_name:'产品部',business_position:'NONE',duties:'客户服务',access:'MANAGE',status:'ACTIVE',grant_version:1},
+    {id:'e',name:'员工甲',department_id:'product',department_name:'产品部',team_id:'service',team_name:'客户服务组',business_position:'NONE',duties:'客户服务',access:'MANAGE',status:'ACTIVE',grant_version:1},
   ];
   else if(path==='/api/attachments')data={id:'file'};
   else if(path==='/api/hr/contracts'&&route.request().method()==='POST') {const b=route.request().postDataJSON();expect(b).not.toHaveProperty('recipients');saved={id:'contract',title:b.title,employee_id:b.employeeId,employee_name:'员工甲',starts_on:b.startsOn,ends_on:b.endsOn,attachment_id:b.attachmentId,version:1};data=saved;}
@@ -148,7 +149,15 @@ test('合同归档与提醒详情保留历史',async({page},info)=>{
  const adminCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '管理员甲' }) });
  await expect(adminCard).toBeVisible();
  await expect(page.getByLabel('合同权限')).toHaveCount(0);
- await page.getByRole('button',{name:'归档合同',exact:true}).click();await page.getByLabel('员工',{exact:true}).selectOption('e');await page.getByLabel('合同名称').fill('劳动合同测试');await page.getByLabel('开始日期').fill('2026-11-01');await page.getByLabel('到期日期').fill('2027-11-01');
+ await page.getByRole('button',{name:'归档合同',exact:true}).click();
+ const picker=page.getByRole('group',{name:'合同归属员工组织树',exact:true});
+ await expect(picker.getByRole('button',{name:'员工甲',exact:true})).toBeHidden();
+ await picker.locator('summary').filter({hasText:'产品部'}).click();
+ await picker.locator('summary').filter({hasText:'客户服务组'}).click();
+ await picker.getByRole('button',{name:'员工甲',exact:true}).click();
+ await page.getByLabel('搜索合同归属员工').fill('不存在的员工');await expect(picker.getByText('暂无匹配员工')).toBeVisible();
+ await expect(page.getByText('已选：员工甲',{exact:true})).toBeVisible();
+ await page.getByLabel('合同名称').fill('劳动合同测试');await page.getByLabel('开始日期').fill('2026-11-01');await page.getByLabel('到期日期').fill('2027-11-01');
  await page.getByLabel('合同专用附件').setInputFiles({name:'contract.pdf',mimeType:'application/pdf',buffer:Buffer.from('test fixture')});await expect(page.getByText('附件已就绪',{exact:true})).toBeVisible();await expect(page.getByLabel('提醒接收人（可多选）')).toHaveCount(0);await page.getByRole('button',{name:'保存合同',exact:true}).click();await expect(page.getByRole('status')).toHaveText('合同已归档');await expect(page.getByRole('dialog')).toHaveCount(0);
  const reminder = page.getByRole('button',{name:'劳动合同测试 · 到期日 2027-11-01'});
  await reminder.click();
@@ -206,7 +215,7 @@ test('退出中止慢请求，不恢复旧会话合同', async ({ page }) => {
   await page.getByRole('button', { name: '登录' }).click();
   try {
     await Promise.race([requested, page.waitForRequest('**/api/hr/contracts?*')]);
-    await page.getByRole('button', { name: '退出登录', exact: true }).click();
+    await page.getByRole('button',{name:'打开账户菜单'}).click();await page.getByRole('button', { name: '退出登录', exact: true }).click();
   } finally {
     release();
   }

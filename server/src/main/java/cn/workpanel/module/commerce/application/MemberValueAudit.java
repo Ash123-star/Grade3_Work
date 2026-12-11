@@ -31,6 +31,13 @@ public class MemberValueAudit {
         filter.validate();
         return ledger.audit(a,filter.customerId(),filter.actorId(),filter.kind(),filter.from(),filter.to(),cursor,count);
     }
+    public Map<String,Object> accounts(Actor request,String search,int cursor,int limit){
+        var a=actors.fresh(request);
+        if(!admin.allows(a.company(),a.id()))throw ApiError.forbidden();
+        Business.page(cursor,limit);
+        if(search.length()>100)throw ApiError.bad("INVALID_FILTER","关键词最多100字");
+        return ledger.accounts(a,search.trim(),cursor,limit);
+    }
     public List<Map<String,Object>> page(Actor a,Filter filter,int cursor,int limit){
         if(cursor<0||limit<1||limit>100)throw ApiError.bad("INVALID_PAGE","分页参数无效");
         return read(a,filter,cursor,limit);

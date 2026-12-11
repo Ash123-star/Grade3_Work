@@ -49,9 +49,13 @@ public class HrService {
     }
 
     public Map<String, Object> list(Actor request, int cursor, int limit) {
+        return list(request,"",cursor,limit);
+    }
+    public Map<String, Object> list(Actor request, String employee, int cursor, int limit) {
         Actor actor = access.require(request);
         Business.page(cursor, limit);
-        return Map.of("items", repo.contracts(actor, cursor, limit), "total", repo.contractCount(actor.company()));
+        if(employee.length()>128) throw ApiError.bad("INVALID_FILTER","员工标识过长");
+        return Map.of("items", repo.contracts(actor, employee, cursor, limit), "total", repo.contractCount(actor.company(),employee));
     }
 
     public List<Map<String, Object>> history(Actor request, String id) {

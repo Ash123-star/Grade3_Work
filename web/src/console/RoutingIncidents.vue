@@ -70,7 +70,7 @@ onMounted(()=>load(0));
               <option v-for="c in config?.candidates || []" :key="c.id" :value="c.id">{{ c.name }}</option>
             </select>
             <button :disabled="busy||!picked[row.id]" @click="assign(row)">指派</button>
-            <RouterLink :to="{path:'/',query:{search:row.applicant_name}}">核对员工直属关系</RouterLink>
+            <RouterLink :to="{path:'/employees',query:{search:row.applicant_name}}">核对员工直属关系</RouterLink>
           </template></td></tr></tbody></table></div>
     <footer v-if="!error" class="pagination"><span>共 {{total}} 条</span><div>
       <button :disabled="busy||!offset" @click="load(Math.max(0,offset-size))">上一页</button>

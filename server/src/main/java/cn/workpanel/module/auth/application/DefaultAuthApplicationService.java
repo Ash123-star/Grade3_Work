@@ -45,10 +45,12 @@ public class DefaultAuthApplicationService implements AuthApplicationService {
         Db.fields(command, "account", "password", "phone", "name", "departmentId");
         String account = Db.required(command, "account"), phone = Db.required(command, "phone");
         AuthPolicy.registration(account, phone);
+        String name=cn.workpanel.module.organization.domain.EmployeeInput.name(command.get("name"));
+        cn.workpanel.module.organization.domain.EmployeeInput.phone(phone);
         String department = Db.required(command, "departmentId");
         repository.requireDepartment(department);
         String id = Db.id();
-        repository.register(id, account, passwords.encode(AuthPolicy.password(command, "password")), phone, Db.required(command, "name"), department);
+        repository.register(id, account, passwords.encode(AuthPolicy.password(command, "password")), phone, name, department);
         Actor actor = Actor.from(repository.user(id));
         var review = reviews.create(actor, "MEMBERSHIP", id, 1, Map.of("status", "PENDING"),
                 Map.of("status", "ACTIVE", "departmentId", department), "注册部门归属申请");

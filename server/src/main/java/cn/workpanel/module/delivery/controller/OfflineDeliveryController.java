@@ -24,14 +24,14 @@ public class OfflineDeliveryController {
 
     /** 本公司管理员或创始人按客户或员工分页读取活动及交付状态，400 参数错误、404 关联不可见；无需版本或幂等键。 */
     @Operation(operationId = "listOfflineDeliveries", summary = "按客户或员工读取线下业务",
-            description = "在职已改密 ADMIN/FOUNDER；customerId/employeeId 二选一，pendingOnly 默认 false；返回 items/total/nextCursor。")
+            description = "在职已改密 ADMIN/FOUNDER；customerId/employeeId 二选一；activityId 可选，限定同公司活动且不扩大正文权限；pendingOnly 默认 false；返回 items/total/nextCursor。")
     @GetMapping
     public Map<String, Object> list(HttpServletRequest r, @RequestParam(defaultValue = "") String customerId,
-                                    @RequestParam(defaultValue = "") String employeeId,
+                                    @RequestParam(defaultValue = "") String employeeId, @RequestParam(defaultValue = "") String activityId,
                                     @RequestParam(defaultValue = "false") boolean pendingOnly,
                                     @RequestParam(defaultValue = "0") int cursor, @RequestParam(defaultValue = "20") int limit) {
-        query(r, "customerId", "employeeId", "pendingOnly", "cursor", "limit");
-        return service.list(Actor.current(r), customerId, employeeId, pendingOnly, cursor, limit);
+        query(r, "customerId", "employeeId", "activityId", "pendingOnly", "cursor", "limit");
+        return service.list(Actor.current(r), customerId, employeeId, activityId, pendingOnly, cursor, limit);
     }
 
     /** 在职已改密管理员或创始人查询同公司人员的 id/姓名/状态；400 参数错误、403 越权；无需版本或幂等键。 */

@@ -50,6 +50,7 @@ class FormPage extends ConsumerStatefulWidget {
 class _FormPageState extends ConsumerState<FormPage> {
   final form = GlobalKey<FormState>();
   final controllers = <String, TextEditingController>{};
+  final passwordFocus = <String, FocusNode>{};
   final visiblePasswords = <String>{};
   late final ScreenSpec spec;
   final String idem = DateTime.now().microsecondsSinceEpoch.toString();
@@ -119,6 +120,7 @@ class _FormPageState extends ConsumerState<FormPage> {
     if (document) draftStore = ref.read(draftStoreProvider);
     for (final field in spec.fields) {
       controllers[field] = TextEditingController();
+      if (field.contains('密码')) passwordFocus[field] = FocusNode();
     }
     if (log && widget.restoreDiaryDraft) restore();
     if (widget.id != null ||
@@ -421,6 +423,9 @@ class _FormPageState extends ConsumerState<FormPage> {
     for (final c in controllers.values) {
       c.dispose();
     }
+    for (final focus in passwordFocus.values) {
+      focus.dispose();
+    }
     super.dispose();
   }
 
@@ -499,7 +504,10 @@ class _FormPageState extends ConsumerState<FormPage> {
       isScrollControlled: true,
       builder: (_) => PersonPicker(
         dispatch: ['dispatch', 'transfer', 'ai-draft'].contains(widget.kind),
-        proposal: taskProposalsEnabled && widget.kind=='dispatch' && widget.id==null,
+        proposal:
+            taskProposalsEnabled &&
+            widget.kind == 'dispatch' &&
+            widget.id == null,
         multiSelect: multiple,
         initialSelected: multiple ? participants.values.toList() : const [],
       ),
@@ -1030,6 +1038,7 @@ class _FormPageState extends ConsumerState<FormPage> {
     final person = ['主负责人', '协作人', '参与人', '员工', '直属上级'].contains(label);
     return TextFormField(
       controller: controller,
+      focusNode: passwordFocus[label],
       enabled: ['login', 'register'].contains(widget.kind) ? !busy : null,
       autocorrect: !['login', 'register'].contains(widget.kind),
       enableSuggestions: !label.contains('密码'),
@@ -1073,17 +1082,51 @@ class _FormPageState extends ConsumerState<FormPage> {
             ? const EdgeInsets.symmetric(vertical: 8)
             : null,
         suffixIcon: label.contains('密码')
-            ? IconButton(
-                tooltip: visiblePasswords.contains(label) ? '隐藏密码' : '显示密码',
-                onPressed: () => setState(
-                  () => visiblePasswords.contains(label)
-                      ? visiblePasswords.remove(label)
-                      : visiblePasswords.add(label),
-                ),
-                icon: Icon(
-                  visiblePasswords.contains(label)
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
+            ? ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (value.text.isNotEmpty)
+                      IconButton(
+                        tooltip: '清空$label',
+                        onPressed: busy
+                            ? null
+                            : () {
+                                controller.clear();
+                                passwordFocus[label]!.requestFocus();
+                              },
+                        icon: const Icon(Icons.close),
+                      ),
+                    IconButton(
+                      tooltip: visiblePasswords.contains(label)
+                          ? '隐藏密码'
+                          : '显示密码',
+                      onPressed: busy
+                          ? null
+                          : () {
+                              final selection = controller.selection;
+                              setState(
+                                () => visiblePasswords.contains(label)
+                                    ? visiblePasswords.remove(label)
+                                    : visiblePasswords.add(label),
+                              );
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!mounted) return;
+                                passwordFocus[label]!.requestFocus();
+                                if (selection.isValid &&
+                                    selection.end <= controller.text.length) {
+                                  controller.selection = selection;
+                                }
+                              });
+                            },
+                      icon: Icon(
+                        visiblePasswords.contains(label)
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                    ),
+                  ],
                 ),
               )
             : person
@@ -1115,7 +1158,9 @@ class _FormPageState extends ConsumerState<FormPage> {
           ].contains(label)
           ? (document ? null : 4)
           : 1,
-      keyboardType: ['手机号', '工时', '排序位置'].contains(label)
+      keyboardType: label.contains('密码')
+          ? TextInputType.visiblePassword
+          : ['手机号', '工时', '排序位置'].contains(label)
           ? TextInputType.number
           : TextInputType.text,
       onChanged: (_) => autoSave(),
@@ -1725,11 +1770,16 @@ class _FormPageState extends ConsumerState<FormPage> {
         ),
       );
     }
-    final proposal = taskProposalsEnabled && user.canReadBusiness && widget.kind=='dispatch' && widget.id==null;
-    final denied = !proposal && (
-        (spec.manager && !user.manager) ||
-        (spec.admin && !user.administrator) ||
-        (['dispatch', 'ai-draft'].contains(widget.kind) && !user.dispatch));
+    final proposal =
+        taskProposalsEnabled &&
+        user.canReadBusiness &&
+        widget.kind == 'dispatch' &&
+        widget.id == null;
+    final denied =
+        !proposal &&
+        ((spec.manager && !user.manager) ||
+            (spec.admin && !user.administrator) ||
+            (['dispatch', 'ai-draft'].contains(widget.kind) && !user.dispatch));
     final auth = ['login', 'register'].contains(widget.kind);
     if (auth) return _authPage();
     if (denied) {
@@ -2059,7 +2109,11 @@ class _PersonPickerState extends ConsumerState<PersonPicker> {
     });
     try {
       final page = await repository.list(
-        widget.proposal ? 'organization/task-proposal-people' : widget.dispatch ? 'organization/dispatch-people' : 'organization',
+        widget.proposal
+            ? 'organization/task-proposal-people'
+            : widget.dispatch
+            ? 'organization/dispatch-people'
+            : 'organization',
         Query(search: querySearch, cursor: reset ? null : cursor),
       );
       if (!mounted || ticket != generation || !_sameSession) {

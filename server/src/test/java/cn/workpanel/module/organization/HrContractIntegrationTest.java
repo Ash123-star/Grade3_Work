@@ -22,11 +22,40 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
  @org.junit.jupiter.api.AfterEach void releaseAdmin(){db.update("UPDATE users SET account=? WHERE id=?","org-"+admin,admin);}
  void oldGrant(String who,String level){db.update("INSERT INTO hr_grants(company_id,user_id,access) VALUES (?,?,?)",company,who,level);}
  @Autowired ContractReminders reminders;
+ @Test void configuredFallbackRestoresSameNonCrmRequestWithoutChangingItsCandidate()throws Exception {
+  db.update("DELETE FROM reporting_relations WHERE company_id=? AND employee_id=?",company,admin);
+  String request=call(200,"POST","/organization/users/"+employee+"/revisions",admin,
+    Map.of("version",1,"reason","后备审核验收","name","等待后备审批")).path("id").asText();
+  assertEquals(0,call(200,"GET","/reviews/"+request,admin,null).path("steps").size());
+  String path="/admin/employees/"+admin+"/review-fallback";
+  call(403,"GET",path,employee,null);
+  call(400,"PUT",path,admin,Map.of("reviewerId",admin,"version",0,"reason","禁止自审"));
+  call(400,"PUT",path,admin,Map.of("reviewerId",employee,"version",0,"reason","不能选择无管理资格员工"));
+  call(400,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","管理员身份本身不构成业务上级资格"));
+  db.update("UPDATE users SET business_position='GENERAL_MANAGER' WHERE id=?",reviewer);
+  call(404,"PUT",path,admin,Map.of("reviewerId",foreign,"version",0,"reason","不能跨公司"));
+  call(200,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","配置明确的后备负责人"));
+  call(409,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","旧版本不能覆盖"));
+  var current=call(200,"GET","/reviews/"+request,admin,null);
+  assertEquals(reviewer,current.path("steps").get(0).path("reviewer_id").asText());
+  assertNotEquals("等待后备审批",db.one("SELECT name FROM users WHERE id=?",employee).get("name"));
+  call(200,"POST","/reviews/"+request+"/decision",reviewer,Map.of("approve",true,"expectedVersion",1));
+  assertEquals("等待后备审批",db.one("SELECT name FROM users WHERE id=?",employee).get("name"));
+ }
  @Autowired cn.workpanel.module.message.application.MessageApplicationService messages;
  @org.junit.jupiter.api.AfterEach void closeEvents(){db.update("UPDATE outbox_events SET delivered_at=now() WHERE company_id=?",company);}
 
  String attachment(String owner){String id=Db.id();db.update("INSERT INTO attachments(id,company_id,owner_id,filename,content_type,data,file_hash) VALUES (?,?,?,'contract.pdf','application/pdf',?,'test')",id,company,owner,new byte[]{1,2,3});return id;}
  Map<String,Object> command(String file){return new LinkedHashMap<>(Map.of("employeeId",employee,"title","劳动合同","startsOn",LocalDate.now().minusDays(1).toString(),"endsOn",LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(30).toString(),"attachmentId",file,"recipients",List.of(admin),"version",0));}
+ @Test void employeeFilterAppliesBeforeContractCountAndPagination() throws Exception {
+  var first=command(attachment(admin));call(200,"POST","/hr/contracts",admin,first);
+  var second=command(attachment(admin));second.put("employeeId",colleague);call(200,"POST","/hr/contracts",admin,second);
+  var result=call(200,"GET","/hr/contracts?employeeId="+employee+"&limit=1",admin,null);
+  assertEquals(1,result.path("total").asInt());assertEquals(employee,result.at("/items/0/employee_id").asText());
+  assertEquals(0,call(200,"GET","/hr/contracts?employeeId="+employee+"&cursor=1",admin,null).path("items").size());
+  assertEquals(0,call(200,"GET","/hr/contracts?employeeId="+foreign,admin,null).path("total").asInt());
+  call(403,"GET","/hr/contracts?employeeId="+employee,founder,null);
+ }
  @Test void archivePermissionsAndVersion() throws Exception {
   String file=attachment(admin);var b=command(file);b.remove("recipients");var c=call(200,"POST","/hr/contracts",admin,b);
   assertEquals(admin,c.get("recipients").get(0).asText());

@@ -22,8 +22,16 @@ public class CustomerProgressAttachmentAccess implements CustomerProgressFileAcc
     public boolean bound(String company,String id) { return files.bound(company,id); }
     public void requireRead(Actor request,String attachment) {
         Actor a=actors.fresh(request);
+        if(files.participationBound(a.company(),attachment)) {
+            var participation=files.participation(a,attachment);
+            if(CustomerSharing.founder(a))return;
+            if(!a.admin()&&!Boolean.TRUE.equals(participation.get("involved")))throw ApiError.notFound();
+            if(sharing.grants(a,Db.str(participation,"customer_id")).stream().noneMatch(CustomerSharing::allowsFollowup))
+                throw ApiError.notFound();
+            return;
+        }
         var progress=files.progress(a,attachment);
-        if(CustomerSharing.founder(a)) return;
+        if(CustomerSharing.canReadAll(a)) return;
         var grants=sharing.grants(a,Db.str(progress,"customer_id"));
         if(!grants.contains("collection:progress")&&!grants.contains("progress:"+progress.get("id"))
                 &&!(a.id().equals(progress.get("actor_id"))&&sharing.legacyAccess(a,Db.str(progress,"customer_id"))))
