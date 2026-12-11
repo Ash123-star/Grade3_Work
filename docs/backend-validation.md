@@ -77,9 +77,10 @@ V60 外部逐笔补记：同一隔离环境下上述四个后端测试类 43/43 
 
 - `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests 'ContractLifecycleIntegrationTest,ContractGenerationFailureIntegrationTest,ReviewFallbackIntegrationTest'`：退出 0，6 项通过（合同状态机/归档/终止/提醒 2、生成失败重试 1、后备配置/自审/恢复 3）。见 `P2-1211-D06-newtests.log`。
 - 受影响回归 `ContractDraftMigrationTest,HrContractIntegrationTest,ReviewIntegrationTest,MultiFounderReviewIntegrationTest,ReviewPolicyTest,BackendIntegrationTest`：更新异常文案断言后 `BackendIntegrationTest` 18/18 通过，其余 5 类 0 失败；首轮 51 项中仅该文案断言失败。见 `P2-1211-D06-regression.log`、`P2-1211-D06-backend-fixed.log`。
-- 全量 `scripts/test-backend.ps1` 尝试：645 项中 1 失败、27 错误，错误集中于隔离 PostgreSQL `FATAL: sorry, too many clients already` 导致应用上下文或迁移夹具无法连接（含 RateLimit、Push、迁移升级和本次后备测试的上下文启动）。新增 6 项和受影响类在同一脚本下单独重跑通过；不将本次全量结果报告为通过。见 `P2-1211-D06-backend-full.log`。
+- 全量 `scripts/test-backend.ps1`：689 项通过 686、跳过 3、失败 0、错误 0，退出 0，构建与打包成功。为适配隔离 PostgreSQL 连接上限，测试上下文 Hikari 连接池限制为 6；此前默认连接池在完整套件中耗尽连接，已记录为环境问题并以该限制复跑通过。见 `P2-1211-D06-backend-full4.log`。
 - `web npm.cmd run build`（vue-tsc + Vite）退出 0；`openspec.cmd validate --all --strict` 54 项通过。
-- 未执行/外部阻塞：真实私有 OSS 的合同生成文件归档下载、浏览器完整签署链路、Android 真机/模拟器审批界面、厂商推送后台锁屏、正式岗位样本。不得以本批 API 测试替代这些签收项。
+- D01 手机端审批界面已在 Android Pixel 8（API 35）模拟器 + 隔离 annual-2026 真实后端复测：D 查看申请人/字段 Diff、空理由拦截、填写理由驳回、C 回读理由、D 自提自动转创始人 B 且禁止自审均通过；截图与 HTTP 证据见 `output/phase2-d/P2-1211-D01-mobile-screen*.png`、`P2-1211-D1-D01-mobile-http.json`。模拟器不等同正式设备签收。
+- 未执行/外部阻塞：真实私有 OSS 的合同生成文件归档下载、浏览器完整签署链路、Android 真机厂商推送后台/锁屏、正式岗位样本。不得以本批 API 或模拟器测试替代这些签收项。
 
 ## 二期商城文件导入与经营概览（2026-11-25，Issue #107）
 
