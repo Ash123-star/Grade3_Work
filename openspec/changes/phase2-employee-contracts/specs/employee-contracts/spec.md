@@ -41,6 +41,12 @@ P0。系统 SHALL 为入职员工及存量在职且无归档的员工建立唯�
 - **WHEN** 指定管理员保存草稿，但尚未填写工资、期限或上传附件
 - **THEN** SHALL 允许以当前版本部分保存；旧版本写入拒绝，不覆盖已保存内容，不产生归档或提醒。
 
+### Requirement: 合同归属员工组织树选择
+管理网页归档合同选择员工 SHALL 使用部门→团队→员工组织树，支持姓名及组织路径搜索，保留已选员工；历史停用员工仍可按既有规则归档，不扩大人事访问权限。
+#### Scenario: 组织筛选后归档
+- **WHEN** 指定管理员从组织树选中员工后更换搜索词并提交归档
+- **THEN** SHALL 使用原已选员工ID且不被搜索结果覆盖；未选员工 MUST 阻止保存。
+
 ### Requirement: Versioned contract files and signing lifecycle
 P0 / Issue #130。系统 SHALL 采用general-draft-v1结构，对同一不可变字段版本异步生成DOCX/PDF；不完整文本 MUST 标明草稿。生成任务 SHALL 持久化且同版本唯一，失败可显式重试，过期租约可恢复；两种文件同时完成才能下载。文件 MUST 使用现有私有存储并实时校验指定管理账号，不能通过上传者身份、其他业务绑定或旧会话绕过。
 #### Scenario: Generation failure and replay

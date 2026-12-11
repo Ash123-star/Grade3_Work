@@ -24,12 +24,13 @@ public class HrRepository {
 
     public List<Map<String, Object>> people(Actor actor, int cursor, int limit) {
         return db.rows("""
-            SELECT u.id,u.name,u.department_id,dep.name department_name,u.business_position,u.status,
+            SELECT u.id,u.name,u.department_id,dep.name department_name,u.team_id,tm.name team_name,u.business_position,u.status,
               u.id=? AS is_admin,COALESCE(d.duties,'') duties,COALESCE(d.version,0) duties_version,
               draft.version AS contract_draft_version,draft.status AS contract_status,
               CASE WHEN u.id=? THEN 'MANAGE' ELSE 'NONE' END access,0 AS grant_version
             FROM users u
             LEFT JOIN departments dep ON dep.id=u.department_id AND dep.company_id=u.company_id
+            LEFT JOIN teams tm ON tm.id=u.team_id AND tm.company_id=u.company_id
             LEFT JOIN employee_duties d ON d.company_id=u.company_id AND d.employee_id=u.id
             LEFT JOIN employee_contract_drafts draft ON draft.company_id=u.company_id AND draft.employee_id=u.id
             WHERE u.company_id=? ORDER BY u.name,u.id LIMIT ? OFFSET ?

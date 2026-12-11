@@ -307,13 +307,20 @@ class _Fixture {
       case ('GET', '/organization/people'):
         ok({
           'items': [
-            {'id': 'user', 'name': '本人', 'status': 'ACTIVE'},
+            {
+              'id': 'user',
+              'name': '本人',
+              'status': 'ACTIVE',
+              'departmentName': '运营部',
+              'teamName': '客户一组',
+            },
             {
               'id': 'p1',
               'name': '陈同事',
               'status': 'ACTIVE',
               'role': 'EMPLOYEE',
               'departmentName': '市场部',
+              'teamName': '客户一组',
             },
             {
               'id': 'p2',
@@ -321,6 +328,7 @@ class _Fixture {
               'status': 'ACTIVE',
               'role': 'EMPLOYEE',
               'departmentName': '技术部',
+              'teamName': '客户一组',
             },
           ],
           'total': 2,
@@ -482,7 +490,20 @@ void main() {
     await tap(tester, '选择业务日期');
     await tap(tester, '确定');
     await tap(tester, '选择业务负责人');
+    expect(find.text('本人'), findsNothing);
+    await tap(tester, '运营部');
+    await tap(tester, '客户一组');
     await tap(tester, '本人');
+    await tap(tester, '选择参与员工');
+    await tap(tester, '市场部');
+    await tap(tester, '客户一组');
+    await tap(tester, '陈同事');
+    await fill(tester, '搜索姓名、部门或团队', '技术部');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    await tap(tester, '王同事');
+    await tap(tester, '确定（2）');
     await tap(tester, '同时登记会员消费');
     await fill(tester, '兑现价值（元）', '0');
     await fill(tester, '扣减原因', '已确认兑现');
@@ -499,6 +520,10 @@ void main() {
       'user',
     );
     expect(fixture.debitKeys, isEmpty);
+    expect(
+      (fixture.participationCommand!['participation'] as Map)['participants'],
+      ['p1', 'p2'],
+    );
   });
   testWidgets('参与附件失败可重试，员工从客户回读并按客户审核链申请修改和撤回', (tester) async {
     final fixture = _Fixture()..readParticipations = true;
@@ -515,6 +540,8 @@ void main() {
     await tap(tester, '选择业务日期');
     await tap(tester, '确定');
     await tap(tester, '选择业务负责人');
+    await tap(tester, '运营部');
+    await tap(tester, '客户一组');
     await tap(tester, '本人');
     await tap(tester, '添加参与附件');
     await tap(tester, '登记');

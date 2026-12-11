@@ -366,6 +366,23 @@ class DeliveryIntegrationTest {
         assertEquals(2,db.count("SELECT count(*) FROM audit_records WHERE company_id=? AND type='OFFLINE_ACTIVITY_LINKED'",company));
     }
 
+    @Test void employeePickerSearchesOrganizationAndKeepsTenantAndActiveBoundaries() throws Exception {
+        String department=Db.id(),team=Db.id();
+        db.update("INSERT INTO departments(id,company_id,name) VALUES (?,?,'PickerDepartment')",department,company);
+        db.update("INSERT INTO teams(id,company_id,department_id,name) VALUES (?,?,?,'PickerTeam')",team,company,department);
+        for(String who:List.of("owner","participant","pending"))
+            db.update("UPDATE users SET department_id=?,team_id=? WHERE id=?",department,team,uid(who));
+        db.update("UPDATE users SET status='DISABLED' WHERE id=?",uid("participant"));
+        var page=call(200,"GET",DELIVERIES+"/employees?search=PickerDepartment&activeOnly=true","founder",null,null);
+        assertEquals(1,page.path("total").asInt());
+        assertEquals(uid("owner"),page.at("/items/0/id").asText());
+        assertEquals(department,page.at("/items/0/department_id").asText());
+        assertEquals("PickerTeam",page.at("/items/0/team_name").asText());
+        assertFalse(page.toString().contains("password_hash"));
+        assertEquals(2,call(200,"GET",DELIVERIES+"/employees?search=PickerTeam&activeOnly=false","founder",null,null).path("total").asInt());
+        assertEquals(0,call(200,"GET",DELIVERIES+"/employees?search=PickerTeam","otherFounder",null,null).path("total").asInt());
+    }
+
     @Test void independentFounderApprovesAndEmployeesReadOnlyOwnParticipatedDeliveries() throws Exception {
         String customer = customer("applicant");
         String id = call(201, "POST", DELIVERIES, "founder", record(customer), "role-read").path("id").asText();

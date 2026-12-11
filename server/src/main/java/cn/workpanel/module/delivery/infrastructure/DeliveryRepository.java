@@ -57,9 +57,12 @@ public class DeliveryRepository {
     }
 
     public Map<String, Object> employees(Actor a, String search, boolean activeOnly, int cursor, int limit) {
-        String sql = " FROM users WHERE company_id=? AND status IN ('ACTIVE','DISABLED')"
-                + (activeOnly ? " AND status='ACTIVE'" : "") + " AND strpos(lower(name),lower(?))>0";
-        return page(db.rows("SELECT id,name,status" + sql + " ORDER BY name,id LIMIT ? OFFSET ?",
+        String sql = " FROM users u LEFT JOIN departments d ON d.company_id=u.company_id AND d.id=u.department_id"
+                + " LEFT JOIN teams t ON t.company_id=u.company_id AND t.id=u.team_id"
+                + " WHERE u.company_id=? AND u.status IN ('ACTIVE','DISABLED')"
+                + (activeOnly ? " AND u.status='ACTIVE'" : "")
+                + " AND strpos(lower(concat_ws(' ',u.name,d.name,t.name)),lower(?))>0";
+        return page(db.rows("SELECT u.id,u.name,u.status,u.department_id,d.name AS department_name,u.team_id,t.name AS team_name" + sql + " ORDER BY u.name,u.id LIMIT ? OFFSET ?",
                 a.company(), search, limit, cursor), db.count("SELECT count(*)" + sql, a.company(), search), cursor);
     }
 

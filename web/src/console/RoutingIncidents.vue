@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {onMounted, ref} from 'vue';
+import OrganizationPeoplePicker from '../shared/OrganizationPeoplePicker.vue';
 
 type Incident = {id:string;kind:string;applicant_id:string;applicant_name:string;cause:string;opened_at:string};
 const props=defineProps<{request:(url:string,method?:string,body?:Record<string,unknown>)=>Promise<any>}>();
@@ -51,8 +52,8 @@ onMounted(()=>load(0));
     <form v-if="fallback" aria-label="配置后备审核人" @submit.prevent="saveFallback">
       <fieldset :disabled="busy"><legend>{{fallback.name}} · 后备审核负责人</legend>
         <p>仅在直属审核人不可用时启用；不改变客户审核链及专门审核规则。</p>
-        <label>后备审核人<select v-model="fallback.reviewerId" aria-label="后备审核人"><option value="">不配置后备</option>
-          <option v-for="person in managers.filter(p=>p.id!==fallback!.applicant)" :key="person.id" :value="person.id">{{person.name}}</option></select></label>
+        <OrganizationPeoplePicker v-model="fallback.reviewerId" label="后备审核人" clear-label="不配置后备"
+          :people="managers.filter(p=>p.id!==fallback!.applicant)"/>
         <label>配置原因<textarea v-model="fallback.reason" required maxlength="500"/></label>
         <button type="submit">保存并恢复待分派申请</button><button type="button" @click="fallback=null">取消</button>
       </fieldset>

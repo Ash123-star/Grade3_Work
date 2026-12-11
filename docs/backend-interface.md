@@ -292,7 +292,7 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 | 方法 | 路径 | 契约说明 |
 | --- | --- | --- |
 | `GET` | `/api/offline-deliveries` | `?customerId=` 或 `?employeeId=` 互斥，支持 `pendingOnly=true`、`cursor`、`limit(1–100)`；非公司只读者仅可传 `employeeId=本人` |
-| `GET` | `/api/offline-deliveries/employees` | `ADMIN/FOUNDER` 可读；`search`、`activeOnly`（默认 true，false 含历史停用员工），返回 `id/name/status` |
+| `GET` | `/api/offline-deliveries/employees` | `ADMIN/FOUNDER` 可读；`search` 按姓名、部门、团队查询，`activeOnly`（默认 true，false 含历史停用员工），返回 `id/name/status/department_id/department_name/team_id/team_name`，供组织树分页选择，不改变原权限范围 |
 | `GET` | `/api/offline-deliveries/{id}` | 正式记录、版本、结束/交付时间及可选 `pendingReview`；非公司只读者须为负责人或参与人 |
 | `POST` | `/api/offline-deliveries` | `ADMIN/FOUNDER`；`customerId/ownerId/participants` + `Idempotency-Key`；传 `activityId` 时必须为同公司活跃活动，类型/标题/日期取活动快照；兼容旧客户端不传 `activityId`、改传 `kind/title/businessDate`。初始 `SCHEDULED/PENDING` |
 | `POST` | `/api/offline-deliveries/{id}/changes` | `ADMIN/FOUNDER`；`action(EDIT/END_ACTIVITY/CONFIRM_DELIVERY)/version/reason` + `Idempotency-Key`，202 返回待审单，复用 `/api/reviews/{id}/decision`；结束获批仍待交付，之后另行申请确认交付 |

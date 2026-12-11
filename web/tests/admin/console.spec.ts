@@ -92,7 +92,13 @@ test('配置后备审核人携带版本和原因，恢复后刷新待分派列�
   });
   await login(page);await page.getByRole('link',{name:'申请与审核',exact:true}).click();await page.getByRole('button',{name:'待分派 / 配置异常'}).click();
   await page.getByRole('button',{name:'配置后备审核人',exact:true}).click();
-  await page.getByLabel('后备审核人',{exact:true}).selectOption('admin');await page.getByLabel('配置原因').fill('配置明确负责人');
+  await page.getByLabel('搜索后备审核人',{exact:true}).fill('林管理员');
+  await page.getByRole('button',{name:'林管理员',exact:true}).click();
+  await page.getByLabel('搜索后备审核人',{exact:true}).fill('普通员工');
+  await expect(page.getByText('暂无匹配员工',{exact:true})).toBeVisible();
+  await page.getByLabel('搜索后备审核人',{exact:true}).fill('');
+  await expect(page.getByText('已选：林管理员',{exact:true})).toBeVisible();
+  await page.getByLabel('配置原因').fill('配置明确负责人');
   await page.getByRole('button',{name:'保存并恢复待分派申请'}).click();await expect(page.getByText('暂无配置异常',{exact:true})).toBeVisible();
 });
 test('配置异常不开放客户审批正文，组织配置回到对应员工', async ({page})=>{

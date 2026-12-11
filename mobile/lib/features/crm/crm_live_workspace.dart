@@ -12,6 +12,7 @@ import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/local/calendar_command_store.dart';
 import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
+import 'package:pandora_mobile/shared/pickers/organization_directory.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/task_display.dart'
     show taskCompletionLabel;
@@ -1598,9 +1599,98 @@ class _EmployeePicker extends StatefulWidget {
 
 class _EmployeePickerState extends State<_EmployeePicker> {
   String search = '';
+  final rows = <CrmRow>[];
+  final expandedDepartments = <String>{}, expandedTeams = <String>{};
+  int? next = 0;
+  int generation = 0;
+  bool loading = false;
+  Object? failure;
+  Timer? debounce;
   late final selected = {
     for (final row in widget.initial) crmValue(row, 'id'): row,
   };
+
+  @override
+  void initState() {
+    super.initState();
+    load(reset: true);
+  }
+
+  @override
+  void dispose() {
+    generation++;
+    debounce?.cancel();
+    super.dispose();
+  }
+
+  Record person(CrmRow row) => Record(
+    id: crmValue(row, 'id'),
+    title: crmValue(row, 'name'),
+    fields: {
+      ...row,
+      'departmentName':
+          row['departmentName'] ?? row['department_name'] ?? row['department'],
+    },
+  );
+
+  Future<void> load({bool reset = false}) async {
+    if (!reset && (loading || next == null)) return;
+    final ticket = reset ? ++generation : generation;
+    final cursor = reset ? 0 : next!;
+    setState(() {
+      loading = true;
+      failure = null;
+      if (reset) {
+        rows.clear();
+        next = 0;
+        expandedDepartments.clear();
+        expandedTeams.clear();
+      }
+    });
+    try {
+      final page = widget.organization
+          ? await widget.scope.api.people(cursor, search)
+          : await widget.scope.api.employees(cursor, search, activeOnly: true);
+      if (!mounted || ticket != generation) return;
+      setState(() {
+        final seen = rows.map((row) => row['id']).toSet();
+        for (final row in page.rows) {
+          if (row['status'] != 'ACTIVE' || !seen.add(row['id'])) continue;
+          rows.add(row);
+          if (search.isNotEmpty) {
+            final org = PersonOrganization(person(row));
+            expandedDepartments.add(org.departmentKey);
+            expandedTeams.add(org.branchKey);
+          }
+        }
+        next = page.next != null && page.next! > cursor ? page.next : null;
+      });
+    } catch (error) {
+      if (mounted && ticket == generation) setState(() => failure = error);
+    } finally {
+      if (mounted && ticket == generation) setState(() => loading = false);
+    }
+  }
+
+  void searchChanged(String value) {
+    debounce?.cancel();
+    generation++;
+    setState(() {
+      search = value;
+      rows.clear();
+      next = 0;
+      failure = null;
+      loading = true;
+    });
+    debounce = Timer(
+      const Duration(milliseconds: 180),
+      () => load(reset: true),
+    );
+  }
+
+  void toggle(Set<String> nodes, String id) => setState(() {
+    if (!nodes.remove(id)) nodes.add(id);
+  });
 
   @override
   Widget build(BuildContext context) => CrmFrame(
@@ -1620,24 +1710,18 @@ class _EmployeePickerState extends State<_EmployeePicker> {
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Search('搜索员工', (value) => setState(() => search = value)),
+        _Search('搜索姓名、部门或团队', searchChanged),
         crmGap,
-        _Paged(
-          key: ValueKey(search),
-          load: (cursor) => widget.organization
-              ? widget.scope.api
-                    .people(cursor, search)
-                    .then(
-                      (page) => (
-                        rows: page.rows
-                            .where((person) => person['status'] == 'ACTIVE')
-                            .toList(),
-                        next: page.next,
-                      ),
-                    )
-              : widget.scope.api.employees(cursor, search, activeOnly: true),
-          empty: '没有匹配的在职员工',
-          row: (row) {
+        crmHint('按部门和团队展开选择'),
+        OrganizationDirectory(
+          people: rows.map(person).toList(),
+          expandedDepartments: expandedDepartments,
+          expandedTeams: expandedTeams,
+          onDepartmentToggle: (id) => toggle(expandedDepartments, id),
+          onTeamToggle: (id) => toggle(expandedTeams, id),
+          showCounts: next == null,
+          personBuilder: (person) {
+            final row = person.fields;
             final id = crmValue(row, 'id');
             if (widget.excluded.contains(id)) {
               return ListTile(
@@ -1669,6 +1753,14 @@ class _EmployeePickerState extends State<_EmployeePicker> {
             );
           },
         ),
+        if (loading) const Center(child: CircularProgressIndicator()),
+        if (failure != null) ...[
+          crmHint('员工读取失败，请重试'),
+          CrmButton('重试读取员工', () => load(reset: rows.isEmpty)),
+        ],
+        if (!loading && failure == null && rows.isEmpty) crmHint('没有匹配的在职员工'),
+        if (!loading && failure == null && next != null)
+          CrmButton('加载更多员工', () => load()),
       ],
     ),
   );

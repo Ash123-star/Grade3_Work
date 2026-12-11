@@ -26,7 +26,7 @@ public class AdminConsoleRepository {
         return Map.of("items",items,"total",db.count("SELECT count(*)"+from,actor.company(),department,department,like,like,like),"nextCursor",String.valueOf((long)cursor+items.size()));
     }
     public List<Map<String,Object>> teams(Actor actor) { return db.rows("SELECT id,name,department_id FROM teams WHERE company_id=? ORDER BY name,id",actor.company()); }
-    public List<Map<String,Object>> managers(Actor actor) { return db.rows("SELECT id,name,department_id,team_id,role,business_position FROM users WHERE company_id=? AND status='ACTIVE' AND (role IN ('LEADER','DIRECTOR','ADMIN','FOUNDER') OR business_position<>'NONE') ORDER BY name,id",actor.company()); }
+    public List<Map<String,Object>> managers(Actor actor) { return db.rows("SELECT u.id,u.name,u.department_id,d.name AS department_name,u.team_id,t.name AS team_name,u.role,u.business_position FROM users u LEFT JOIN departments d ON d.company_id=u.company_id AND d.id=u.department_id LEFT JOIN teams t ON t.company_id=u.company_id AND t.id=u.team_id WHERE u.company_id=? AND u.status='ACTIVE' AND (u.role IN ('LEADER','DIRECTOR','ADMIN','FOUNDER') OR u.business_position<>'NONE') ORDER BY u.name,u.id",actor.company()); }
     public void department(Actor actor,String id) { db.one("SELECT id FROM departments WHERE id=? AND company_id=?",id,actor.company()); }
     public Map<String,Object> create(Actor actor,EmployeeProvisioning c,String hash) {
         db.one("SELECT id FROM departments WHERE id=? AND company_id=?",c.department(),actor.company());

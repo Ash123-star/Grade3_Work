@@ -2,6 +2,7 @@
 import {nextTick,ref,onMounted,onBeforeUnmount} from 'vue';
 import {Refresh} from '@element-plus/icons-vue';
 import ContractDraftEditor from './ContractDraftEditor.vue';
+import OrganizationPeoplePicker from '../shared/OrganizationPeoplePicker.vue';
 type Row=Record<string,any>;
 const props=defineProps<{token:string}>(),emit=defineEmits<{denied:[message:string];access:[value:Row|undefined]}>();
 const error=ref(''), message=ref(''), busy=ref(false),formOpen=ref(false);
@@ -173,10 +174,7 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
   <div class="hr-panel-head"><h2 id="contract-editor" ref="formHeading" tabindex="-1">{{ editing ? '修订合同' : '归档合同' }}</h2></div><p v-if="error" role="alert">{{error}}</p>
   <form @submit.prevent="save">
     <fieldset :disabled="busy">
-      <label>员工<select v-model="form.employeeId" aria-label="员工" required>
-        <option value="">请选择</option>
-        <option v-for="p in people" :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select></label>
+      <OrganizationPeoplePicker v-model="form.employeeId" label="合同归属员工" :people="people" allow-inactive/>
       <label>合同名称<input v-model="form.title" maxlength="200" required></label>
       <div class="hr-date-row">
       <label>开始日期<input v-model="form.startsOn" type="date" required></label>
@@ -184,7 +182,7 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
       </div>
       <label v-if="!editing">合同专用附件<input :key="uploadKey" type="file" @change="upload"></label>
       <p v-if="form.attachmentId" class="hr-ready">附件已就绪</p>
-      <button :disabled="!form.attachmentId">保存合同</button>
+      <button :disabled="!form.attachmentId || !form.employeeId">保存合同</button>
       <button type="button" @click="cancelEdit">取消</button>
     </fieldset>
   </form>
