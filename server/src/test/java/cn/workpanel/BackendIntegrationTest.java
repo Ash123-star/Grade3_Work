@@ -193,6 +193,13 @@ class BackendIntegrationTest {
         var item=post("/dashboard/company/revisions","integration-admin",Map.of("title","公司重点","pinned",true,"version",0,"reason","发布公司重点")); pendingItem=item.get("id").asText();
         assertTrue(get("/reviews/"+pendingItem,"integration-admin").get("steps").isEmpty()); assertEquals(0,get("/dashboard/company","integration-admin").get("total").asInt());
         call(403,"POST","/reviews/"+pendingItem+"/decision","integration-admin",Map.of("approve",true,"expectedVersion",0),null);
+        var incidents = get("/reviews/routing-incidents?cursor=0&limit=1", "integration-admin");
+        assertEquals(1, incidents.path("total").asInt());
+        var incident = incidents.path("items").get(0);
+        assertEquals(pendingItem, incident.path("id").asText());
+        assertEquals("请核对员工直属关系", incident.path("cause").asText());
+        assertFalse(incident.has("candidate"));
+        assertTrue(get("/reviews/routing-incidents?cursor=1&limit=1", "integration-admin").path("items").isEmpty());
     }
     @Test @Order(2) void registrationAndIndependentOrganizationReview() throws Exception {
         String application=register("reviewer","product",2); call(403,"GET","/dashboard","reviewer",null,null); approve(application,"reviewer");
@@ -205,7 +212,12 @@ class BackendIntegrationTest {
         db.update("INSERT INTO reporting_relations(employee_id,manager_id,company_id) VALUES (?,?,?)",ids.get("integration-admin"),judge,company);
         assertEquals("EMPLOYEE",get("/auth/me","reviewer").get("role").asText());
         call(403,"POST","/tasks","reviewer",taskBody("越权","reviewer"),"no-dispatch");
+        call(403, "GET", "/reviews/routing-incidents", "reviewer", null, null);
+        call(403, "GET", "/reviews/routing-incidents", "current-judge", null, null);
         post("/reviews/"+pendingItem+"/reroute","integration-admin",Map.of()); approve(pendingItem,"integration-admin");
+        var resolved = get("/reviews/routing-incidents", "integration-admin");
+        assertEquals(0, resolved.path("total").asInt());
+        assertTrue(resolved.path("items").isEmpty());
         assertEquals(1,get("/dashboard/company","reviewer").get("total").asInt());
         call(400,"POST","/organization/review-policy/revisions","integration-admin",Map.of("version",1,"reason","退役策略","taskTeamReview",false),null);
         for(String who:List.of("alice","bob","leader","director","founder")) approve(register(who,who.equals("bob")||who.equals("founder")?"marketing":"product",ids.size()+1),who);
