@@ -72,6 +72,7 @@ class _SharePageState extends State<_SharePage> {
   final selected = <String>{}, people = <String, CrmRow>{};
   final search = TextEditingController();
   final recipients = <String>{};
+  final expandedDepartments = <String>{}, expandedTeams = <String>{};
   List<CrmRow> grants = [], windows = [], rows = [];
   DateTime starts = _shanghaiWall(DateTime.now());
   DateTime? ends;
@@ -163,24 +164,35 @@ class _SharePageState extends State<_SharePage> {
 
   Future<void> findPeople({bool more = false}) async {
     final number = ++requestNumber;
+    final query = search.text.trim();
     setState(() {
       searching = true;
       error = null;
     });
     try {
-      final page = await widget.scope.api.people(
-        more ? next ?? 0 : 0,
-        search.text.trim(),
-      );
+      final page = await widget.scope.api.people(more ? next ?? 0 : 0, query);
       if (!mounted || number != requestNumber) return;
       final eligible = page.rows
           .where((p) => p['status'] == 'ACTIVE' && p['role'] != 'FOUNDER')
           .toList();
       setState(() {
-        rows = more ? [...rows, ...eligible] : eligible;
+        if (!more) {
+          expandedDepartments.clear();
+          expandedTeams.clear();
+        }
+        final seen = <String>{};
+        rows = [
+          for (final row in [...(more ? rows : <CrmRow>[]), ...eligible])
+            if (seen.add(crmValue(row, 'id'))) row,
+        ];
         next = page.next;
         for (final row in eligible) {
           people[crmValue(row, 'id')] = row;
+          if (query.isNotEmpty) {
+            final organization = PersonOrganization(_organizationPerson(row));
+            expandedDepartments.add(organization.departmentKey);
+            expandedTeams.add(organization.branchKey);
+          }
         }
       });
     } catch (e) {
@@ -391,6 +403,12 @@ class _SharePageState extends State<_SharePage> {
               },
               onChanged: (_) {
                 debounce?.cancel();
+                requestNumber++;
+                setState(() {
+                  rows = [];
+                  next = null;
+                  searching = true;
+                });
                 debounce = Timer(
                   const Duration(milliseconds: 300),
                   () => findPeople(),
@@ -423,26 +441,47 @@ class _SharePageState extends State<_SharePage> {
               ),
             if (searching) const LinearProgressIndicator(),
             if (!searching && rows.isEmpty) crmHint('没有匹配的在职同事'),
-            for (final person in rows)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: crmText(crmValue(person, 'name'), 14),
-                subtitle: Text(
-                  [
-                    person['departmentName'],
-                    person['teamName'],
-                  ].whereType<String>().where((v) => v.isNotEmpty).join(' / '),
-                ),
-                value: recipients.contains(person['id']),
-                controlAffinity: ListTileControlAffinity.leading,
-                onChanged: busy
-                    ? null
-                    : (v) => setState(() {
-                        v == true
-                            ? recipients.add(crmValue(person, 'id'))
-                            : recipients.remove(person['id']);
-                      }),
-              ),
+            crmHint('按部门和团队展开选择'),
+            OrganizationDirectory(
+              keyPrefix: 'share-colleagues',
+              people: rows.map(_organizationPerson).toList(),
+              expandedDepartments: expandedDepartments,
+              expandedTeams: expandedTeams,
+              showCounts: next == null,
+              onDepartmentToggle: (id) => setState(() {
+                if (!expandedDepartments.remove(id)) {
+                  expandedDepartments.add(id);
+                }
+              }),
+              onTeamToggle: (id) => setState(() {
+                if (!expandedTeams.remove(id)) expandedTeams.add(id);
+              }),
+              personBuilder: (record) {
+                final person = record.fields;
+                return CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: crmText(crmValue(person, 'name'), 14),
+                  subtitle: Text(
+                    [
+                          PersonOrganization(record).department,
+                          PersonOrganization(record).team,
+                        ]
+                        .whereType<String>()
+                        .where((v) => v.isNotEmpty)
+                        .join(' / '),
+                  ),
+                  value: recipients.contains(person['id']),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() {
+                          v == true
+                              ? recipients.add(crmValue(person, 'id'))
+                              : recipients.remove(person['id']);
+                        }),
+                );
+              },
+            ),
             if (next != null)
               CrmButton(
                 '加载更多同事',

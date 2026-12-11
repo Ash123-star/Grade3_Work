@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue';
 type Person=Record<string,any>;
-const props=defineProps<{modelValue:string;people:Person[];label:string;clearLabel?:string;allowInactive?:boolean}>();
-const emit=defineEmits<{'update:modelValue':[id:string]}>();
+const props=defineProps<{modelValue:string;people:Person[];label:string;clearLabel?:string;allowInactive?:boolean;searchLabel?:string;selectedName?:string}>();
+const emit=defineEmits<{'update:modelValue':[id:string];search:[text:string]}>();
 const search=ref('');
 const organization=(p:Person)=>({
   department:String(p.departmentName||p.department_name||p.department||'未分配部门'),
@@ -28,8 +28,8 @@ const groups=computed(()=>{
 <template>
   <fieldset class="organization-picker">
     <legend>{{label}}</legend>
-    <p aria-live="polite">已选：{{selected?.name||(modelValue?'已选人员':'未选择')}}</p>
-    <label>搜索姓名、部门或团队<input v-model="search" type="search" :aria-label="'搜索'+label" @keydown.enter.prevent></label>
+    <p aria-live="polite">已选：{{selected?.name||(modelValue?(selectedName||'已选人员'):'未选择')}}</p>
+    <label>搜索姓名、部门或团队<input v-model="search" type="search" :aria-label="searchLabel||'搜索'+label" @input="emit('search',search)" @keydown.enter.prevent></label>
     <button v-if="clearLabel" type="button" @click="emit('update:modelValue','')">{{clearLabel}}</button>
     <p class="picker-hint">按部门和团队展开选择</p>
     <div class="organization-tree" role="group" :aria-label="label+'组织树'">

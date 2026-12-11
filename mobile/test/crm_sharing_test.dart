@@ -687,10 +687,16 @@ void main() {
     await tap(tester, '分享资料');
     await tap(tester, '客户名称');
     final colleague = find.widgetWithText(CheckboxListTile, '陈同事');
+    expect(colleague, findsNothing);
+    await tap(tester, '市场部');
+    await tap(tester, '客户一组');
     await tester.ensureVisible(colleague);
     await tester.tap(colleague);
     await tester.pumpAndSettle();
+    await tap(tester, '技术部');
+    await tap(tester, '客户一组');
     await tap(tester, '王同事');
+    await capture(tester, 'share-colleagues-organization-tree-390');
     await fill(tester, '共享原因', '协作跟进');
     await capture(tester, 'share-selection-390');
     await tap(tester, '分享给2位同事');
@@ -759,6 +765,8 @@ void main() {
     await tap(tester, '山海客户');
     await tap(tester, '分享资料');
     await tap(tester, '客户名称');
+    await tap(tester, '技术部');
+    await tap(tester, '客户一组');
     await tap(tester, '王同事');
     await fill(tester, '共享原因', '限时协作');
     await tap(tester, '分享给1位同事');

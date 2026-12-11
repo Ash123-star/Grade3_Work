@@ -1579,6 +1579,16 @@ class _ActivityPickerState extends State<_ActivityPicker> {
   );
 }
 
+Record _organizationPerson(CrmRow row) => Record(
+  id: crmValue(row, 'id'),
+  title: crmValue(row, 'name'),
+  fields: {
+    ...row,
+    'departmentName':
+        row['departmentName'] ?? row['department_name'] ?? row['department'],
+  },
+);
+
 class _EmployeePicker extends StatefulWidget {
   const _EmployeePicker(
     this.scope,
@@ -1623,16 +1633,6 @@ class _EmployeePickerState extends State<_EmployeePicker> {
     super.dispose();
   }
 
-  Record person(CrmRow row) => Record(
-    id: crmValue(row, 'id'),
-    title: crmValue(row, 'name'),
-    fields: {
-      ...row,
-      'departmentName':
-          row['departmentName'] ?? row['department_name'] ?? row['department'],
-    },
-  );
-
   Future<void> load({bool reset = false}) async {
     if (!reset && (loading || next == null)) return;
     final ticket = reset ? ++generation : generation;
@@ -1658,7 +1658,7 @@ class _EmployeePickerState extends State<_EmployeePicker> {
           if (row['status'] != 'ACTIVE' || !seen.add(row['id'])) continue;
           rows.add(row);
           if (search.isNotEmpty) {
-            final org = PersonOrganization(person(row));
+            final org = PersonOrganization(_organizationPerson(row));
             expandedDepartments.add(org.departmentKey);
             expandedTeams.add(org.branchKey);
           }
@@ -1714,7 +1714,7 @@ class _EmployeePickerState extends State<_EmployeePicker> {
         crmGap,
         crmHint('按部门和团队展开选择'),
         OrganizationDirectory(
-          people: rows.map(person).toList(),
+          people: rows.map(_organizationPerson).toList(),
           expandedDepartments: expandedDepartments,
           expandedTeams: expandedTeams,
           onDepartmentToggle: (id) => toggle(expandedDepartments, id),
