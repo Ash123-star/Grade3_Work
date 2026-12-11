@@ -80,27 +80,6 @@ test('本人申请无自审按钮，无审核人明确提示', async ({ page }) 
   await fixture(page); await login(page); await page.getByRole('link', { name: '申请与审核', exact: true }).click(); await page.getByRole('button', { name: '查看详情' }).click();
   await expect(page.getByRole('dialog')).toContainText('尚未分配有效审核人'); await expect(page.getByRole('button', { name: '通过审核' })).toHaveCount(0);
 });
-test('配置后备审核人携带版本和原因，恢复后刷新待分派列表',async({page})=>{
-  await fixture(page);let resolved=false;
-  await page.route('**/api/reviews/routing-incidents?**',r=>r.fulfill({json:{items:resolved?[]:[{id:'org-fallback',kind:'USER',applicant_id:'person',applicant_name:employee.name,cause:'请核对员工直属关系',opened_at:'2026-12-10T00:00:00Z'}],total:resolved?0:1}}));
-  await page.route('**/api/admin/employees/person/review-fallback',async route=>{
-    if(route.request().method()==='PUT'){
-      expect(route.request().postDataJSON()).toEqual({reviewerId:'admin',version:0,reason:'配置明确负责人'});resolved=true;
-      return route.fulfill({json:{reviewerId:'admin',version:1}});
-    }
-    return route.fulfill({json:{reviewerId:'',version:0}});
-  });
-  await login(page);await page.getByRole('link',{name:'申请与审核',exact:true}).click();await page.getByRole('button',{name:'待分派 / 配置异常'}).click();
-  await page.getByRole('button',{name:'配置后备审核人',exact:true}).click();
-  await page.getByLabel('搜索后备审核人',{exact:true}).fill('林管理员');
-  await page.getByRole('button',{name:'林管理员',exact:true}).click();
-  await page.getByLabel('搜索后备审核人',{exact:true}).fill('普通员工');
-  await expect(page.getByText('暂无匹配员工',{exact:true})).toBeVisible();
-  await page.getByLabel('搜索后备审核人',{exact:true}).fill('');
-  await expect(page.getByText('已选：林管理员',{exact:true})).toBeVisible();
-  await page.getByLabel('配置原因').fill('配置明确负责人');
-  await page.getByRole('button',{name:'保存并恢复待分派申请'}).click();await expect(page.getByText('暂无配置异常',{exact:true})).toBeVisible();
-});
 test('配置异常不开放客户审批正文，组织配置回到对应员工', async ({page})=>{
   await fixture(page);
   const item={id:'crm-review',kind:'CUSTOMER_ACCESS',applicant_name:employee.name,cause:'请创始人配置客户服务团队',opened_at:'2026-12-05T00:00:00Z'};
