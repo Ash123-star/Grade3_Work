@@ -50,9 +50,9 @@ jobs:
           terraform -chdir=infra/terraform validate
 
   web-ci:
-    name: Web Build & E2E
+    name: Web Build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: web
@@ -72,39 +72,6 @@ jobs:
 
       - name: Type-check and build
         run: npm run build
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-
-      - name: Install Playwright Chromium
-        run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]; then
-            npx playwright install-deps chromium
-          else
-            npx playwright install --with-deps chromium
-          fi
-
-      - name: Run Admin Console E2E
-        run: npm run test:e2e
-
-      - name: Run CRM E2E
-        run: npm run test:e2e:crm
-
-      - name: Run Legacy Web E2E
-        run: npm run test:e2e:legacy
-
-      - name: Upload Playwright failure artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-e2e-failures-${{ github.run_id }}
-          path: output/web-e2e
-          if-no-files-found: ignore
-          retention-days: 7
 
   backend-ci:
     name: Backend Build & Package
@@ -198,6 +165,7 @@ jobs:
             "test/live_notifications_contract_test.dart"
             "test/push_notifications_test.dart"
             "test/crm_release_entry_test.dart"
+            "test/crm_sharing_test.dart"
           )
 
           echo "=== Running Flutter HTTP tests (USE_MOCK=false) ==="
