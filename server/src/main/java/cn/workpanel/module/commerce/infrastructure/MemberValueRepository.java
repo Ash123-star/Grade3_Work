@@ -62,15 +62,43 @@ public class MemberValueRepository {
     public Map<String,Object> summary(Actor a,String customer){
         return findSummary(a,customer).orElseThrow(ApiError::notFound);
     }
+    private static final String ACCOUNT_TOTALS="""
+        SELECT coalesce(sum(amount) FILTER (WHERE kind='CREDIT'),0.00) AS total,
+          coalesce(sum(CASE WHEN kind IN ('OPENING_USED','DEBIT') THEN amount WHEN kind='REVERSAL' THEN -amount ELSE 0.00 END),0.00) AS used
+        FROM member_value_entries e WHERE (e.company_id,e.customer_id)=(s.company_id,s.customer_id)
+        """;
     public Optional<Map<String,Object>> findSummary(Actor a,String customer){
         return db.rows("""
             SELECT s.customer_id AS "customerId",s.expires_on::text AS "expiresOn",v.total::text AS "total",
                 v.used::text AS "used",(v.total-v.used)::text AS "balance" FROM member_value_accounts s
-            CROSS JOIN LATERAL (SELECT coalesce(sum(amount) FILTER (WHERE kind='CREDIT'),0.00) AS total,
-              coalesce(sum(CASE WHEN kind IN ('OPENING_USED','DEBIT') THEN amount WHEN kind='REVERSAL' THEN -amount ELSE 0.00 END),0.00) AS used
-              FROM member_value_entries e WHERE (e.company_id,e.customer_id)=(s.company_id,s.customer_id)) v
-            WHERE s.company_id=? AND s.customer_id=?
-            """,a.company(),customer).stream().findFirst();
+            CROSS JOIN LATERAL (
+            """+ACCOUNT_TOTALS+") v WHERE s.company_id=? AND s.customer_id=?",a.company(),customer).stream().findFirst();
+    }
+    /** One row per stable customer; legacy membership without a ledger has unknown, not zero, amounts. */
+    public Map<String,Object> accounts(Actor a,String search,int cursor,int limit){
+        String from="""
+            FROM customers c
+            LEFT JOIN member_value_accounts s ON (s.company_id,s.customer_id)=(c.company_id,c.id)
+            LEFT JOIN customer_memberships m ON (m.company_id,m.customer_id)=(c.company_id,c.id)
+            """;
+        String where=" WHERE c.company_id=? AND (s.customer_id IS NOT NULL OR m.customer_id IS NOT NULL)";
+        var args=new ArrayList<Object>();args.add(a.company());
+        if(!search.isEmpty()){
+            String like="%"+search.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";
+            where+=" AND (c.name ILIKE ? OR c.id ILIKE ? OR m.mall_member_id ILIKE ?)";
+            args.addAll(List.of(like,like,like));
+        }
+        long total=db.count("SELECT count(*) "+from+where,args.toArray());
+        args.add(limit);args.add(cursor);
+        var rows=db.rows("""
+            SELECT c.id AS "customerId",c.name AS "customerName",m.mall_member_id AS "externalMemberId",
+              (s.customer_id IS NOT NULL) AS "hasLedger",s.expires_on::text AS "expiresOn",
+              CASE WHEN s.customer_id IS NOT NULL THEN v.total::text END AS "total",
+              CASE WHEN s.customer_id IS NOT NULL THEN v.used::text END AS "used",
+              CASE WHEN s.customer_id IS NOT NULL THEN (v.total-v.used)::text END AS "balance"
+            """+from+" CROSS JOIN LATERAL ("+ACCOUNT_TOTALS+") v"+where+" ORDER BY c.name,c.id LIMIT ? OFFSET ?",args.toArray());
+        var result=new LinkedHashMap<String,Object>();result.put("items",rows);result.put("total",total);
+        result.put("nextCursor",(long)cursor+rows.size()<total?String.valueOf((long)cursor+rows.size()):null);return result;
     }
     public BigDecimal balance(Actor a,String customer){return new BigDecimal(Db.str(summary(a,customer),"balance"));}
     public Optional<BigDecimal> reconciliationSnapshot(Actor a,String customer,String source){

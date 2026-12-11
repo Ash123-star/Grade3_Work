@@ -11,10 +11,10 @@ const review = {
   display_references: { customers: { [customer.id]: '客户 #customer-1' } }, steps: [],
 };
 
-async function fixture(page: Page, identity: 'founder' | 'employee' | 'manager', mustChange = false) {
+async function fixture(page: Page, identity: 'founder' | 'employee' | 'manager' | 'admin', mustChange = false) {
   const requests: { url: URL; method: string; body?: any }[] = [];
-  const user = { id: identity, name: '测试账号', role: identity === 'founder' ? 'FOUNDER' : 'EMPLOYEE', status: 'ACTIVE', must_change_password: mustChange };
-  const projected = identity === 'founder' ? customer : { id: customer.id, name: customer.name, wechat: customer.wechat };
+  const user = { id: identity, name: '测试账号', role: identity === 'founder' ? 'FOUNDER' : identity === 'admin' ? 'ADMIN' : 'EMPLOYEE', status: 'ACTIVE', must_change_password: mustChange };
+  const projected = ['founder','admin'].includes(identity) ? customer : { id: customer.id, name: customer.name, wechat: customer.wechat };
   let version = 4, reviewStatus = 'PENDING', progress: object[] = [], entries = [entry];
   const windows: object[] = [];
   await page.route('**/api/**', async route => {
@@ -38,8 +38,8 @@ async function fixture(page: Page, identity: 'founder' | 'employee' | 'manager',
     });
     if (url.pathname.endsWith('/imports/preview/confirm')) return respond({ imported: 1, duplicate: 0, invalid: 1 });
     if (url.pathname === `/api/customers/${customer.id}`) return respond({
-      customer: projected, entries, progress, expectedVersion: version, editableFields: ['wechat'],
-      canAppendProgress: true, editableEntryIds: [entry.id],
+      customer: projected, entries, progress, expectedVersion: version, editableFields: identity === 'admin' ? [] : ['wechat'],
+      canAppendProgress: identity !== 'admin', editableEntryIds: identity === 'admin' ? [] : [entry.id],
     });
     if (url.pathname === '/api/customers/discovery') return respond({ items: [{ id: 'unshared', name: '未分享客户' }], total: 1 });
     if (url.pathname.endsWith('/access-requests')) return respond({ reviewId: 'access', reviewerConfigured: false }, 202);
@@ -341,7 +341,7 @@ test('真实 HTTP 员工提审、客户主负责人批准和档案回读 @crm-li
   const hiddenPhone = '13812345678';
   const signIn = async (account: string, path = '/crm') => {
     if (page.url() !== 'about:blank') {
-      await page.getByRole('button', { name: '退出登录', exact: true }).click();
+      await page.getByRole('button',{name:'打开账户菜单'}).click();await page.getByRole('button', { name: '退出登录', exact: true }).click();
     }
     await logIn(page, path, account, password!);
   };
@@ -414,4 +414,58 @@ test('真实 HTTP 员工提审、客户主负责人批准和档案回读 @crm-li
   expect(record).toMatchObject({id: reviewId, status:'APPROVED'});
   expect(JSON.stringify(record)).not.toContain(hiddenPhone);
   await expect(page.getByRole('button', { name: /已通过.*资料修改申请/ })).toBeVisible();
+});
+
+
+for(const width of [1440,390])test(`会员金额按已确认实付和权益兑现展示，精确保留小数及流水失权清除 ${width}`,async({page})=>{
+ await page.setViewportSize({width,height:900});await fixture(page,'employee');let permitted=true;
+ const payload=()=>({customer:{...customer,source:'SALON'},entries:[],progress:[],expectedVersion:4,memberValueEnabled:true,
+  ...(permitted?{memberValue:{total:'9007199254740993.12',used:'200.01',balance:'9007199254740793.11'},canReadMemberHistory:true}:{})});
+ await page.route('**/api/customers/customer-1',route=>route.fulfill({json:payload()}));
+ await page.route('**/api/commerce/member-value/customer-1/entries?*',route=>permitted?route.fulfill({json:[{id:'entry',kind:'DEBIT',amount:'200.01',businessAt:'2026-12-01T00:00:00Z',actorName:'经办人',balanceAfter:'9007199254740793.11',detail:{content:'沙龙权益兑现'}}]}):route.fulfill({status:403,json:{message:'授权已失效'}}));
+ await logIn(page,'/crm/customers/customer-1');
+ await expect(page.getByText('9,007,199,254,740,993.12 元',{exact:true})).toBeVisible();await expect(page.getByText('累计已兑现权益金额',{exact:true})).toBeVisible();
+ await expect(page.getByText('获客渠道',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'查看权益流水'}).click();await expect(page.getByRole('dialog',{name:'会员权益流水'})).toContainText('沙龙权益兑现');
+ await page.screenshot({path:`../output/frontend-feedback/member-value-${width}.png`});
+ await page.keyboard.press('Escape');permitted=false;await page.getByRole('button',{name:'查看权益流水'}).click();
+ await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.getByText('9,007,199,254,740,993.12 元',{exact:true})).toHaveCount(0);
+ await expect(page.getByText(/暂无可展示的金额/)).toBeVisible();
+});
+
+test('只有流水授权时不展示余额且读取申请在弹层内提交',async({page})=>{
+ await fixture(page,'employee');
+ await page.route('**/api/customers/customer-1',r=>r.fulfill({json:{customer,entries:[],progress:[],memberValueEnabled:true,canReadMemberHistory:true}}));
+ await page.route('**/api/commerce/member-value/customer-1/entries?*',r=>r.fulfill({json:[{id:'entry',kind:'DEBIT',amount:'20.00',businessAt:'2026-12-01T00:00:00Z',detail:{content:'已兑现服务'}}]}));
+ await logIn(page,'/crm/customers/customer-1');await expect(page.getByText('累计确认会员实付',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'查看权益流水'}).click();await expect(page.getByText('已兑现服务',{exact:true})).toBeVisible();await expect(page.getByText(/变动后余额/)).toHaveCount(0);
+ await page.keyboard.press('Escape');await page.getByRole('link',{name:'客户目录',exact:true}).click();await page.getByRole('button',{name:'申请访问客户',exact:true}).click();
+ await page.getByRole('button',{name:'未分享客户 · unshared'}).click();const panel=page.getByRole('dialog',{name:'未分享客户 · 申请只读资料'});await expect(panel).toBeInViewport();
+ await panel.getByRole('checkbox',{name:'客户名称',exact:true}).check();await panel.getByLabel('申请原因').fill('核对资料');await panel.getByRole('button',{name:'提交读取申请'}).click();await expect(panel).toHaveCount(0);
+});
+
+
+for(const width of [1440,390])test(`管理员客户管理不显示员工申请入口且沿用服务端可见结果 ${width}`,async({page})=>{
+ await page.setViewportSize({width,height:1000});const requests=await fixture(page,'admin');await logIn(page);
+ await expect(page.getByRole('heading',{name:'客户管理',exact:true})).toBeVisible();await expect(page.getByRole('heading',{name:'我跟踪的客户',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'申请访问客户',exact:true})).toHaveCount(0);await expect(page.getByRole('link',{name:'山茶文化'})).toBeVisible();
+ await page.getByLabel('关键词',{exact:true}).fill('山茶');await page.getByRole('button',{name:'查询',exact:true}).click();await page.getByRole('button',{name:'下一页',exact:true}).click();
+ await expect.poll(()=>requests.filter(r=>r.url.pathname==='/api/customers'&&r.url.searchParams.get('cursor')==='20').length).toBe(1);
+ const calls=requests.filter(r=>r.url.pathname==='/api/customers');expect(calls.at(-1)!.url.searchParams.get('search')).toBe('山茶');expect(calls.every(r=>!r.url.searchParams.has('ownerId'))).toBe(true);
+ expect(requests.filter(r=>r.url.pathname.includes('/discovery')||r.url.pathname.includes('/access-requests')||r.url.pathname.endsWith('/sharing'))).toHaveLength(0);
+ await page.screenshot({path:`../output/frontend-feedback/admin-customers-${width}.png`,fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+for(const width of [1440,390])test(`管理员全量客户可筛选导出及查看详情但不新增写入口 ${width}`,async({page})=>{
+ await page.setViewportSize({width,height:1000});const requests=await fixture(page,'admin');await logIn(page);
+ await expect(page.getByRole('button',{name:/新建客户|管理任务标签绑定/})).toHaveCount(0);
+ await page.getByRole('combobox',{name:'选择人员',exact:true}).selectOption('employee');await page.getByRole('button',{name:'查询',exact:true}).click();
+ await expect.poll(()=>requests.filter(r=>r.url.pathname==='/api/customers').at(-1)?.url.searchParams.get('ownerId')).toBe('employee');
+ const download=page.waitForEvent('download');await page.getByRole('button',{name:'导出当前筛选'}).click();await download;
+ expect(requests.find(r=>r.url.pathname==='/api/customers/export')?.url.searchParams.get('ownerId')).toBe('employee');
+ await page.getByRole('link',{name:/山茶文化/}).click();await expect(page.getByText('13812345678',{exact:true})).toBeVisible();await expect(page.getByText('梁女士',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/编辑资料|申请修改资料/})).toHaveCount(0);await expect(page.getByRole('link',{name:/记录跟进|逐项授权/})).toHaveCount(0);
+ await page.getByRole('link',{name:/^补充条目/}).click();await expect(page.getByText('上午联系',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:/新增条目|提议新增|修改条目/})).toHaveCount(0);
+ await page.screenshot({path:`../output/frontend-feedback/admin-all-customers-${width}.png`,fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(requests.filter(r=>r.method!=='GET'&&!r.url.pathname.startsWith('/api/auth/'))).toHaveLength(0);
 });

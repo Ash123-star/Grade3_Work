@@ -27,6 +27,15 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
 
  String attachment(String owner){String id=Db.id();db.update("INSERT INTO attachments(id,company_id,owner_id,filename,content_type,data,file_hash) VALUES (?,?,?,'contract.pdf','application/pdf',?,'test')",id,company,owner,new byte[]{1,2,3});return id;}
  Map<String,Object> command(String file){return new LinkedHashMap<>(Map.of("employeeId",employee,"title","劳动合同","startsOn",LocalDate.now().minusDays(1).toString(),"endsOn",LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(30).toString(),"attachmentId",file,"recipients",List.of(admin),"version",0));}
+ @Test void employeeFilterAppliesBeforeContractCountAndPagination() throws Exception {
+  var first=command(attachment(admin));call(200,"POST","/hr/contracts",admin,first);
+  var second=command(attachment(admin));second.put("employeeId",colleague);call(200,"POST","/hr/contracts",admin,second);
+  var result=call(200,"GET","/hr/contracts?employeeId="+employee+"&limit=1",admin,null);
+  assertEquals(1,result.path("total").asInt());assertEquals(employee,result.at("/items/0/employee_id").asText());
+  assertEquals(0,call(200,"GET","/hr/contracts?employeeId="+employee+"&cursor=1",admin,null).path("items").size());
+  assertEquals(0,call(200,"GET","/hr/contracts?employeeId="+foreign,admin,null).path("total").asInt());
+  call(403,"GET","/hr/contracts?employeeId="+employee,founder,null);
+ }
  @Test void archivePermissionsAndVersion() throws Exception {
   String file=attachment(admin);var b=command(file);b.remove("recipients");var c=call(200,"POST","/hr/contracts",admin,b);
   assertEquals(admin,c.get("recipients").get(0).asText());

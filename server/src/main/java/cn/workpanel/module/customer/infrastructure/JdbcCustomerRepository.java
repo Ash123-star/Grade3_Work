@@ -48,20 +48,20 @@ public class JdbcCustomerRepository implements CustomerRepository {
     }
 
     @Override public Map<String,Object> directory(Actor a,String search,String kind,Map<String,String> filters,int cursor,int limit) {
-        boolean founder=CustomerSharing.founder(a);
+        boolean readAll=CustomerSharing.canReadAll(a);
         var args=new ArrayList<Object>();
         String from=" FROM customers ";
-        if(!founder){
+        if(!readAll){
             from+=" JOIN (SELECT customer_id,jsonb_agg(resource) AS grants FROM effective_customer_grants WHERE company_id=? AND recipient_id=? GROUP BY customer_id) g ON g.customer_id=customers.id ";
             args.add(a.company());args.add(a.id());
         }
         var where=new StringBuilder(" WHERE customers.company_id=?");args.add(a.company());
-        java.util.function.Function<String,String> granted=k->founder?"TRUE":"jsonb_exists(g.grants,'field:"+k+"')";
+        java.util.function.Function<String,String> granted=k->readAll?"TRUE":"jsonb_exists(g.grants,'field:"+k+"')";
         var exact=new LinkedHashMap<>(filters);exact.put("kind",kind);
         for(var e:exact.entrySet()){
             String key=e.getKey(),value=e.getValue();if(value.isEmpty())continue;
             if(key.equals("sort"))continue;
-            if(key.equals("ownerId")&&!founder)throw ApiError.forbidden();
+            if(key.equals("ownerId")&&!readAll)throw ApiError.forbidden();
             String column=switch(key){case "kind","tier","source","status"->key;case "lifecycleStage"->"lifecycle_stage";case "ownerId"->"owner_id";case "silentDays"->"last_follow_up_at";case "tag"->"tags";default->throw ApiError.bad("INVALID_FILTER","未知筛选条件");};
             String field=key.equals("silentDays")?"lastFollowUpAt":key.equals("tag")?"tags":key;
             where.append(" AND ").append(granted.apply(field)).append(" AND ");
@@ -83,19 +83,19 @@ public class JdbcCustomerRepository implements CustomerRepository {
                 predicates.add("("+granted.apply(key)+" AND "+col+" ILIKE ?)");args.add(like);
             }
             predicates.add("EXISTS (SELECT 1 FROM customer_entries e WHERE e.company_id=customers.company_id AND e.customer_id=customers.id AND "+
-                (founder?"TRUE":"(jsonb_exists(g.grants,'collection:entries') OR jsonb_exists(g.grants,'entry:'||e.id))")+" AND (e.title ILIKE ? OR e.content ILIKE ?))");args.add(like);args.add(like);
+                (readAll?"TRUE":"(jsonb_exists(g.grants,'collection:entries') OR jsonb_exists(g.grants,'entry:'||e.id))")+" AND (e.title ILIKE ? OR e.content ILIKE ?))");args.add(like);args.add(like);
             predicates.add("EXISTS (SELECT 1 FROM jsonb_array_elements(contacts) c WHERE ("+granted.apply("contacts")+
-                (founder?"":" OR jsonb_exists(g.grants,'contact:'||(c->>'id'))")+") AND c::text ILIKE ?)");args.add(like);
+                (readAll?"":" OR jsonb_exists(g.grants,'contact:'||(c->>'id'))")+") AND c::text ILIKE ?)");args.add(like);
             where.append(predicates);
         }
         String order=switch(filters.getOrDefault("sort","updatedAt")){
-            case "","updatedAt"->founder?"updated_at DESC,id":"id";
+            case "","updatedAt"->readAll?"updated_at DESC,id":"id";
             case "lastFollowUpAt"->"CASE WHEN "+granted.apply("lastFollowUpAt")+" THEN last_follow_up_at END DESC NULLS LAST,id";
             default->throw ApiError.bad("INVALID_FILTER","排序无效");};
         long total=db.count("SELECT count(*)"+from+where,args.toArray());
         args.add(limit);args.add(cursor);
-        var items=db.rows("SELECT "+(founder?PROFILE:CUSTOMER+",g.grants")+from+where+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray())
-            .stream().map(row->{var profile=customer(row);if(founder)return profile;
+        var items=db.rows("SELECT "+(readAll?PROFILE:CUSTOMER+",g.grants")+from+where+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray())
+            .stream().map(row->{var profile=customer(row);if(readAll)return profile;
                 var resources=new HashSet<String>();((List<?>)row.get("grants")).forEach(k->resources.add(k.toString()));
                 return CustomerSharing.project(profile,resources);}).toList();
         var result=new LinkedHashMap<String,Object>();result.put("items",items);result.put("total",total);

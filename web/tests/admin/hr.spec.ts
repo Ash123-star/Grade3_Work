@@ -206,7 +206,7 @@ test('退出中止慢请求，不恢复旧会话合同', async ({ page }) => {
   await page.getByRole('button', { name: '登录' }).click();
   try {
     await Promise.race([requested, page.waitForRequest('**/api/hr/contracts?*')]);
-    await page.getByRole('button', { name: '退出登录', exact: true }).click();
+    await page.getByRole('button',{name:'打开账户菜单'}).click();await page.getByRole('button', { name: '退出登录', exact: true }).click();
   } finally {
     release();
   }

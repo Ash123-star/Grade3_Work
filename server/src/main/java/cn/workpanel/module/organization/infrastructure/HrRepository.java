@@ -49,16 +49,16 @@ public class HrRepository {
             actor.company(), id);
     }
 
-    public List<Map<String, Object>> contracts(Actor actor, int cursor, int limit) {
+    public List<Map<String, Object>> contracts(Actor actor, String employee, int cursor, int limit) {
         return db.rows("""
             SELECT c.*,u.name employee_name FROM employee_contracts c
             JOIN users u ON u.id=c.employee_id AND u.company_id=c.company_id
-            WHERE c.company_id=? ORDER BY c.created_at DESC,c.id LIMIT ? OFFSET ?
-            """, actor.company(), limit, cursor);
+            WHERE c.company_id=? AND (?='' OR c.employee_id=?) ORDER BY c.created_at DESC,c.id LIMIT ? OFFSET ?
+            """, actor.company(), employee, employee, limit, cursor);
     }
 
-    public long contractCount(String company) {
-        return db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?", company);
+    public long contractCount(String company, String employee) {
+        return db.count("SELECT count(*) FROM employee_contracts WHERE company_id=? AND (?='' OR employee_id=?)", company, employee, employee);
     }
 
     public void createContract(Actor actor, String id, String employee, String title, LocalDate start,

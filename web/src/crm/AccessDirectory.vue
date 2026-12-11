@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DetailDrawer from '../shared/DetailDrawer.vue';
 import { onMounted, ref } from 'vue';
 import { commandKey, query, useCrm, type Row } from './api';
 import { labels } from './contract';
@@ -29,13 +30,13 @@ onMounted(()=>list());
 </script>
 <template><section aria-label="申请访问客户"><h2>申请访问客户</h2>
   <form @submit.prevent="list(0,search)"><label>查找客户名称<input v-model.trim="search" maxlength="100" type="search"></label><button :disabled="busy">搜索名称</button></form>
-  <p role="alert" v-if="error">{{error}}</p><p role="status" v-if="notice">{{notice}}</p>
+  <p role="alert" v-if="error&&!selected">{{error}}</p><p role="status" v-if="notice">{{notice}}</p>
   <template v-if="page"><ul class="crm-list"><li v-for="r in page.items" :key="r.id"><button :disabled="busy" @click="select(r)">{{r.name}} · {{r.id}}</button></li></ul>
     <p v-if="!page.items.length">未找到客户</p><nav><button v-if="cursor" :disabled="busy" @click="list(Math.max(0,cursor-20))">上一页</button><button v-if="page.nextCursor" :disabled="busy" @click="list(Number(page.nextCursor))">下一页</button></nav></template>
-  <form v-if="selected" @submit.prevent="submit"><h3>{{selected.name}} · 申请只读资料</h3>
+<DetailDrawer v-if="selected" :title="selected.name+' · 申请只读资料'" :busy="busy" @close="selected=undefined"><p v-if="error" role="alert">{{error}}</p><form @submit.prevent="submit">
     <fieldset :disabled="busy"><legend>读取范围</legend><label v-for="(label,k) in options" :key="k"><input type="checkbox" v-model="scopes" :value="k">{{label}}</label></fieldset>
     <label>结束时间（上海时间，留空为长期）<input type="datetime-local" v-model="end"></label>
     <label>申请原因<textarea v-model.trim="reason" required maxlength="500"/></label>
     <button :disabled="busy||!scopes.length">提交读取申请</button><button type="button" :disabled="busy" @click="selected=undefined">取消</button>
-  </form>
+  </form></DetailDrawer>
 </section></template>

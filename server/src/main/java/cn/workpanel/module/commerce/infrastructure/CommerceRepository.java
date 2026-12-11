@@ -145,12 +145,17 @@ public class CommerceRepository {
         Selection selection = new Selection(company);
         selection.sql.append(" AND NOT reference_only");
         selection.add("external_member_id=?", externalId);
-        return page(MEMBER_COLUMNS, "commerce_members", selection, "external_member_id", cursor, limit,
+        String linked="""
+            (SELECT cm.*,c.id AS customer_id,c.name AS customer_name FROM commerce_members cm
+             JOIN customer_memberships m ON m.company_id=cm.company_id AND m.mall_member_id=cm.external_member_id
+             JOIN customers c ON c.company_id=m.company_id AND c.id=m.customer_id) linked_members
+            """;
+        return page(MEMBER_COLUMNS+",customer_id,customer_name", linked, selection, "external_member_id", cursor, limit,
                 (rs, n) -> {
                     Member member = member(rs);
                     return new MemberView(member.externalMemberId(), member.level(), member.status(),
                             member.joinedAt(), member.expiresAt(), member.sourceUpdatedAt(),
-                            rs.getString("import_id"), rs.getInt("source_row"));
+                            rs.getString("import_id"), rs.getInt("source_row"),rs.getString("customer_id"),rs.getString("customer_name"));
                 });
     }
 

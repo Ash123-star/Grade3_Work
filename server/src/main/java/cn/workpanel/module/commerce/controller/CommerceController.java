@@ -131,7 +131,7 @@ public class CommerceController {
 
     /** 当前公司 ACTIVE ADMIN 分页读取外部商城会员。未绑定客户返回空页。只读。 */
     @Operation(operationId = "listCommerceMembers", summary = "分页查询商城会员",
-            description = "按外部会员 ID 或 C 的统一客户 ID 精确筛选。无版本或幂等键参数。")
+            description = "仅返回已通过稳定会员编号关联本公司客户的非占位商城会员，包含customerId/customerName；未绑定的导入记录不计入总数。按外部会员 ID 或统一客户 ID 精确筛选。无版本或幂等键参数。")
     @ApiResponse(responseCode = "200", description = "商城会员分页", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "查询参数无效")
     @ApiResponse(responseCode = "403", description = "无商城权限")

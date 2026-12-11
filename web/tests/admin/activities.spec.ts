@@ -99,3 +99,25 @@ test('名单按客户和员工分组，关联冲突后清除过期选择且不�
   await expect(page.getByRole('region', { name: '活动参与历史' })).toHaveCount(0);
   expect(writes).toBe(1);
 });
+
+
+test('参与名单在当前视野钻取当前活动记录并保留编辑返回状态',async({page},info)=>{
+ await openActivities(page,true);
+ await page.route('**/api/offline-activities/a1/participation**',route=>route.fulfill({json:{items:[{id:'c1',name:'合作客户',recordCount:6}],total:1}}));
+ const queried:URL[]=[];
+ await page.route('**/api/offline-deliveries?*',route=>{const url=new URL(route.request().url());queried.push(url);return route.fulfill({json:{items:[{id:'d1',title:'客户参访记录',businessDate:'2026-12-04',ownerName:'负责人',deliveryStatus:'PENDING'}],total:1}})});
+ await page.route('**/api/offline-deliveries/d1',route=>route.fulfill({json:{id:'d1',activityId:'a1',title:'客户参访记录',customerName:'合作客户',ownerName:'负责人',businessDate:'2026-12-04',activityStatus:'ENDED',deliveryStatus:'PENDING',participantDetails:[{id:'e1',name:'协作员工'}]}}));
+ const trigger=page.getByRole('button',{name:'参与名单',exact:true});await trigger.click();
+ await expect(page.getByRole('dialog',{name:'冬季沙龙 · 参与名单'})).toBeInViewport();
+ await page.getByRole('button',{name:'编辑活动',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'编辑活动',exact:true})).toBeInViewport();
+ await page.getByLabel('活动名称',{exact:true}).fill('未保存草稿');await page.keyboard.press('Escape');
+ await expect(page.getByRole('button',{name:'合作客户 · 6 条记录'})).toBeVisible();
+ await page.getByRole('button',{name:'合作客户 · 6 条记录'}).click();
+ await page.getByRole('button',{name:'客户参访记录 · 2026-12-04'}).click();
+ await expect(page.getByRole('dialog',{name:'客户参访记录',exact:true})).toContainText('协作员工');
+ expect(queried[0].searchParams.get('activityId')).toBe('a1');expect(queried[0].searchParams.get('customerId')).toBe('c1');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`../output/frontend-feedback/activity-${info.project.name}.png`});
+ await page.keyboard.press('Escape');await page.keyboard.press('Escape');await page.keyboard.press('Escape');await expect(trigger).toBeFocused();
+});

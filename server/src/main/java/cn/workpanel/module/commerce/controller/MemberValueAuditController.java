@@ -20,6 +20,16 @@ public class MemberValueAuditController {
             @RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="30") int limit){
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(audit.page(Actor.current(req),filter,cursor,limit));
     }
+    /** 指定有效管理员按姓名/会员编号/客户编号分页读本公司会员金额。未建账金额为null，金额为十进制字符串。
+     * search最多100字、cursor>=0、limit 1..100；非法参数400、无权限403。只读，无版本/幂等键；不授予写权限。
+     */
+    @io.swagger.v3.oas.annotations.Operation(operationId="listMemberValueAccounts",summary="会员客户金额目录",
+        description="指定有效管理员查询本公司已绑定会员或已建金额账的客户。total为购卡实付累计，used为期初加消费减冲正，balance为待兑现余额，均为十进制字符串；未建账hasLedger=false且金额为null。search匹配姓名/会员编号/客户编号，最多100字；分页items/total/nextCursor。只读，无版本和幂等键。")
+    @GetMapping("/accounts")
+    public ResponseEntity<Map<String,Object>> listMemberValueAccounts(HttpServletRequest req,
+            @RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="20") int limit){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(audit.accounts(Actor.current(req),search,cursor,limit));
+    }
     /** 与查询相同权限与过滤器；导出 xlsx/csv，超过2000条拒绝，不截断；只读，无版本或幂等键。 */
     @GetMapping(value="/export",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
     public ResponseEntity<byte[]> exportMemberValueAudit(HttpServletRequest req,@ParameterObject @ModelAttribute MemberValueAudit.Filter filter,

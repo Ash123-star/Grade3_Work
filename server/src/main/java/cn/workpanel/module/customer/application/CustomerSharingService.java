@@ -77,7 +77,7 @@ public class CustomerSharingService {
     private Set<String> access(Actor a,String id) {
         customers.get(a,id);
         var resources=sharing.grants(a,id);
-        if(!CustomerSharing.founder(a)&&resources.isEmpty()) throw ApiError.notFound();
+        if(!CustomerSharing.canReadAll(a)&&resources.isEmpty()) throw ApiError.notFound();
         return resources;
     }
     public Map<String,Object> list(Actor request,String search,String kind,int cursor,int limit) {
@@ -89,7 +89,7 @@ public class CustomerSharingService {
     }
     public Map<String,Object> detail(Actor request,String id) {
         Actor a=actors.fresh(request);
-        boolean founder=CustomerSharing.founder(a);
+        boolean founder=CustomerSharing.founder(a),readAll=CustomerSharing.canReadAll(a);
         var result=new LinkedHashMap<String,Object>();
         if(!founder)result.putAll(sharing.accessClock(a,id));
         var resources=access(a,id);
@@ -100,16 +100,16 @@ public class CustomerSharingService {
         result.put("canProposeEntry",founder||legacy||editable.contains("collection:entries"));
         var profile=customers.get(a,id);
         result.put("expectedVersion",profile.get("version"));
-        result.put("customer",founder?profile:CustomerSharing.project(profile,resources));
+        result.put("customer",readAll?profile:CustomerSharing.project(profile,resources));
         result.put("memberValueEnabled",true);
         result.putAll(memberValue.visibleFields(a,id,resources));
         if(!founder)result.put("editableFields",editable.stream().filter(k->k.startsWith("field:")).map(k->k.substring(6))
             .filter(k->CustomerProfileFields.COLUMNS.containsKey(k)||Set.of("name","email","phone","note","contacts").contains(k)).sorted().toList());
-        if(founder||a.admin()&&legacy) {
+        if(readAll) {
             result.put("membership",customers.membership(a,id));
             result.put("benefits",customers.benefits(a,id));
         }
-        var entries=sharing.entries(a,id).stream().filter(r->founder||resources.contains("collection:entries")||resources.contains("entry:"+r.get("id"))).toList();
+        var entries=sharing.entries(a,id).stream().filter(r->readAll||resources.contains("collection:entries")||resources.contains("entry:"+r.get("id"))).toList();
         result.put("entries",entries);
         result.put("editableEntryIds",entries.stream().filter(r->founder||editable.contains("collection:entries")||editable.contains("entry:"+r.get("id"))).map(r->r.get("id")).toList());
         if(profile.get("contacts") instanceof List<?> contacts)
@@ -119,11 +119,12 @@ public class CustomerSharingService {
         return result;
     }
     public Map<String,Object> external(Actor request,String external) {
-        Actor a=actors.fresh(request);CustomerSharing.requireFounder(a);
+        Actor a=actors.fresh(request);
+        if(!CustomerSharing.canReadAll(a))throw ApiError.forbidden();
         return customers.byExternal(a,external);
     }
     private List<Map<String,Object>> visibleProgress(Actor a,String id,Set<String> resources) {
-        boolean all=CustomerSharing.founder(a)||resources.contains("collection:progress");
+        boolean all=CustomerSharing.canReadAll(a)||resources.contains("collection:progress");
         boolean legacy=!all&&sharing.legacyAccess(a,id);
         return customers.progress(a,id).stream().filter(r->all||legacy&&a.id().equals(r.get("actorId"))||resources.contains("progress:"+r.get("id"))).map(r->withFiles(a,r)).toList();
     }

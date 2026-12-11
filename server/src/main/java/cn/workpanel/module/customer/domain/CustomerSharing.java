@@ -16,6 +16,8 @@ public final class CustomerSharing {
     }
     private CustomerSharing() {}
     public static boolean founder(Actor a) { return "FOUNDER".equals(a.role()); }
+    /** 公司范围由查询约束；只授予读取，不改变创始人写权限及专项金额授权。 */
+    public static boolean canReadAll(Actor a) { return founder(a) || a.admin(); }
     public static boolean allowsFollowup(String resource) {
         return resource.startsWith("field:") && !resource.equals("field:name")
             || resource.startsWith("contact:") || resource.startsWith("entry:") || resource.startsWith("progress:")

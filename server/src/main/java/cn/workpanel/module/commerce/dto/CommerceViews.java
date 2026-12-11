@@ -19,7 +19,7 @@ public final class CommerceViews {
                                 String field) {}
 
     public record MemberView(String externalMemberId, String level, MemberStatus status, LocalDate joinedAt,
-                             LocalDate expiresAt, Instant sourceUpdatedAt, String importId, int sourceRow) {}
+                             LocalDate expiresAt, Instant sourceUpdatedAt, String importId, int sourceRow,String customerId,String customerName) {}
 
     public record OrderView(String externalOrderId, String externalMemberId, OrderStatus status, String currency,
                             String amount, Instant orderedAt, Instant sourceUpdatedAt, String importId,

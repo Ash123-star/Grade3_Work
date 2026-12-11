@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import DetailDrawer from '../shared/DetailDrawer.vue';
 import {nextTick,ref,onMounted,onBeforeUnmount} from 'vue';
 import {Refresh} from '@element-plus/icons-vue';
 import ContractDraftEditor from './ContractDraftEditor.vue';
 type Row=Record<string,any>;
-const props=defineProps<{token:string}>(),emit=defineEmits<{denied:[message:string];access:[value:Row|undefined]}>();
+const props=defineProps<{token:string;employeeId?:string}>(),emit=defineEmits<{denied:[message:string];access:[value:Row|undefined]}>();
 const error=ref(''), message=ref(''), busy=ref(false),formOpen=ref(false);
 const capability=ref<Row|null>(null), people=ref<Row[]>([]), contracts=ref<Row[]>([]), total=ref(0), cursor=ref(0);
 const staffSearch=ref(''), contractSearch=ref('');
@@ -53,8 +54,8 @@ async function load(next=cursor.value){
   const staff:Row[]=[];
   for(let offset=0;;offset+=100){const batch=await api('/hr/employees?cursor='+offset+'&limit=100');staff.push(...batch);if(batch.length<100)break;}
   const notifications=await api('/hr/reminders');
-  const list=await api('/hr/contracts?cursor='+next+'&limit=20');
-  capability.value=access;emit('access',access);people.value=staff;reminders.value=notifications;contracts.value=list.items;total.value=list.total;cursor.value=next;
+  const list=await api('/hr/contracts?cursor='+next+'&limit=20'+(props.employeeId?'&employeeId='+encodeURIComponent(props.employeeId):''));
+  capability.value=access;emit('access',access);people.value=props.employeeId?staff.filter(p=>p.id===props.employeeId):staff;reminders.value=notifications;contracts.value=list.items;total.value=list.total;cursor.value=next;
 }
 function daysLabel(end:string){
   const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());
@@ -80,7 +81,7 @@ function saveDraft(fields:Record<string,string>,version:number){void act(async()
   }
   message.value='草稿已保存，尚未签署';
 });}
-function reset(){formOpen.value=false;editTrigger=undefined;uploadKey.value++;editing.value='';form.value={employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0};}
+function reset(){formOpen.value=false;editTrigger=undefined;uploadKey.value++;editing.value='';form.value={employeeId:props.employeeId??'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0};}
 async function cancelEdit(){
   const trigger=editTrigger;
   reset();
@@ -127,9 +128,9 @@ onMounted(()=>act(load));
 onBeforeUnmount(()=>{mounted=false;operation?.abort();});
 </script>
 <template><main class="hr-shell" :aria-busy="busy"><header class="hr-header"><h1>员工档案与合同</h1><div class="hr-actions"><button aria-label="刷新" title="刷新" :disabled="busy" @click="act(load)"><Refresh aria-hidden="true"/></button></div></header>
-<p v-if="error" role="alert">{{error}}</p><p v-if="message" role="status">{{message}}</p>
+<p v-if="error&&!draft&&!selected&&!formOpen" role="alert">{{error}}</p><p v-if="message&&!draft" role="status">{{message}}</p>
 <template v-if="capability">
-<section class="hr-panel"><div class="hr-panel-head"><h2>我的合同提醒（{{reminders.length}}）</h2><button v-if="capability.admin" :disabled="busy" @click="scan">立即检查到期提醒</button></div><p v-if="!reminders.length" class="hr-muted">暂无到期提醒</p><div v-else class="hr-reminder-list"><p v-for="n in reminders" :key="n.id" class="hr-reminder-row"><button :disabled="busy" @click="view(n.object_id,$event)">{{n.title}} · 到期日 <time>{{String(n.ends_on).slice(0,10)}}</time> <span class="hr-pill">{{daysLabel(String(n.ends_on))}}</span></button></p></div></section>
+<section v-if="!employeeId" class="hr-panel"><div class="hr-panel-head"><h2>我的合同提醒（{{reminders.length}}）</h2><button v-if="capability.admin" :disabled="busy" @click="scan">立即检查到期提醒</button></div><p v-if="!reminders.length" class="hr-muted">暂无到期提醒</p><div v-else class="hr-reminder-list"><p v-for="n in reminders" :key="n.id" class="hr-reminder-row"><button :disabled="busy" @click="view(n.object_id,$event)">{{n.title}} · 到期日 <time>{{String(n.ends_on).slice(0,10)}}</time> <span class="hr-pill">{{daysLabel(String(n.ends_on))}}</span></button></p></div></section>
 <section class="hr-panel">
   <div class="hr-panel-head"><h2>员工档案</h2><input v-model.trim="staffSearch" class="hr-filter" type="search" aria-label="筛选员工档案" placeholder="按姓名或部门快速筛选…"></div>
   <p v-if="!people.length" class="hr-muted">暂无员工</p>
@@ -140,8 +141,8 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     <label>工作职责<textarea v-model="p.duties" :readonly="!capability.manage || busy" maxlength="4000"/></label>
     <button v-if="capability.manage" :disabled="busy" @click="duties(p)">保存职责</button>
     <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">填写合同草稿</button>
-    <ContractDraftEditor v-if="draft?.employee_id===p.id && draft" :key="`${p.id}:${draft.version}`"
-      :draft="draft" :latest="latestDraft" :busy="busy" @save="saveDraft" @close="closeDraft" @compared="latestDraft=null;error=''"/>
+    <DetailDrawer v-if="draft?.employee_id===p.id && draft" :title="p.name+' · 未签合同草稿'" :busy="busy" @close="closeDraft"><p v-if="error" role="alert">{{error}}</p><p v-if="message" role="status">{{message}}</p><ContractDraftEditor :key="`${p.id}:${draft.version}`"
+      :draft="draft" :latest="latestDraft" :busy="busy" @save="saveDraft" @close="closeDraft" @compared="latestDraft=null;error=''"/></DetailDrawer>
   </article>
   </div>
 </section>
@@ -166,7 +167,7 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     </fieldset>
   </form>
 </dialog>
-<section v-if="selected" class="hr-panel hr-detail-panel"><div class="hr-panel-head"><h2 ref="detailHeading" tabindex="-1">合同详情：{{selected.title}}</h2><span class="hr-pill">v{{selected.version}}</span></div><p class="hr-meta">{{selected.starts_on}} 至 {{selected.ends_on}}</p><button :disabled="busy" @click="download(selected)">下载此合同</button><h3>修订记录</h3><p v-for="v in history" :key="v.version" class="hr-history-row">版本 {{v.version}} · {{v.snapshot.title}} · {{v.snapshot.starts_on}} 至 {{v.snapshot.ends_on}}</p><button :disabled="busy" @click="closeDetail">关闭详情</button></section>
+<DetailDrawer v-if="selected" :title="'合同记录'" @close="closeDetail"><p v-if="error" role="alert">{{error}}</p><section class="hr-panel hr-detail-panel"><div class="hr-panel-head"><h2 ref="detailHeading" tabindex="-1">合同详情：{{selected.title}}</h2><span class="hr-pill">v{{selected.version}}</span></div><p class="hr-meta">{{selected.starts_on}} 至 {{selected.ends_on}}</p><button :disabled="busy" @click="download(selected)">下载此合同</button><h3>修订记录</h3><p v-for="v in history" :key="v.version" class="hr-history-row">版本 {{v.version}} · {{v.snapshot.title}} · {{v.snapshot.starts_on}} 至 {{v.snapshot.ends_on}}</p><button :disabled="busy" @click="closeDetail">关闭详情</button></section></DetailDrawer>
 <section class="hr-panel"><div class="hr-panel-head"><h2>已归档合同（{{total}}）</h2><input v-model.trim="contractSearch" class="hr-filter" type="search" aria-label="筛选已归档合同" placeholder="按合同名称或员工筛选…"></div><p v-if="!contracts.length" class="hr-muted">暂无合同</p><div v-else class="hr-card-grid"><article v-for="c in contracts.filter(item => !contractSearch || `${item.title ?? ''}${item.employee_name ?? ''}`.toLowerCase().includes(contractSearch.toLowerCase()))" :key="c.id"><h3>{{c.title}}</h3><p class="hr-meta">{{c.employee_name}} · {{String(c.starts_on).slice(0,10)}} 至 {{String(c.ends_on).slice(0,10)}}</p><div class="hr-card-actions"><button :disabled="busy" @click="view(c.id,$event)">查看详情</button><button :disabled="busy" @click="download(c)">下载合同</button><button v-if="capability.manage" :disabled="busy" @click="edit(c,$event)">修订</button></div></article></div><div class="hr-pager"><button :disabled="busy||cursor===0" @click="page(-20)">上一页</button><button :disabled="busy||cursor+20>=total" @click="page(20)">下一页</button></div></section>
 </template></main></template>
 <style scoped>

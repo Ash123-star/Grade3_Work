@@ -25,7 +25,7 @@ onMounted(()=>load(0));
       <tbody><tr v-for="row in rows" :key="row.id"><td>{{row.id}}<small class="cell-note">{{row.kind}}</small></td><td>{{row.applicant_name}}</td><td>{{row.cause}}</td><td>{{new Date(row.opened_at).toLocaleString('zh-CN')}}</td>
         <td><span v-if="row.kind.startsWith('CUSTOMER_')">由有权创始人维护客户服务团队</span>
           <span v-else-if="row.kind==='MEMBERSHIP'||row.kind==='OFFLINE_DELIVERY'">核对专门审核人资格</span>
-          <RouterLink v-else :to="{path:'/',query:{search:row.applicant_name}}">核对员工直属关系</RouterLink></td></tr></tbody></table></div>
+          <RouterLink v-else :to="{path:'/employees',query:{search:row.applicant_name}}">核对员工直属关系</RouterLink></td></tr></tbody></table></div>
     <footer v-if="!error" class="pagination"><span>共 {{total}} 条</span><div>
       <button :disabled="busy||!offset" @click="load(Math.max(0,offset-size))">上一页</button>
       <button :disabled="busy||offset+size>=total" @click="load(offset+size)">下一页</button></div></footer>

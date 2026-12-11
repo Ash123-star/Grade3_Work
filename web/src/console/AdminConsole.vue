@@ -2,13 +2,15 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
 import {useRouter} from 'vue-router';
 import { nameError, phoneError } from './employee-input';
+import EmployeeTree from './EmployeeTree.vue';
 import RoutingIncidents from './RoutingIncidents.vue';
 type Row = Record<string, any>;
-const props=defineProps<{user:Row;token:string;section:string}>(),emit=defineEmits<{denied:[message:string]}>(),router=useRouter();
-const titles: Record<string, string> = { employees: '员工与账号', priorities: '公司重要事项', history: '修改记录', reviews: '申请与审核' };
+const props=defineProps<{user:Row;token:string;section:string;hrEnabled?:boolean}>(),emit=defineEmits<{denied:[message:string]}>(),router=useRouter();
+const titles: Record<string, string> = { employees: '员工管理', priorities: '公司重要事项', history: '修改记录', reviews: '申请与审核' };
 const tab = ref(props.section);
 const showIncidents = ref(false);
-const rows = ref<Row[]>([]), departments = ref<Row[]>([]), teams = ref<Row[]>([]), managers = ref<Row[]>([]), departmentFilter = ref('');
+const employeeView=ref(new URLSearchParams(location.search).get('view')==='list'?'list':'tree');
+const rows = ref<Row[]>([]), departments = ref<Row[]>([]), teams = ref<Row[]>([]), managers = ref<Row[]>([]), departmentFilter = ref(new URLSearchParams(location.search).get('department')||'');
 const busy = ref(false), loading = ref(false), error = ref(''), notice = ref('');
 const search = ref(''), cursor = ref(0), nextCursor = ref(0), total = ref(0);
 const editor = ref(''), form = ref<Row>({}), detail = ref<Row | null>(null), decisionReason = ref(''), editingPending = ref(false);
@@ -70,12 +72,20 @@ async function run(action: () => Promise<void>) {
 async function load(offset = 0) {
   const ticket = ++pageGeneration, selectedTab = tab.value; loading.value = true; error.value = '';
   try {
+    if(selectedTab==='employees'&&employeeView.value==='tree'){
+      const all:Row[]=[];let position=0;
+      for(;;){const result=await api('/api/admin/console/employees?cursor='+position+'&limit=100');if(ticket!==pageGeneration)return;
+        if(!Array.isArray(result.items)||!Number.isFinite(Number(result.total)))throw new Error('员工目录响应异常');
+        all.push(...result.items);if(all.length>=Number(result.total))break;
+        const next=Number(result.nextCursor);if(!result.items.length||!Number.isFinite(next)||next<=position)throw new Error('员工目录尚未完整读取，请重试');position=next;}
+      rows.value=all;total.value=all.length;cursor.value=0;nextCursor.value=all.length;return;
+    }
     const query = new URLSearchParams({ cursor: String(offset), limit: '20', ...(selectedTab === 'employees' ? { search: search.value.trim(), departmentId: departmentFilter.value } : {}) });
     const data = await api(`/api/admin/console/${selectedTab}?${query}`);
     if (ticket !== pageGeneration) return;
     if (!Array.isArray(data.items) || !Number.isFinite(Number(data.total)) || !Number.isFinite(Number(data.nextCursor))) throw new Error('列表响应异常，请重试');
     rows.value = data.items; total.value = Number(data.total); cursor.value = offset; nextCursor.value = Number(data.nextCursor);
-  } catch (e) { if (ticket === pageGeneration) error.value = e instanceof Error ? e.message : '加载失败'; }
+  } catch (e) { if (ticket === pageGeneration){rows.value=[];error.value = e instanceof Error ? e.message : '加载失败';} }
   finally { if (ticket === pageGeneration) loading.value = false; }
 }
 async function enter() {
@@ -91,6 +101,7 @@ async function openEditor(type: string, row?: Row) {
 }
 function closeEditor() { if (busy.value) return; editor.value = ''; form.value = {}; detail.value = null; fieldErrors.value = {}; error.value = ''; }
 async function viewEmployee(row: Row) { detail.value = row; editor.value = 'person'; fieldErrors.value = {}; error.value = ''; await nextTick(); document.querySelector<HTMLElement>('.drawer button')?.focus(); }
+function files(row:Row,kind:string){closeEditor();void router.push({name:'employee-files',params:{employeeId:row.id},query:{tab:kind,search:search.value,department:departmentFilter.value,view:employeeView.value}});}
 function changePosition() { form.value.managerId = ''; }
 function keepDialogFocus(event: KeyboardEvent) {
   if (event.key !== 'Tab') return;
@@ -119,7 +130,7 @@ function save() { void run(async () => {
   await load(cursor.value);
 }); }
 function viewReview(row: Row) { void run(async () => { detail.value = await api(`/api/admin/console/reviews/${encodeURIComponent(row.id)}`); editor.value = 'review'; decisionReason.value = ''; }); }
-async function handleStaleMembership() {await router.push({path:'/',query:{search:detail.value?.target_name||detail.value?.applicant_name||''}})}
+async function handleStaleMembership() {await router.push({path:'/employees',query:{search:detail.value?.target_name||detail.value?.applicant_name||''}})}
 function viewAudit(row: Row) { detail.value=row; editor.value='audit'; }
 function auditValue(key: string, value: unknown): string {
   if (key === 'businessPosition') return positionName[String(value)] || String(value ?? '—');
@@ -141,7 +152,7 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
   <div class="admin-app">
       <main :aria-busy="loading">
         <section class="page-content">
-          <div class="page-heading"><h1>{{ titles[tab] }}</h1><button v-if="tab === 'employees' || tab === 'priorities'" class="primary" :disabled="busy" @click="openEditor(tab === 'employees' ? 'create' : 'priority')">＋ {{ tab === 'employees' ? '录入员工并开通账号' : '新增重要事项' }}</button></div>
+          <div class="page-heading"><h1>{{ titles[tab] }}</h1><div class="heading-actions"><RouterLink v-if="tab==='employees'&&hrEnabled" class="contracts-link" to="/employees/contracts">合同归档与提醒</RouterLink><button v-if="tab === 'employees' || tab === 'priorities'" class="primary" :disabled="busy" @click="openEditor(tab === 'employees' ? 'create' : 'priority')">＋ {{ tab === 'employees' ? '录入员工并开通账号' : '新增重要事项' }}</button></div></div>
           <div v-if="tab === 'reviews'" class="panel-toolbar" aria-label="审核视图">
             <button :aria-pressed="!showIncidents" @click="showIncidents=false">审核待办</button>
             <button :aria-pressed="showIncidents" @click="showIncidents=true">待分派 / 配置异常</button>
@@ -149,9 +160,10 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
           <RoutingIncidents v-if="showIncidents" :request="api"/>
           <template v-else>
           <p v-if="error" role="alert" class="alert error">{{ error }}</p><p v-if="notice" role="status" class="alert success">{{ notice }}</p>
-          <section class="data-panel"><div class="panel-toolbar"><h2>{{ tab === 'employees' ? '员工目录' : tab === 'priorities' ? '事项列表' : tab === 'history' ? '管理员操作记录' : '申请与审核' }} <span class="count">{{ total }}</span></h2><form v-if="tab === 'employees'" class="search-form" @submit.prevent="load()"><select v-model="departmentFilter" aria-label="按部门筛选" @change="load()"><option value="">全部部门</option><option v-for="d in departments" :key="d.id" :value="d.id">{{ d.name }}</option></select><input v-model="search" aria-label="搜索员工" placeholder="搜索姓名、账号或手机号" maxlength="100"><button :disabled="busy || loading">搜索</button></form><button v-else :disabled="busy || loading" @click="load(cursor)">刷新列表</button></div>
+          <section class="data-panel"><div class="panel-toolbar"><h2>{{ tab === 'employees' ? '员工目录' : tab === 'priorities' ? '事项列表' : tab === 'history' ? '管理员操作记录' : '申请与审核' }} <span class="count">{{ total }}</span></h2><div v-if="tab==='employees'" class="view-switch" aria-label="员工视图"><button :aria-pressed="employeeView==='tree'" @click="employeeView='tree';load()">组织树</button><button :aria-pressed="employeeView==='list'" @click="employeeView='list';load()">列表</button></div><form v-if="tab === 'employees'" class="search-form" @submit.prevent="load()"><select v-model="departmentFilter" aria-label="按部门筛选" @change="load()"><option value="">全部部门</option><option v-for="d in departments" :key="d.id" :value="d.id">{{ d.name }}</option></select><input v-model="search" aria-label="搜索员工" placeholder="搜索姓名、账号或手机号" maxlength="100"><button :disabled="busy || loading">搜索</button></form><button v-else :disabled="busy || loading" @click="load(cursor)">刷新列表</button></div>
             <div v-if="loading" role="status" class="empty-state">正在加载…</div>
             <div v-else-if="!rows.length" class="empty-state"><span aria-hidden="true">{{ error ? '!' : '◇' }}</span><h3>{{ error ? '暂时无法加载' : tab === 'reviews' ? '暂无待审申请' : '暂无记录' }}</h3><p>{{ error ? '请检查服务连接后重试。' : tab === 'employees' ? '点击上方按钮，为第一位同事开通账号。' : tab === 'priorities' ? '从一件重要的事开始。' : tab === 'reviews' ? '当前没有需要你审核的有效申请。' : '管理员直接修改后，记录会出现在这里。' }}</p><button v-if="error" @click="load(cursor)">重试加载</button></div>
+            <EmployeeTree v-else-if="tab==='employees'&&employeeView==='tree'" :rows="rows" :search="search" :department="departmentFilter" @select="viewEmployee"/>
             <div v-else class="table-scroll" :class="{ 'employee-directory': tab === 'employees' }"><table role="table"><thead><tr v-if="tab === 'employees'"><th>员工 / 账号</th><th>组织归属</th><th>角色 / 职位</th><th>直属上级</th><th>账号状态</th><th>操作</th></tr><tr v-else-if="tab === 'priorities'"><th>事项名称</th><th>操作</th></tr><tr v-else-if="tab === 'history'"><th>操作</th><th>对象</th><th>管理员</th><th>原因</th><th>时间</th><th>详情</th></tr><tr v-else><th>修改类型</th><th>申请人</th><th>申请原因</th><th>审核状态</th><th>操作</th></tr></thead>
               <tbody><tr v-for="row in rows" :key="row.id"><template v-if="tab === 'employees'">
                   <td data-label="员工 / 账号"><button class="text-button person-name" :disabled="busy" @click="viewEmployee(row)">{{ row.name }}</button><small class="cell-note">{{ row.account }}</small></td>
@@ -159,12 +171,12 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
                   <td data-label="角色 / 职位">{{ stateName[row.role] || row.role }}<small v-if="row.business_position && row.business_position !== 'NONE'" class="cell-note">{{ positionName[row.business_position] }}</small></td>
                   <td data-label="直属上级">{{ managerLabel(row) }}</td>
                   <td data-label="账号状态"><span class="badge" :class="{ inactive: row.status !== 'ACTIVE' }">{{ stateName[row.status] || row.status }}</span><small v-if="row.must_change_password" class="cell-note">首次登录待改密</small><small v-if="row.status === 'PENDING'" class="cell-note">编辑资料可确认启用</small></td>
-                  <td data-label="操作" class="employee-actions"><button class="text-button" :disabled="busy" @click="viewEmployee(row)">查看详情</button><button class="text-button" :disabled="busy" @click="openEditor('employee', row)">编辑资料</button></td>
+                  <td data-label="操作" class="employee-actions"><button class="text-button" :disabled="busy" @click="viewEmployee(row)">查看详情</button><button class="text-button" :disabled="busy" @click="openEditor('employee', row)">编辑资料</button><button v-if="hrEnabled" class="text-button" :disabled="busy" @click="files(row,'profile')">档案与合同</button><span v-if="nameError(row.name)" class="field-error">姓名待核实，请编辑更正</span></td>
                 </template>
                 <template v-else-if="tab === 'priorities'"><td class="title-cell"><strong>{{ row.title }}</strong><small>{{ row.body?.text }}</small></td><td><button class="text-button" :disabled="busy" @click="openEditor('priority', row)">编辑事项</button></td></template>
                 <template v-else-if="tab === 'history'"><td>{{ auditName[row.type] || row.type }}</td><td>{{ row.target_name }}</td><td>{{ row.actor_name || '—' }}</td><td>{{ row.reason }}</td><td>{{ row.created_at ? new Date(row.created_at).toLocaleString('zh-CN') : '—' }}</td><td><button class="text-button" :disabled="busy" @click="viewAudit(row)">查看详情</button></td></template>
                 <template v-else><td>{{ kindName[row.kind] || row.kind }}</td><td>{{ row.applicant_name || '—' }}</td><td class="title-cell">{{ row.reason }}</td><td><span class="badge" :class="{ inactive: row.status !== 'APPROVED' }">{{ stateName[row.status] || row.status }}</span><small v-if="row.status === 'PENDING'" class="cell-note">{{ row.reviewer_configured ? `审核人：${row.reviewer_name}` : '尚未分配审核人' }}</small></td><td><button class="text-button" :disabled="busy" @click="viewReview(row)">查看详情</button></td></template></tr></tbody></table></div>
-            <footer class="pagination"><span>共 {{ total }} 条<span v-if="rows.length"> · 当前 {{ cursor + 1 }}–{{ cursor + rows.length }}</span></span><div><button :disabled="loading || busy || cursor === 0" @click="load(Math.max(0, cursor - 20))">上一页</button><button :disabled="loading || busy || nextCursor >= total || nextCursor <= cursor" @click="load(nextCursor)">下一页</button></div></footer>
+            <footer v-if="tab!=='employees'||employeeView==='list'" class="pagination"><span>共 {{ total }} 条<span v-if="rows.length"> · 当前 {{ cursor + 1 }}–{{ cursor + rows.length }}</span></span><div><button :disabled="loading || busy || cursor === 0" @click="load(Math.max(0, cursor - 20))">上一页</button><button :disabled="loading || busy || nextCursor >= total || nextCursor <= cursor" @click="load(nextCursor)">下一页</button></div></footer>
           </section>
           </template>
         </section>
@@ -195,10 +207,15 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
             <dt>部门</dt><dd>{{ detail.department || '未分配' }}</dd><dt>组</dt><dd>{{ detail.team_name || '未分配' }}</dd>
             <dt>系统角色</dt><dd>{{ stateName[detail.role] || detail.role }}</dd><dt>业务职位</dt><dd>{{ positionName[detail.business_position || 'NONE'] }}</dd>
             <dt>直属上级</dt><dd>{{ managerLabel(detail) }}</dd><dt>账号状态</dt><dd>{{ stateName[detail.status] || detail.status }}</dd>
-          </dl><div class="form-actions"><button type="button" @click="closeEditor">关闭</button><button class="primary" @click="openEditor('employee', detail)">编辑资料</button></div>
+          </dl><div class="form-actions"><button type="button" @click="closeEditor">关闭</button><button v-if="hrEnabled" @click="files(detail,'profile')">档案</button><button v-if="hrEnabled" @click="files(detail,'contracts')">合同</button><button class="primary" @click="openEditor('employee', detail)">编辑资料</button></div>
         </div>
         <div v-else-if="editor === 'audit' && detail" class="review-detail"><p>操作：{{ auditName[detail.type] || detail.type }}</p><p>对象：{{ detail.target_name }}</p><p>管理员：{{ detail.actor_name || '—' }}</p><p>原因：{{ detail.reason }}</p><h3>修改前</h3><dl><template v-for="(value, key) in detail.before_value" :key="key"><dt>{{ auditFieldName[String(key)] || key }}</dt><dd>{{ auditValue(String(key), value) }}</dd></template></dl><p v-if="!Object.keys(detail.before_value || {}).length" class="muted">新建记录，无修改前内容</p><h3>修改后</h3><dl><template v-for="(value, key) in detail.after_value" :key="key"><dt>{{ auditFieldName[String(key)] || key }}</dt><dd>{{ auditValue(String(key), value) }}</dd></template></dl></div>
         <div v-else-if="detail" class="review-detail"><p>申请人：{{ detail.applicant_name }}</p><p>状态：{{ stateName[detail.status] || detail.status }}</p><p>原因：{{ detail.reason }}</p><p v-if="detail.stale" class="alert error">员工资料已更新（申请时版本 {{ detail.expected_version }}，当前版本 {{ detail.target_version }}），此旧申请不能通过。请在员工目录编辑并启用，旧申请会自动关闭。</p><button v-if="detail.stale && detail.kind === 'MEMBERSHIP'" @click="handleStaleMembership">到员工目录处理</button><h3>拟修改内容</h3><dl><template v-for="(value, key) in detail.candidate" :key="key"><dt>{{ ({ name:'姓名',departmentId:'部门',teamId:'组',managerId:'直接上级',businessPosition:'业务职位',title:'事项名称',text:'说明',pinned:'置顶',archived:'撤下',position:'排序',status:'账号状态',role:'角色' } as Record<string,string>)[key] || key }}</dt><dd>{{ String(key) === 'departmentId' ? departments.find(d => d.id === value)?.name || value : String(key) === 'teamId' ? teams.find(t => t.id === value)?.name || '未分配' : String(key) === 'managerId' ? managers.find(m => m.id === value)?.name || '未指定' : stateName[String(value)] || String(value ?? '—') }}</dd></template></dl><h3>审核记录</h3><p v-if="!detail.steps?.length" class="muted">尚未分配有效审核人；请配置另一名具有审核资格的人员。申请人不能自审。</p><p v-for="step in detail.steps" :key="step.id">{{ step.reviewer_name || '审核人' }} · {{ stateName[step.state] || step.state }} {{ step.reason }}</p><template v-if="canDecide"><label>审核意见<textarea v-model="decisionReason" rows="3" maxlength="2000" placeholder="驳回时必填"></textarea></label><div class="form-actions"><button :disabled="busy" @click="decide(false)">驳回申请</button><button class="primary" :disabled="busy" @click="decide(true)">通过审核</button></div></template></div>
       </section></div>
   </div>
+
 </template>
+
+<style scoped>.view-switch{display:flex;background:#f1f4ef;border-radius:8px;padding:3px;gap:2px}.view-switch button{font-size:12px;min-height:32px;padding:4px 12px;border:0;background:transparent}.view-switch button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #263b371a;color:#286e55}.page-heading{padding-bottom:15px}.data-panel{box-shadow:0 2px 12px #263b3705;border-color:#e5e9e3}</style>
+
+<style scoped>.heading-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.contracts-link{color:#476d59;font-size:13px;text-decoration:none;padding:10px 0}.contracts-link:hover{text-decoration:underline}@media(max-width:650px){.heading-actions{width:100%;flex-direction:column;align-items:stretch}.heading-actions .primary{width:100%}}</style>

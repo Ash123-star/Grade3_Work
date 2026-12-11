@@ -9,12 +9,13 @@ import CommerceReference from './CommerceReference.vue';
 import OrderSheet from './OrderSheet.vue';
 import MemberOrderSheet from './MemberOrderSheet.vue';
 import MemberValueAudit from './MemberValueAudit.vue';
+import MemberAmounts from './MemberAmounts.vue';
 import './commerce.css';
 
 const emit = defineEmits<{ accessLost: [message: string] }>();
-type Tab = 'overview' | 'members' | 'imports' | 'ledger';
-const tabs: Record<Tab, string> = { overview: '经营概览', members: '商城会员', imports: '文件导入', ledger:'权益流水' };
-const tab = ref<Tab>('overview');
+type Tab = 'amounts' | 'overview' | 'members' | 'imports' | 'ledger';
+const tabs: Record<Tab, string> = { amounts:'会员金额', overview: '经营概览', members: '商城会员', imports: '文件导入', ledger:'权益流水' };
+const tab = ref<Tab>(new URLSearchParams(window.location.search).has('customerId')?'overview':'amounts');
 const sheetMode=ref<'standard'|'member'>('standard');
 const initialCustomer = new URLSearchParams(window.location.search).get('customerId') ?? '';
 const filters = ref({ from: '', to: '', customerId: initialCustomer, externalOrderId: '',status:'',currency:'',importId:'' });
@@ -201,7 +202,7 @@ function selectTab(next: Tab) {
 }
 
 function previous(cursor: string, pageSize: number) { return String(Math.max(0, Number(cursor) - pageSize)); }
-onMounted(loadOverview);
+onMounted(()=>{if(tab.value==='overview')loadOverview()});
 onBeforeUnmount(() => {
   exportTask?.abort();
   readTask?.abort();
@@ -229,7 +230,8 @@ onBeforeUnmount(() => {
       <button v-if="retryRead" type="button" @click="retryRead()">重试</button>
     </div>
 
-    <template v-if="tab === 'overview'">
+    <MemberAmounts v-if="tab==='amounts'" @denied="emit('accessLost',$event)"/>
+    <template v-else-if="tab === 'overview'">
       <section class="data-panel commerce-panel" aria-label="订单汇总">
         <form class="commerce-filters" @submit.prevent="searchOrders">
           <ElConfigProvider :locale="zhCn">
@@ -334,10 +336,11 @@ onBeforeUnmount(() => {
         <p v-if="!members.items.length" class="empty-state commerce-empty">没有符合条件的商城会员。</p>
         <div v-else class="table-scroll commerce-table" role="region" aria-label="商城会员列表" tabindex="0">
           <table role="table">
-            <thead><tr><th scope="col">会员编号</th><th scope="col">等级</th><th scope="col">状态</th>
+            <thead><tr><th scope="col">会员姓名</th><th scope="col">会员编号</th><th scope="col">等级</th><th scope="col">状态</th>
               <th scope="col">加入日期</th><th scope="col">到期日期</th></tr></thead>
             <tbody><tr v-for="member in members.items" :key="member.externalMemberId">
-              <th scope="row" data-label="会员编号"><CommerceReference :value="member.externalMemberId" /></th>
+              <th scope="row" data-label="会员姓名"><RouterLink v-if="member.customerId" :to="'/crm/customers/'+encodeURIComponent(member.customerId)">{{member.customerName}}</RouterLink><span v-else>姓名暂不可用</span></th>
+              <td data-label="会员编号"><CommerceReference :value="member.externalMemberId" /></td>
               <td data-label="等级">{{ member.level || '—' }}</td>
               <td data-label="状态"><span class="badge" :class="{ inactive: member.status !== 'ACTIVE' }">{{ memberStatuses[member.status] }}</span></td>
               <td data-label="加入日期">{{ member.joinedAt ?? '—' }}</td><td data-label="到期日期">{{ member.expiresAt ?? '—' }}</td>

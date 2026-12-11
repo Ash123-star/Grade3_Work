@@ -41,6 +41,10 @@ public class OfflineDeliveryService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String, Object> list(Actor request, String customer, String employee, boolean pendingOnly, int cursor, int limit) {
+        return list(request,customer,employee,"",pendingOnly,cursor,limit);
+    }
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<String, Object> list(Actor request, String customer, String employee, String activity, boolean pendingOnly, int cursor, int limit) {
         Actor actor = repo.actor(request, false);
         DeliveryPolicy.requireActiveReader(actor);
         Business.page(cursor, limit);
@@ -50,7 +54,8 @@ public class OfflineDeliveryService {
         if (!DeliveryPolicy.isCompanyReader(actor)) {
             if (!customer.isEmpty() || !actor.id().equals(employee)) throw ApiError.forbidden();
         }
-        return repo.list(actor, customer, employee, pendingOnly, cursor, limit);
+        if(activity.length()>128) throw ApiError.bad("INVALID_FILTER","活动标识过长");
+        return repo.list(actor, customer, employee, activity, pendingOnly, cursor, limit);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

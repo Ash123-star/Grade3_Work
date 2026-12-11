@@ -20,11 +20,12 @@ const sample = {
 };
 const admin = { id: 'admin', name: '管理员', role: 'ADMIN', status: 'ACTIVE', must_change_password: false };
 
-async function fillLogin(page: Page, account: string, password: string, path = '/commerce') {
+async function fillLogin(page: Page, account: string, password: string, path = '/commerce', overview = true) {
   await page.goto(path);
   await page.getByLabel('账号', { exact: true }).fill(account);
   await page.getByLabel('登录密码').fill(password);
   await page.getByRole('button', { name: '登录' }).click();
+  if(overview && path.startsWith('/commerce'))await page.getByRole('button',{name:'经营概览',exact:true}).click();
 }
 
 async function mockCommerce(page: Page, forbidden = false) {
@@ -43,6 +44,8 @@ async function mockCommerce(page: Page, forbidden = false) {
       await route.fulfill({ json: list ? { items: [], total: 0, nextCursor: 0 } : [] });
     } else if (forbidden) {
       await route.fulfill({ status: 401, json: { message: '登录已失效', traceId: 'test-scope' } });
+    } else if (url.pathname === '/api/commerce/member-value-audit/accounts') {
+      await route.fulfill({json:{items:[],total:0,nextCursor:null}});
     } else if (url.pathname === '/api/commerce/overview') {
       await route.fulfill({ json: { orderCount: imported ? 1 : 0, groups: imported
         ? [{ orderCount: 1, status: 'PAID', currency: 'CNY', amount: sample.amount }] : [] } });
@@ -53,7 +56,7 @@ async function mockCommerce(page: Page, forbidden = false) {
       requests.push(url);
       await route.fulfill({ contentType:'text/csv',body:'订单编号,金额\n'+sample.externalOrderId+',12345.6789' });
     } else if (url.pathname === '/api/commerce/members') {
-      await route.fulfill({ json: { items: [{ externalMemberId: sample.externalMemberId, level: '金卡',
+      await route.fulfill({ json: { items: [{ externalMemberId: sample.externalMemberId, customerId:'crm-customer', customerName:'山茶会员客户', level: '金卡',
         status: 'ACTIVE', joinedAt: '2026-11-01', expiresAt: '2027-10-31' }], total: 1, nextCursor: null } });
     } else if (url.pathname === '/api/commerce/imports') {
       if (route.request().postData()?.includes('invalid')) {
@@ -287,7 +290,7 @@ test('商城会员用中文显示示例编号，原号可展开', async ({ page 
   await mockCommerce(page);
   await fillLogin(page, 'admin', 'test-password');
   await page.getByRole('button', { name: '商城会员', exact: true }).click();
-  const member = page.getByRole('rowheader').filter({ hasText: '演示会员 01' });
+  const member = page.getByRole('cell').filter({ hasText: '演示会员 01' });
   await expect(member).toBeVisible();
   await expect(member.getByText(sample.externalMemberId, { exact: true })).not.toBeVisible();
   await member.getByText('演示会员 01', { exact: true }).click();
@@ -297,19 +300,20 @@ test('商城会员用中文显示示例编号，原号可展开', async ({ page 
 test('商城沿用后台布局与登录，可往返全部既有栏目', async ({ page }) => {
   await mockCommerce(page);
   await fillLogin(page, 'admin', 'test-password', '/');
-  await expect(page.getByRole('heading', { name: '员工与账号', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '公司重要事项', exact: true })).toBeVisible();
 
   const nav = page.getByRole('navigation', { name: '工作台导航' });
   const commerce = nav.getByRole('link', { name: '商城经营' });
-  for (const section of ['公司重要事项', '修改记录', '申请与审核', '员工与账号']) {
+  for (const section of ['公司重要事项', '申请与审核', '员工管理']) {
     await commerce.click();
     await expect(page).toHaveURL(/\/commerce$/);
     await expect(commerce).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('heading', { name: '经营概览' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '会员金额' })).toBeVisible();
     await nav.getByRole('link', { name: section, exact: true }).click();
     await expect(page.getByRole('heading', { name: section, exact: true })).toBeVisible();
     await expect(nav.getByRole('link', { name: section, exact: true })).toHaveAttribute('aria-current', 'page');
   }
+  await page.getByRole('button',{name:'打开账户菜单'}).click();await page.getByRole('button',{name:'修改记录',exact:true}).click();await expect(page.getByRole('heading',{name:'修改记录',exact:true})).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem('workpanel-token'))).toBe('test-session');
 });
 
@@ -329,7 +333,7 @@ test('商城导入异常可定位且 320px 页面无横向溢出', async ({ page
 
 test('商城授权失效时清理业务界面并回到登录', async ({ page }) => {
   await mockCommerce(page, true);
-  await fillLogin(page, 'admin', 'test-password');
+  await fillLogin(page, 'admin', 'test-password', '/commerce', false);
   await expect(page.getByRole('heading', { name: '登录潘多拉工作台' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('登录已失效');
   await expect(page.getByRole('navigation', { name: '商城经营' })).toHaveCount(0);

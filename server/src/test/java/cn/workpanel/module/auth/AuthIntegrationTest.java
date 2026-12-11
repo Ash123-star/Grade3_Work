@@ -36,6 +36,14 @@ class AuthIntegrationTest {
     final HttpClient http = HttpClient.newHttpClient();
     String account, id;
 
+    @Test void registrationRejectsInvalidNamesWithoutPersistingAccounts() throws Exception {
+        for(String name:List.of("111","abc#####","张\u200b三")) {
+            String newAccount="invalid-"+Db.id();
+            var result=call(400,"POST","/auth/register",null,Map.of("account",newAccount,"password",PASSWORD,"phone","13812345678","name",name,"departmentId","product"));
+            assertEquals("INVALID_NAME",result.path("code").asText());
+            assertEquals(0,db.count("SELECT count(*) FROM users WHERE account=?",newAccount));
+        }
+    }
     @BeforeEach void fixture() {
         account = "auth-" + UUID.randomUUID().toString().substring(0, 12); id = Db.id();
         String phone = "138" + String.format("%08d", ThreadLocalRandom.current().nextInt(100000000));

@@ -29,7 +29,7 @@ async function fixture(page: Page, options: { role?: string; createError?: boole
     if (path.endsWith('/reviews/request')) return json(options.staleReview ? { id: 'request', kind: 'MEMBERSHIP', target_name: '叶知秋', applicant_id: 'person', applicant_name: '叶知秋', status: 'PENDING', stale: true, expected_version: 1, target_version: 4, candidate: { departmentId: 'engineering' }, steps: [{ id: 'step', state: 'PENDING', reviewer_id: 'admin', reviewer_name: '林管理员' }], reason: '确认归属' } : { id: 'request', applicant_id: 'admin', applicant_name: '林管理员', status: 'PENDING', candidate: { title: '新事项' }, steps: [], reason: '更新公司重点' });
     return json({ message: 'unexpected path' }, 404);
   });
-  await page.goto('/');
+  await page.goto('/employees?view=list');
   return commands;
 }
 async function login(page: Page) { await page.getByLabel('账号', { exact: true }).fill('admin.test'); await page.getByLabel('登录密码').fill('Test-password-2026'); await page.getByRole('button', { name: '登录' }).click(); }
@@ -107,7 +107,7 @@ test('申请与审核只显示当前有效待办，旧版本申请不占列表',
   await expect(page.getByRole('heading', { name: '暂无待审申请' })).toBeVisible();
 });
 test('修改记录显示管理员直接生效的操作与脱敏详情', async ({ page }) => {
-  await fixture(page); await login(page); await page.getByRole('link', { name: '修改记录', exact: true }).click();
+  await fixture(page); await login(page); await page.getByRole('button',{name:'打开账户菜单'}).click(); await page.getByRole('button', { name: '修改记录', exact: true }).click();
   await expect(page.getByText('修改员工资料')).toBeVisible();
   await page.getByRole('button', { name: '查看详情' }).click();
   await expect(page.getByRole('dialog')).toContainText('身份证号已更新');
@@ -180,3 +180,27 @@ test('CRM 深链复用统一登录，认证前不读取客户', async ({ page })
   await expect(page.getByLabel('账号', { exact: true })).toBeVisible();
   expect(crmRequests).toEqual([]);
 });
+
+
+test('员工目录进入文件页并保留目录条件',async({page},info)=>{
+ await fixture(page);const queried:URL[]=[];
+ await page.route('**/api/hr/**',route=>{const url=new URL(route.request().url());
+  if(url.pathname.endsWith('/me'))return route.fulfill({json:{admin:true,manage:true}});
+  if(url.pathname.endsWith('/employees'))return route.fulfill({json:[{id:'person',name:'陈小雨',duties:'客户沟通',status:'ACTIVE',contract_draft_version:1}]});
+  if(url.pathname.endsWith('/contracts')){queried.push(url);return route.fulfill({json:{items:[{id:'contract',title:'员工劳务合同',employee_name:'陈小雨',employee_id:'person',starts_on:'2026-01-01',ends_on:'2027-01-01'}],total:1}})}
+  if(url.pathname.endsWith('/contract-draft'))return route.fulfill({json:{employee_id:'person',version:1,fields:{employee:'陈小雨',work:'客户沟通'}}});
+  return route.fulfill({json:[]});
+ });
+ await page.route('**/api/profiles/person',r=>r.fulfill({json:{name:'陈小雨',phone:'13912345678',department:{name:'产品部'}}}));
+ await login(page);await page.getByPlaceholder('搜索姓名、账号或手机号').fill('陈小雨');
+ await page.getByRole('button',{name:'档案与合同',exact:true}).click();
+ const panel=page.getByRole('main');await expect(page.getByRole('heading',{name:'陈小雨的文件'})).toBeVisible();
+ await expect(panel.getByRole('button',{name:/^员工劳务合同\s*2026-01-01$/})).toBeVisible();expect(queried[0].searchParams.get('employeeId')).toBe('person');
+ await page.getByRole('button',{name:'编辑与归档'}).click(); await page.getByRole('button',{name:'填写合同草稿'}).click();await expect(page.getByLabel('工作内容及地点')).toHaveValue('客户沟通');
+ await page.screenshot({path:`../output/frontend-feedback/employee-${info.project.name}.png`});
+ await page.keyboard.press('Escape');await page.keyboard.press('Escape');await page.getByRole('button',{name:'员工管理',exact:true}).click();
+ await expect(page.getByPlaceholder('搜索姓名、账号或手机号')).toHaveValue('陈小雨');
+ await expect(page.getByRole('link',{name:'客户修改审核',exact:true})).toHaveCount(0);
+});
+
+test('没有人事权限的管理员没有员工合同入口',async({page})=>{await fixture(page);await login(page);await expect(page.getByRole('button',{name:'档案与合同',exact:true})).toHaveCount(0);});
