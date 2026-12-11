@@ -181,3 +181,9 @@ V34 在整合版 V31–V33 之后新增必要移动推送；本次合并沿用�
 | `push_reminder_deadlines` | DISPATCHED/RECEIVED任务deadline部分索引，1分钟阶段窗口 |
 
 不补推历史通知。设备注销、改密会话级联删除；投递诊断非待发记录保留30天。回滚先关闭开关，保留表及已发布迁移，不删除迁移历史。
+
+## 合同生命周期与非 CRM 后备审批（2026-12-11，Issue #130）
+
+V62 为 `employee_contract_drafts` 增加 `status(DRAFT/PENDING_SIGNATURE/SIGNED/TERMINATED)`、名称/起止日期、`contract_id`、`generated_version`、DOCX/PDF/签署件附件、提交/签署/终止人员与时间、终止原因/生效日及生成失败诊断；`employee_contract_draft_versions` 同步快照名称/日期/状态。`employee_contracts` 增加 `status(SIGNED/TERMINATED)`、`signed_on` 与终止字段，新增仅覆盖 SIGNED 的到期索引；到期扫描与提醒列表只处理 SIGNED 合同。草稿生成件已纳入合同附件保护和存储清理排除。
+
+V63 新增 `company_review_fallbacks(company_id, reviewer_id, version, updated_by, updated_at)`，并在 `review_requests` 增加可空 `fallback_reviewer_id` 复合外键及待审索引；审核模式仍为 `DIRECT_MANAGER`，后备来源单独记录。历史审批行不回填，无配置时保持原有待分派行为。

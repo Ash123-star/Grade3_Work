@@ -8,8 +8,10 @@ const error=ref(''), message=ref(''), busy=ref(false),formOpen=ref(false);
 const capability=ref<Row|null>(null), people=ref<Row[]>([]), contracts=ref<Row[]>([]), total=ref(0), cursor=ref(0);
 const staffSearch=ref(''), contractSearch=ref('');
 const uploadKey=ref(0);
-const draft=ref<{employee_id:string;version:number;fields:Record<string,string>}|null>(null);
-const latestDraft=ref<typeof draft.value>(null);
+type Draft={employee_id:string;version:number;status:string;template_version:string;fields:Record<string,string>;[key:string]:any};
+const draft=ref<Draft|null>(null);
+const latestDraft=ref<Draft|null>(null);
+const draftStatusLabel:Record<string,string>={DRAFT:'草稿',PENDING_SIGNATURE:'待签',SIGNED:'已签署',TERMINATED:'已终止'};
 class HrRequestError extends Error { constructor(readonly status:number,message:string){super(message)} }
 const reminders=ref<Row[]>([]), selected=ref<Row|null>(null), history=ref<Row[]>([]);
 const detailHeading=ref<HTMLElement|null>(null), formHeading=ref<HTMLElement|null>(null);
@@ -68,10 +70,14 @@ async function readDraft(path:string){
   try{return await api(path);}
   catch(e){if(e instanceof HrRequestError && e.status===404)closeDraft();throw e;}
 }
-function saveDraft(fields:Record<string,string>,version:number){void act(async()=>{
+function saveDraft(payload:Record<string,any>,version:number){void act(async()=>{
   if(!draft.value)return;
   const path=draftPath(draft.value.employee_id);
-  try{draft.value=await api(path,'PUT',{version,fields});}
+  const body:Record<string,any>={version,fields:payload.fields};
+  if(payload.title!==undefined)body.title=payload.title;
+  if(payload.startsOn)body.startsOn=payload.startsOn;
+  if(payload.endsOn)body.endsOn=payload.endsOn;
+  try{draft.value=await api(path,'PUT',body);}
   catch(e){
     if(e instanceof HrRequestError && e.status===404)closeDraft();
     if(!(e instanceof HrRequestError) || e.status!==409)throw e;
@@ -79,6 +85,32 @@ function saveDraft(fields:Record<string,string>,version:number){void act(async()
     throw new Error('草稿已被更新。你的输入已保留，请核对服务器版本。');
   }
   message.value='草稿已保存，尚未签署';
+});}
+function submitDraft(version:number){void act(async()=>{
+  if(!draft.value)return;
+  draft.value=await api(draftPath(draft.value.employee_id)+'/submit','POST',{version});
+  await load();message.value='合同已转待签，同版 Word/PDF 已生成并锁定';
+});}
+async function uploadContractFile(file:File){
+  const body=new FormData();body.append('file',file);
+  return await request('/attachments',{method:'POST',body},r=>r.json());
+}
+function signDraft(payload:Record<string,any>,version:number){void act(async()=>{
+  if(!draft.value)return;
+  const body:Record<string,any>={version,signedOn:payload.signedOn};
+  if(payload.file instanceof File)body.attachmentId=(await uploadContractFile(payload.file)).id;
+  draft.value=await api(draftPath(draft.value.employee_id)+'/sign','POST',body);
+  await load();message.value='合同已确认签署并归档';
+});}
+function terminateDraft(version:number,reason:string,effectiveOn:string){void act(async()=>{
+  if(!draft.value)return;
+  draft.value=await api(draftPath(draft.value.employee_id)+'/terminate','POST',{version,reason,effectiveOn});
+  await load();message.value='合同已终止，到期提醒已停止';
+});}
+function downloadAttachment(id:string,filename:string){void act(async()=>{
+  const blob=await request('/attachments/'+id,{},r=>r.blob());
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
 });}
 function reset(){formOpen.value=false;editTrigger=undefined;uploadKey.value++;editing.value='';form.value={employeeId:'',title:'',startsOn:'',endsOn:'',attachmentId:'',version:0};}
 async function cancelEdit(){
@@ -139,9 +171,11 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
     <p class="hr-meta">部门：{{ p.department_name || '未分配' }} · 岗位：{{ ({NONE:'未设置',GENERAL_MANAGER:'总经理',DEPUTY_GENERAL_MANAGER:'副总经理'} as Record<string,string>)[p.business_position] ?? p.business_position }}</p>
     <label>工作职责<textarea v-model="p.duties" :readonly="!capability.manage || busy" maxlength="4000"/></label>
     <button v-if="capability.manage" :disabled="busy" @click="duties(p)">保存职责</button>
-    <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">填写合同草稿</button>
+    <p v-if="p.contract_draft_version" class="hr-meta">合同：{{ draftStatusLabel[p.contract_draft_status] || p.contract_draft_status }}</p>
+    <button v-if="p.contract_draft_version && draft?.employee_id!==p.id" :disabled="busy||!!draft" @click="openDraft(p.id)">{{ p.contract_draft_status==='DRAFT' ? '填写合同草稿' : '查看合同' }}</button>
     <ContractDraftEditor v-if="draft?.employee_id===p.id && draft" :key="`${p.id}:${draft.version}`"
-      :draft="draft" :latest="latestDraft" :busy="busy" @save="saveDraft" @close="closeDraft" @compared="latestDraft=null;error=''"/>
+      :draft="draft" :latest="latestDraft" :busy="busy" @save="saveDraft" @submit="submitDraft" @sign="signDraft"
+      @terminate="terminateDraft" @download="downloadAttachment" @close="closeDraft" @compared="latestDraft=null;error=''"/>
   </article>
   </div>
 </section>
@@ -167,7 +201,7 @@ onBeforeUnmount(()=>{mounted=false;operation?.abort();});
   </form>
 </dialog>
 <section v-if="selected" class="hr-panel hr-detail-panel"><div class="hr-panel-head"><h2 ref="detailHeading" tabindex="-1">合同详情：{{selected.title}}</h2><span class="hr-pill">v{{selected.version}}</span></div><p class="hr-meta">{{selected.starts_on}} 至 {{selected.ends_on}}</p><button :disabled="busy" @click="download(selected)">下载此合同</button><h3>修订记录</h3><p v-for="v in history" :key="v.version" class="hr-history-row">版本 {{v.version}} · {{v.snapshot.title}} · {{v.snapshot.starts_on}} 至 {{v.snapshot.ends_on}}</p><button :disabled="busy" @click="closeDetail">关闭详情</button></section>
-<section class="hr-panel"><div class="hr-panel-head"><h2>已归档合同（{{total}}）</h2><input v-model.trim="contractSearch" class="hr-filter" type="search" aria-label="筛选已归档合同" placeholder="按合同名称或员工筛选…"></div><p v-if="!contracts.length" class="hr-muted">暂无合同</p><div v-else class="hr-card-grid"><article v-for="c in contracts.filter(item => !contractSearch || `${item.title ?? ''}${item.employee_name ?? ''}`.toLowerCase().includes(contractSearch.toLowerCase()))" :key="c.id"><h3>{{c.title}}</h3><p class="hr-meta">{{c.employee_name}} · {{String(c.starts_on).slice(0,10)}} 至 {{String(c.ends_on).slice(0,10)}}</p><div class="hr-card-actions"><button :disabled="busy" @click="view(c.id,$event)">查看详情</button><button :disabled="busy" @click="download(c)">下载合同</button><button v-if="capability.manage" :disabled="busy" @click="edit(c,$event)">修订</button></div></article></div><div class="hr-pager"><button :disabled="busy||cursor===0" @click="page(-20)">上一页</button><button :disabled="busy||cursor+20>=total" @click="page(20)">下一页</button></div></section>
+<section class="hr-panel"><div class="hr-panel-head"><h2>已归档合同（{{total}}）</h2><input v-model.trim="contractSearch" class="hr-filter" type="search" aria-label="筛选已归档合同" placeholder="按合同名称或员工筛选…"></div><p v-if="!contracts.length" class="hr-muted">暂无合同</p><div v-else class="hr-card-grid"><article v-for="c in contracts.filter(item => !contractSearch || `${item.title ?? ''}${item.employee_name ?? ''}`.toLowerCase().includes(contractSearch.toLowerCase()))" :key="c.id"><h3>{{c.title}} <span class="hr-pill" :class="{ muted: c.status === 'TERMINATED' }">{{ c.status === 'TERMINATED' ? '已终止' : '已签署' }}</span></h3><p class="hr-meta">{{c.employee_name}} · {{String(c.starts_on).slice(0,10)}} 至 {{String(c.ends_on).slice(0,10)}}</p><div class="hr-card-actions"><button :disabled="busy" @click="view(c.id,$event)">查看详情</button><button :disabled="busy" @click="download(c)">下载合同</button><button v-if="capability.manage" :disabled="busy" @click="edit(c,$event)">修订</button></div></article></div><div class="hr-pager"><button :disabled="busy||cursor===0" @click="page(-20)">上一页</button><button :disabled="busy||cursor+20>=total" @click="page(20)">下一页</button></div></section>
 </template></main></template>
 <style scoped>
 .contract-drawer{margin:0 0 0 auto;width:min(480px,100%);height:100dvh;max-height:100dvh;border:0;padding:24px}.contract-drawer::backdrop{background:#12282266}

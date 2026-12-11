@@ -66,7 +66,7 @@ public class ReviewRecoveryRepository {
              JOIN users u ON u.company_id=r.company_id AND u.id=r.applicant_id
              WHERE r.company_id=? AND r.status='PENDING' AND i.resolved_at IS NULL
              """;
-        var items=db.rows("SELECT r.id,r.kind,r.applicant_id,u.name AS applicant_name,i.cause,i.opened_at\n"+from
+        var items=db.rows("SELECT r.id,r.kind,r.applicant_id,r.expected_version,u.name AS applicant_name,i.cause,i.opened_at\n"+from
                 +" ORDER BY i.opened_at,r.id LIMIT ? OFFSET ?",a.company(),limit,cursor);
         return Map.of("items",items,"total",db.count("SELECT count(*)\n"+from,a.company()));
     }

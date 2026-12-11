@@ -119,3 +119,13 @@
 - “创始人互审”改变方案.md 已写明的免审条款，用户已确认直接实施，PR 中注明。
 - 场景数据新增迁移只追加第二位创始人，不改已发布场景脚本；annual V1 只接受空库，新 V2 在其后执行，需校验第一阶段数据存在且第二位创始人账号未占用，否则整批回滚。
 - 自动改派在组织变更事务内执行，大量待审时延长事务；当前数据量小，接受。
+
+## 11. 2026-12-11 非 CRM 后备审批（Issue #130）
+
+- 数据：V63 新增 `company_review_fallbacks(company_id PK, reviewer_id, version, updated_by, updated_at)`，并在 `review_requests` 增加可空 `fallback_reviewer_id` 复合外键；保持 `approval_mode='DIRECT_MANAGER'`，后备来源单独记录。
+- 配置：仅 ADMIN 可读写；`reviewerId` 为空表示清空，写入携带 `version+reason` 直接生效并写 `REVIEW_FALLBACK_UPDATED` 审计；同事务重评估当前待分派申请。
+- 资格：同公司在职、已改密、ADMIN/FOUNDER/DIRECTOR/LEADER 或总经理/分管副总；申请人本人永不能被分配给自己。
+- 路由优先级：有效直属上级 > 公司后备审核人 > 保持待审并记录 `review_routing_incidents`。直属关系恢复时自动作废旧后备步骤并改派直属上级。
+- 单申请指派：申请人仅能在尚未分配时选择；ADMIN 可替换；`POST /api/reviews/{id}/reviewer` 校验资格与自审，插入 `recovery_source='CONFIGURATION'` 步骤并通知双方。
+- 可读性：`validReviewer` 接受 `fallback_reviewer_id`，后备审核人可读取并决定，其他非直属人员仍被拒绝。
+- 验证：配置权限、无效资格、自审、显式指派、后备变更重路由、直属恢复优先级、旧版本冲突和审计/通知。

@@ -3,24 +3,41 @@ package cn.workpanel.module.organization.application;
 import cn.workpanel.core.Actor;
 import cn.workpanel.core.ApiError;
 import cn.workpanel.core.Db;
+import cn.workpanel.module.attachment.application.BinaryFiles;
+import cn.workpanel.module.organization.domain.ContractDates;
 import cn.workpanel.module.organization.infrastructure.ContractDraftRepository;
 import cn.workpanel.module.organization.infrastructure.HrRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.LocalDate;
 import java.util.*;
 
+/** Draft editing plus the locked signing lifecycle: DRAFT -> PENDING_SIGNATURE -> SIGNED -> TERMINATED. */
 @Service
 public class ContractDraftService {
     private static final Set<String> FIELDS = Set.of("employer", "employee", "term", "work",
         "hours", "pay", "benefits", "protection", "termination", "additional");
+    private static final List<String> REQUIRED = List.of("employer", "employee", "term", "work",
+        "hours", "pay", "benefits", "protection", "termination");
     private final HrAccess access;
     private final HrRepository hr;
     private final ContractDraftRepository drafts;
+    private final ContractDocumentGenerator generator;
+    private final BinaryFiles files;
+    private final ContractDraftFailureRecorder failures;
 
-    public ContractDraftService(HrAccess access, HrRepository hr, ContractDraftRepository drafts) {
+    public ContractDraftService(HrAccess access, HrRepository hr, ContractDraftRepository drafts,
+                                ContractDocumentGenerator generator, BinaryFiles files,
+                                ContractDraftFailureRecorder failures) {
         this.access = access;
         this.hr = hr;
         this.drafts = drafts;
+        this.generator = generator;
+        this.files = files;
+        this.failures = failures;
     }
 
     public Map<String,Object> get(Actor request, String employee) {
@@ -30,27 +47,188 @@ public class ContractDraftService {
     @Transactional
     public Map<String,Object> update(Actor request, String employee, Map<String,Object> body) {
         var actor = access.require(request);
-        Db.fields(body, "version", "fields");
+        Db.fields(body, "version", "fields", "title", "startsOn", "endsOn");
         int version = Db.version(body);
-        if (!(body.get("fields") instanceof Map<?,?> input) || input.isEmpty())
-            throw ApiError.bad("INVALID_DRAFT_FIELDS", "请提供要保存的草稿字段");
         var patch = new LinkedHashMap<String,String>();
-        input.forEach((key, value) -> {
-            if (!(key instanceof String name) || !FIELDS.contains(name)
-                || !(value instanceof String text) || text.length() > 4000 || text.indexOf('\0') >= 0)
-                throw ApiError.bad("INVALID_DRAFT_FIELDS", "合同草稿字段或长度不正确");
-            patch.put(name, text.strip());
-        });
+        if (body.containsKey("fields")) {
+            if (!(body.get("fields") instanceof Map<?,?> input) || input.isEmpty())
+                throw ApiError.bad("INVALID_DRAFT_FIELDS", "请提供要保存的草稿字段");
+            input.forEach((key, value) -> {
+                if (!(key instanceof String name) || !FIELDS.contains(name)
+                    || !(value instanceof String text) || text.length() > 4000 || text.indexOf('\0') >= 0)
+                    throw ApiError.bad("INVALID_DRAFT_FIELDS", "合同草稿字段或长度不正确");
+                patch.put(name, text.strip());
+            });
+        }
+        String title = body.containsKey("title") ? title(body.get("title")) : null;
+        LocalDate startsOn = body.containsKey("startsOn") ? ContractDates.date(body, "startsOn") : null;
+        LocalDate endsOn = body.containsKey("endsOn") ? ContractDates.date(body, "endsOn") : null;
+        if (patch.isEmpty() && title == null && startsOn == null && endsOn == null)
+            throw ApiError.bad("INVALID_DRAFT_FIELDS", "请提供要保存的草稿内容");
         for (var id : new TreeSet<>(List.of(actor.id(), employee)))
             hr.lockEmployee(actor.company(), id, false);
         access.require(actor);
         var draft = drafts.get(actor.company(), employee, true);
+        if (!"DRAFT".equals(draft.get("status")))
+            throw new ApiError(409, "CONTRACT_LOCKED", "合同已转待签或已签署，不能再修改草稿");
         if (((Number)draft.get("version")).intValue() != version) throw ApiError.conflict();
+        LocalDate effectiveStart = startsOn != null ? startsOn : dateOrNull(draft.get("starts_on"));
+        LocalDate effectiveEnd = endsOn != null ? endsOn : dateOrNull(draft.get("ends_on"));
+        if (effectiveStart != null && effectiveEnd != null && effectiveEnd.isBefore(effectiveStart))
+            throw ApiError.bad("INVALID_CONTRACT_DATE", "到期日不能早于开始日");
         var fields = (Map<?,?>)draft.get("fields");
-        if (patch.entrySet().stream().allMatch(e -> Objects.equals(fields.get(e.getKey()), e.getValue())))
-            return draft;
-        drafts.update(actor, employee, version, patch);
+        boolean fieldsSame = patch.entrySet().stream().allMatch(e -> Objects.equals(fields.get(e.getKey()), e.getValue()));
+        boolean metaSame = (title == null || title.equals(draft.get("title")))
+            && (startsOn == null || startsOn.equals(dateOrNull(draft.get("starts_on"))))
+            && (endsOn == null || endsOn.equals(dateOrNull(draft.get("ends_on"))));
+        if (fieldsSame && metaSame) return draft;
+        drafts.update(actor, employee, version, patch, title, startsOn, endsOn);
         hr.audit(actor, "CONTRACT_DRAFT_UPDATED", employee, Map.of("version", version + 1), "更新未签合同草稿");
         return drafts.get(actor.company(), employee, false);
+    }
+
+    @Transactional
+    public Map<String,Object> submit(Actor request, String employee, Map<String,Object> body) {
+        var actor = access.require(request);
+        Db.fields(body, "version");
+        int version = Db.version(body);
+        lock(actor, employee);
+        var draft = drafts.get(actor.company(), employee, true);
+        if ("PENDING_SIGNATURE".equals(draft.get("status"))) {
+            int current = ((Number) draft.get("version")).intValue();
+            int generated = draft.get("generated_version") == null ? -1 : ((Number) draft.get("generated_version")).intValue();
+            if (current == version || generated == version) return draft;
+            throw ApiError.conflict();
+        }
+        if (!"DRAFT".equals(draft.get("status")))
+            throw new ApiError(409, "CONTRACT_LOCKED", "合同已签署或已终止");
+        if (((Number)draft.get("version")).intValue() != version) throw ApiError.conflict();
+        if (draft.get("title") == null || draft.get("starts_on") == null || draft.get("ends_on") == null)
+            throw ApiError.bad("CONTRACT_INCOMPLETE", "请先填写合同名称和起止日期");
+        var fields = (Map<?,?>)draft.get("fields");
+        for (String key : REQUIRED)
+            if (fields.get(key) == null || String.valueOf(fields.get(key)).isBlank())
+                throw ApiError.bad("CONTRACT_INCOMPLETE", "请先填写完整合同条款");
+        String docx;
+        String pdf;
+        try {
+            var documents = generator.generate(draft);
+            String base = safeName(Db.str(draft, "employee_name"), Db.str(draft, "title"));
+            docx = Db.str(files.save(actor, base + ".docx", documents.docx()), "id");
+            pdf = Db.str(files.save(actor, base + ".pdf", documents.pdf()), "id");
+        } catch (ApiError error) {
+            recordAfterRollback(actor.company(), employee, version, error.code + ": " + error.getMessage());
+            throw error;
+        } catch (RuntimeException error) {
+            recordAfterRollback(actor.company(), employee, version, "GENERATION_FAILED: " + error.getMessage());
+            throw new ApiError(502, "CONTRACT_GENERATION_FAILED", "合同文件生成失败，请重试");
+        }
+        drafts.submit(actor, employee, version, version, docx, pdf,
+            dateOrNull(draft.get("starts_on")), dateOrNull(draft.get("ends_on")));
+        hr.audit(actor, "CONTRACT_SUBMITTED", employee,
+            Map.of("version", version + 1, "generatedVersion", version, "docxAttachmentId", docx, "pdfAttachmentId", pdf),
+            "合同转待签并生成同版 DOCX/PDF");
+        return drafts.get(actor.company(), employee, false);
+    }
+
+    @Transactional
+    public Map<String,Object> sign(Actor request, String employee, Map<String,Object> body) {
+        var actor = access.require(request);
+        Db.fields(body, "version", "signedOn", "attachmentId");
+        int version = Db.version(body);
+        LocalDate signedOn = body.containsKey("signedOn") ? ContractDates.date(body, "signedOn") : ContractDates.today();
+        String signedAttachment = body.get("attachmentId") == null ? null : Db.str(body, "attachmentId");
+        lock(actor, employee);
+        var draft = drafts.get(actor.company(), employee, true);
+        if ("SIGNED".equals(draft.get("status")) && ((Number) draft.get("version")).intValue() == version + 1)
+            return draft;
+        if (!"PENDING_SIGNATURE".equals(draft.get("status")))
+            throw new ApiError(409, "CONTRACT_STATE", "只有待签合同可以确认签署");
+        if (((Number)draft.get("version")).intValue() != version) throw ApiError.conflict();
+        String attachment = Db.str(draft, "pdf_attachment_id");
+        if (signedAttachment != null && !signedAttachment.isBlank()) {
+            hr.lockEligibleAttachment(actor, signedAttachment);
+            if (hr.attachmentInUse(signedAttachment))
+                throw ApiError.bad("ATTACHMENT_IN_USE", "附件已被使用，请上传新的签署件");
+            attachment = signedAttachment;
+        }
+        String contractId = Db.id();
+        hr.createSignedContract(actor, contractId, employee, Db.str(draft, "title"),
+            dateOrNull(draft.get("starts_on")), dateOrNull(draft.get("ends_on")), attachment, signedOn);
+        hr.replaceRecipients(contractId, Set.of(actor.id()));
+        var contract = hr.contract(actor, contractId, false);
+        contract.put("recipients", hr.recipients(contractId));
+        hr.saveVersion(actor, contractId, 1, contract);
+        if (drafts.sign(actor, employee, version, contractId, signedAttachment, signedOn) != 1)
+            throw ApiError.conflict();
+        hr.audit(actor, "CONTRACT_SIGNED", contractId,
+            Map.of("employeeId", employee, "version", 1, "signedOn", signedOn.toString()), "确认合同签署并归档");
+        return drafts.get(actor.company(), employee, false);
+    }
+
+    @Transactional
+    public Map<String,Object> terminate(Actor request, String employee, Map<String,Object> body) {
+        var actor = access.require(request);
+        Db.fields(body, "version", "reason", "effectiveOn");
+        int version = Db.version(body);
+        String reason = Db.required(body, "reason");
+        if (reason.length() > 500) throw ApiError.bad("INVALID_REASON", "终止原因最多500字");
+        LocalDate effectiveOn = body.containsKey("effectiveOn") ? ContractDates.date(body, "effectiveOn") : ContractDates.today();
+        lock(actor, employee);
+        var draft = drafts.get(actor.company(), employee, true);
+        if ("TERMINATED".equals(draft.get("status")) && ((Number) draft.get("version")).intValue() == version + 1)
+            return draft;
+        if (!"SIGNED".equals(draft.get("status")) || draft.get("contract_id") == null)
+            throw new ApiError(409, "CONTRACT_STATE", "只有已签署合同可以终止");
+        if (((Number)draft.get("version")).intValue() != version) throw ApiError.conflict();
+        String contractId = Db.str(draft, "contract_id");
+        if (hr.terminateContract(actor, contractId, reason, effectiveOn) != 1)
+            throw new ApiError(409, "CONTRACT_STATE", "合同已终止或状态已变化");
+        var contract = hr.contract(actor, contractId, false);
+        contract.put("recipients", hr.recipients(contractId));
+        hr.saveVersion(actor, contractId, ((Number) contract.get("version")).intValue(), contract);
+        if (drafts.terminate(actor, employee, version, reason, effectiveOn) != 1)
+            throw ApiError.conflict();
+        hr.audit(actor, "CONTRACT_TERMINATED", contractId,
+            Map.of("employeeId", employee, "effectiveOn", effectiveOn.toString(), "reason", reason), "终止合同");
+        return drafts.get(actor.company(), employee, false);
+    }
+
+    /** Records diagnostics only after the failed transaction releases row locks. */
+    private void recordAfterRollback(String company, String employee, int version, String message) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    failures.record(company, employee, version, message);
+                }
+            });
+        } else {
+            failures.record(company, employee, version, message);
+        }
+    }
+
+    private void lock(Actor actor, String employee) {
+        for (var id : new TreeSet<>(List.of(actor.id(), employee))) hr.lockEmployee(actor.company(), id, false);
+        access.require(actor);
+    }
+
+    private static String title(Object value) {
+        if (!(value instanceof String text)) throw ApiError.bad("INVALID_TITLE", "合同名称必须是文本");
+        String title = text.strip();
+        if (title.isEmpty() || title.length() > 200) throw ApiError.bad("INVALID_TITLE", "合同名称应为1至200字");
+        return title;
+    }
+
+    private static LocalDate dateOrNull(Object value) {
+        if (value == null) return null;
+        if (value instanceof LocalDate date) return date;
+        if (value instanceof java.sql.Date date) return date.toLocalDate();
+        String text = String.valueOf(value);
+        return text.length() >= 10 ? LocalDate.parse(text.substring(0, 10)) : null;
+    }
+
+    private static String safeName(String employee, String title) {
+        String value = ("劳动合同-" + (employee == null ? "" : employee) + "-" + (title == null ? "" : title)).strip();
+        return value.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_").substring(0, Math.min(value.length(), 120));
     }
 }

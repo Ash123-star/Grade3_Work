@@ -133,11 +133,19 @@ public class OpenApi {
         reviewDetail.addProperty("display_references",references.description("已授权审核快照引用的同公司ID到当前名称映射；名称非历史快照，缺失引用不返回"));
         reviewDetail.addProperty("approval_mode",new StringSchema()._enum(List.of("DIRECT_MANAGER","ADMIN_MEMBERSHIP","FOUNDER_PEER","LEGACY")));
         reviewDetail.addProperty("decision_source",new StringSchema()._enum(List.of("DIRECT_MANAGER","ADMIN_MEMBERSHIP","FOUNDER_PEER","FOUNDER_EXEMPT")).nullable(true));
-        reviewDetail.addProperty("reviewer_selectable",new BooleanSchema().description("当前规则恒为 false；历史 FOUNDER_PEER 仅供读取，不再支持更换审核人"));
+        reviewDetail.addProperty("reviewer_selectable",new BooleanSchema().description("DIRECT_MANAGER 待分派申请可由申请人或 ADMIN 显式指派合格后备审核人；其他模式不可选"));
         reviewDetail.additionalProperties(true); c.addSchemas("ReviewDetail",reviewDetail);
         var reviewerSelection=object("reviewerId","expectedVersion"); reviewerSelection.addProperty("reviewerId",text().minLength(1)); reviewerSelection.addProperty("expectedVersion",version()); c.addSchemas("ReviewerSelection",reviewerSelection);
-        var candidate=object("id","name","current"); candidate.addProperty("id",text()); candidate.addProperty("name",text()); candidate.addProperty("current",new BooleanSchema());
+        var candidate=object("id","name"); candidate.addProperty("id",text()); candidate.addProperty("name",text());
+        candidate.addProperty("role",text()); candidate.addProperty("business_position",text());
         var candidates=object("items"); candidates.addProperty("items",new ArraySchema().items(candidate)); c.addSchemas("ReviewerCandidates",candidates);
+        var draftFields=new ObjectSchema().additionalProperties(new StringSchema().maxLength(4000));
+        var draftUpdate=object("version","fields"); draftUpdate.addProperty("version",version()); draftUpdate.addProperty("fields",draftFields);
+        draftUpdate.addProperty("title",text().maxLength(200)); draftUpdate.addProperty("startsOn",text()); draftUpdate.addProperty("endsOn",text()); c.addSchemas("ContractDraftUpdate",draftUpdate);
+        var submit=object("version"); submit.addProperty("version",version()); c.addSchemas("ContractDraftSubmit",submit);
+        var sign=object("version","signedOn"); sign.addProperty("version",version()); sign.addProperty("signedOn",text()); sign.addProperty("attachmentId",text()); c.addSchemas("ContractDraftSign",sign);
+        var terminate=object("version","reason","effectiveOn"); terminate.addProperty("version",version()); terminate.addProperty("reason",text().maxLength(500)); terminate.addProperty("effectiveOn",text()); c.addSchemas("ContractDraftTerminate",terminate);
+        var fallback=object("reviewerId","version","reason"); fallback.addProperty("reviewerId",text().description("空串表示清空后备配置")); fallback.addProperty("version",version()); fallback.addProperty("reason",text().maxLength(500)); c.addSchemas("ReviewFallbackUpdate",fallback);
         var taskPin=object("taskId","pinned"); taskPin.addProperty("taskId",text()); taskPin.addProperty("pinned",new BooleanSchema()); taskPin.addProperty("pinnedAt",new DateTimeSchema().nullable(true)); c.addSchemas("TaskPin",taskPin);
         };
     }
@@ -147,7 +155,13 @@ public class OpenApi {
                 Map.entry("POST /api/auth/register","Registration"),Map.entry("POST /api/auth/login","Login"),Map.entry("POST /api/auth/password","PasswordChange"),
                 Map.entry("POST /api/tasks","TaskDraft"),Map.entry("POST /api/tasks/{id}/events","TaskEvent"),Map.entry("POST /api/tasks/{id}/reassignments","TaskReassignment"),Map.entry("POST /api/tasks/{id}/reschedules","TaskReschedule"),Map.entry("POST /api/tasks/{id}/revisions","TaskRevision"),Map.entry("POST /api/tasks/{id}/deletions","TaskDeletion"),Map.entry("POST /api/tasks/{taskId}/comments","TaskComment"),Map.entry("POST /api/task-labels","TaskLabel"),Map.entry("PUT /api/task-labels/{id}","TaskLabel"),
                 Map.entry("PUT /api/logs/draft","LogDraft"),Map.entry("PUT /api/logs/{id}/content","LogContentUpdate"),Map.entry("POST /api/logs/{id}/submit","Version"),Map.entry("POST /api/logs/{id}/comments","LogComment"),
-                Map.entry("POST /api/reviews/{id}/decision","ReviewDecision"),Map.entry("POST /api/reviews/{id}/reviewer","ReviewerSelection"),Map.entry("POST /api/organization/membership-application","MembershipApplication"),Map.entry("POST /api/organization/reviewer-application","ReviewerApplication"),Map.entry("POST /api/organization/review-policy/revisions","ReviewPolicy"),Map.entry("POST /api/organization/users/{id}/revisions","UserRevision"),Map.entry("POST /api/organization/{kind}/revisions","UnitRevision"),
+                Map.entry("POST /api/reviews/{id}/decision","ReviewDecision"),Map.entry("POST /api/reviews/{id}/reviewer","ReviewerSelection"),
+                Map.entry("PUT /api/reviews/fallback-reviewer","ReviewFallbackUpdate"),
+                Map.entry("PUT /api/hr/employees/{employee}/contract-draft","ContractDraftUpdate"),
+                Map.entry("POST /api/hr/employees/{employee}/contract-draft/submit","ContractDraftSubmit"),
+                Map.entry("POST /api/hr/employees/{employee}/contract-draft/sign","ContractDraftSign"),
+                Map.entry("POST /api/hr/employees/{employee}/contract-draft/terminate","ContractDraftTerminate"),
+                Map.entry("POST /api/organization/membership-application","MembershipApplication"),Map.entry("POST /api/organization/reviewer-application","ReviewerApplication"),Map.entry("POST /api/organization/review-policy/revisions","ReviewPolicy"),Map.entry("POST /api/organization/users/{id}/revisions","UserRevision"),Map.entry("POST /api/organization/{kind}/revisions","UnitRevision"),
                 Map.entry("POST /api/dashboard/company/revisions","CompanyItemRevision"),Map.entry("POST /api/dashboard/personal","PersonalItem"),Map.entry("PUT /api/private-notes","PrivateNote"),Map.entry("PUT /api/profiles/me","Profile"),
                 Map.entry("POST /api/ai/jobs","AiJobRequest"),Map.entry("PUT /api/ai/jobs/{id}/draft","AiDraftEdit"),Map.entry("POST /api/ai/jobs/{id}/confirm-task","ConfirmTask"),Map.entry("POST /api/ai-maps/edges","MapEdge"),
                 Map.entry("POST /api/ai-maps/development/jobs","DevelopmentRequest"),Map.entry("POST /api/ai-memories","MemoryCreate"),Map.entry("POST /api/ai-memories/{id}/revisions","MemoryRevision"),Map.entry("POST /api/ai-memories/{id}/confirm","MemoryConfirm"),Map.entry("PUT /api/ai-memories/preferences/me","MemoryPreferences"),Map.entry("POST /api/ai-maps/development/{id}/feedback","DevelopmentFeedback"));

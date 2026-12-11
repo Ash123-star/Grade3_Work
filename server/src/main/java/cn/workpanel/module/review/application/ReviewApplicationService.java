@@ -5,6 +5,7 @@ import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.review.domain.ReviewPolicy;
+import cn.workpanel.module.review.infrastructure.ReviewFallbackRepository;
 import cn.workpanel.module.review.infrastructure.ReviewRepository;
 import cn.workpanel.module.review.api.ReviewActors;
 import cn.workpanel.module.review.api.ReviewedRevisionApplication;
@@ -18,10 +19,13 @@ public class ReviewApplicationService {
     private final ReviewRoutingService routing;
     static final Set<String> SUPPORTED_KINDS=Set.of("POLICY","MEMBERSHIP","REVIEWER","USER","DEPARTMENT","TEAM","COMPANY_ITEM","LOG","TASK","TASK_REASSIGN","TASK_RESCHEDULE","MEMORY","PROCEDURE","TASK_CREATE","TASK_DELETE",ReviewPolicy.OFFLINE_DELIVERY,"CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE","CUSTOMER_ACCESS");
     final Map<String,ReviewedRevisionApplication> applications;
+    private final ReviewFallbackRepository fallbacks;
 
-    public ReviewApplicationService(ReviewRepository repository,List<ReviewedRevisionApplication> handlers,ReviewRoutingService routing) {
+    public ReviewApplicationService(ReviewRepository repository,List<ReviewedRevisionApplication> handlers,
+                                    ReviewRoutingService routing,ReviewFallbackRepository fallbacks) {
         this.repository=repository;
         this.routing=routing;
+        this.fallbacks=fallbacks;
         Map<String,ReviewedRevisionApplication> registry=new HashMap<>();
         for(var handler:handlers) for(String kind:handler.kinds()) if(registry.putIfAbsent(kind,handler)!=null) throw new IllegalStateException("Duplicate reviewed revision handler: "+kind);
         if(!registry.keySet().equals(SUPPORTED_KINDS)) throw new IllegalStateException("Missing reviewed revision handler");
@@ -164,7 +168,9 @@ public class ReviewApplicationService {
         result.put("reviewer_id",current.getOrDefault("reviewer_id",null));
         result.put("reviewer_name",current.getOrDefault("reviewer_name",null));
         result.put("reviewer_configured",!current.isEmpty());
-        result.put("reviewer_selectable",false);
+        result.put("reviewer_selectable","PENDING".equals(Db.str(row,"status"))
+            && "DIRECT_MANAGER".equals(Db.str(row,"approval_mode"))
+            && (viewer.id().equals(row.get("applicant_id")) || viewer.admin()));
         return result;
     }
 
@@ -254,25 +260,42 @@ public class ReviewApplicationService {
         return Map.of("id",id,"status","SUPERSEDED");
     }
 
-    /** 创始人互审申请的候选审核人：当前策略已退役，按统一守卫返回 403/409。 */
+    /** 待分派直属审核申请的合格后备审核人；申请人本人或 ADMIN 可读，只读幂等。 */
     public Map<String,Object> reviewerCandidates(Actor actor,String id) {
         actor=fresh(actor);
-        selectable(actor,repository.request(actor.company(),id,false));
-        return Map.of();
+        var row=repository.request(actor.company(),id,false);
+        assignable(actor,row);
+        return Map.of("items",fallbacks.candidates(actor.company(),Db.str(row,"applicant_id")));
     }
 
-    /** 申请人更换创始人互审审核人：当前策略已退役，按统一守卫返回 403/409。 */
+    /** 显式指派后备审核人：申请人仅在尚未分配时可用，ADMIN 可替换；禁止自审。
+     * 非待审409，无资格人员400；指派与通知、审计同事务，重复指派创建新步骤并作废旧步骤。 */
     @Transactional
     public Map<String,Object> selectReviewer(Actor actor,String id,String reviewer,int expectedVersion) {
         actor=fresh(actor);
-        selectable(actor,repository.request(actor.company(),id,true));
-        return Map.of();
+        var row=repository.request(actor.company(),id,true);
+        assignable(actor,row);
+        String applicantId=Db.str(row,"applicant_id");
+        if(reviewer.equals(applicantId)) throw new ApiError(403,"SELF_REVIEW","禁止审核自己的申请");
+        fallbacks.requireEligible(actor.company(),reviewer);
+        if(actor.id().equals(applicantId) && !repository.currentReviewerView(id).isEmpty())
+            throw new ApiError(409,"REVIEWER_ASSIGNED","已有审核人，申请人不能更换");
+        repository.supersedePending(id,"显式后备审核人指派");
+        repository.fallback(id,reviewer);
+        int position=Math.toIntExact(repository.lastPosition(id)+1);
+        Actor applicant=repository.actor(actor.company(),applicantId);
+        repository.assignedStep(id,reviewer,applicant,position,actor);
+        repository.notify(applicant,reviewer,"REVIEW_PENDING",id,"review:"+id+":"+reviewer+":"+position);
+        repository.notify(applicant,applicant.id(),"REVIEW_REASSIGNED",id,"review-explicit:"+id+":"+position);
+        repository.audit(actor,"REVIEW_REVIEWER_ASSIGNED",id,Map.of(),Map.of("reviewerId",reviewer,"position",position),"显式指派后备审核人");
+        return get(actor,id);
     }
-    private void selectable(Actor actor,Map<String,Object> row) {
+    private void assignable(Actor actor,Map<String,Object> row) {
         requireKindAccess(actor,Db.str(row,"kind"));
-        if(!actor.id().equals(row.get("applicant_id"))) throw ApiError.forbidden();
+        if(!actor.id().equals(row.get("applicant_id")) && !actor.admin()) throw ApiError.forbidden();
         if(!Db.str(row,"status").equals("PENDING")) throw ApiError.conflict();
-        throw new ApiError(409,"REVIEWER_SELECTION_UNSUPPORTED","审核人由直属关系确定，不支持更换");
+        if(!"DIRECT_MANAGER".equals(Db.str(row,"approval_mode")))
+            throw new ApiError(409,"REVIEWER_SELECTION_UNSUPPORTED","该审核类型不使用后备审核人选择");
     }
 
     private Actor fresh(Actor actor) {

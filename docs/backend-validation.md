@@ -71,6 +71,16 @@ V60 外部逐笔补记：同一隔离环境下上述四个后端测试类 43/43 
 
 非功能证据：访问安全由真实隔离后端测试验证隐藏字段不能搜索/筛选/导出、跨公司拒绝、审核差异裁剪（含联系人变更）和撤权后附件拒绝；可靠性由旧库升级、幂等重放、审批版本冲突与订单确认二次校验覆盖；窄屏可用性由 320/390px 浏览器布局、焦点和截图检查覆盖。Android 真机与正式通知通道、正式岗位与供应商实际文件样本以及大数据量性能指标仍待外部签收。
 
+## 合同生命周期与非 CRM 后备审批（2026-12-11，Issue #130）
+
+本批在 `main@d53df82`（PR #145 合并后）的 `feature/130-d06-closure` 上实现 V62/V63。环境为 Windows、Java 21、隔离 Docker PostgreSQL 16/Redis 7/Neo4j，空库迁移成功到 V63；证据位于忽略目录 `output/phase2-d/`。
+
+- `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests 'ContractLifecycleIntegrationTest,ContractGenerationFailureIntegrationTest,ReviewFallbackIntegrationTest'`：退出 0，6 项通过（合同状态机/归档/终止/提醒 2、生成失败重试 1、后备配置/自审/恢复 3）。见 `P2-1211-D06-newtests.log`。
+- 受影响回归 `ContractDraftMigrationTest,HrContractIntegrationTest,ReviewIntegrationTest,MultiFounderReviewIntegrationTest,ReviewPolicyTest,BackendIntegrationTest`：更新异常文案断言后 `BackendIntegrationTest` 18/18 通过，其余 5 类 0 失败；首轮 51 项中仅该文案断言失败。见 `P2-1211-D06-regression.log`、`P2-1211-D06-backend-fixed.log`。
+- 全量 `scripts/test-backend.ps1` 尝试：645 项中 1 失败、27 错误，错误集中于隔离 PostgreSQL `FATAL: sorry, too many clients already` 导致应用上下文或迁移夹具无法连接（含 RateLimit、Push、迁移升级和本次后备测试的上下文启动）。新增 6 项和受影响类在同一脚本下单独重跑通过；不将本次全量结果报告为通过。见 `P2-1211-D06-backend-full.log`。
+- `web npm.cmd run build`（vue-tsc + Vite）退出 0；`openspec.cmd validate --all --strict` 54 项通过。
+- 未执行/外部阻塞：真实私有 OSS 的合同生成文件归档下载、浏览器完整签署链路、Android 真机/模拟器审批界面、厂商推送后台锁屏、正式岗位样本。不得以本批 API 测试替代这些签收项。
+
 ## 二期商城文件导入与经营概览（2026-11-25，Issue #107）
 
 本次工作树基于 C 的提交 `f57725c72f21eeeaeb05cbeee119112cd033ef6e`。环境为 Windows、Docker Maven 3.9.9 / Java 21、PostgreSQL 16.15 和 Redis，浏览器为 Chromium。输入为合成文件和隔离账户。

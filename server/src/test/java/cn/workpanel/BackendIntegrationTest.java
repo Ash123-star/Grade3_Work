@@ -197,7 +197,7 @@ class BackendIntegrationTest {
         assertEquals(1, incidents.path("total").asInt());
         var incident = incidents.path("items").get(0);
         assertEquals(pendingItem, incident.path("id").asText());
-        assertEquals("请核对员工直属关系", incident.path("cause").asText());
+        assertEquals("请核对员工直属关系或配置后备审核人", incident.path("cause").asText());
         assertFalse(incident.has("candidate"));
         assertTrue(get("/reviews/routing-incidents?cursor=1&limit=1", "integration-admin").path("items").isEmpty());
     }
