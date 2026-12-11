@@ -363,6 +363,10 @@ void main() {
     (t) async {
       await launch(t);
       final password = find.byType(TextFormField).at(1);
+      final editable = find.descendant(
+        of: password,
+        matching: find.byType(EditableText),
+      );
       await t.enterText(password, 'abc123XYZ');
       final controller = t.widget<TextFormField>(password).controller!;
       controller.selection = const TextSelection.collapsed(offset: 6);
@@ -380,7 +384,7 @@ void main() {
         controller.selection,
         const TextSelection(baseOffset: 3, extentOffset: 5),
       );
-      expect(t.widget<TextFormField>(password).focusNode!.hasFocus, isTrue);
+      expect(t.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
       await t.sendKeyEvent(LogicalKeyboardKey.backspace);
       await t.pump();
       expect(controller.text, 'abcXYZ');
@@ -389,7 +393,7 @@ void main() {
       await t.tap(find.byTooltip('清空密码'));
       await t.pumpAndSettle();
       expect(controller.text, isEmpty);
-      expect(t.widget<TextFormField>(password).focusNode!.hasFocus, isTrue);
+      expect(t.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
       expect(find.byTooltip('清空密码'), findsNothing);
       await t.enterText(password, 'new-password');
       expect(controller.text, 'new-password');
