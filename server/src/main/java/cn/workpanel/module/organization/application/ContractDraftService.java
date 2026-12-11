@@ -213,10 +213,11 @@ public class ContractDraftService {
     }
 
     private static String title(Object value) {
+        if (value == null) return null;
         if (!(value instanceof String text)) throw ApiError.bad("INVALID_TITLE", "合同名称必须是文本");
         String title = text.strip();
-        if (title.isEmpty() || title.length() > 200) throw ApiError.bad("INVALID_TITLE", "合同名称应为1至200字");
-        return title;
+        if (title.length() > 200) throw ApiError.bad("INVALID_TITLE", "合同名称最多200字");
+        return title.isEmpty() ? null : title;
     }
 
     private static LocalDate dateOrNull(Object value) {

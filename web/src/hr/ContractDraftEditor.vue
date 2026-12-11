@@ -44,13 +44,13 @@ function sign(){
 function terminate(){if(terminationReason.value.trim())emit('terminate',baseline.value.version,terminationReason.value.trim(),effectiveOn.value)}
 </script>
 <template>
-  <form aria-label="员工合同" @submit.prevent="submit">
-    <fieldset :disabled="busy"><legend>员工合同 · {{statusLabels[baseline.status]||baseline.status}} · v{{baseline.version}}</legend>
+  <form aria-label="未签合同草稿" @submit.prevent="submit">
+    <fieldset :disabled="busy"><legend>未签合同草稿 · {{statusLabels[baseline.status]||baseline.status}} · v{{baseline.version}}</legend>
       <p v-if="baseline.last_generation_error" role="alert">上次生成失败（尝试 {{baseline.generation_attempts}} 次）：{{baseline.last_generation_error}}</p>
-      <label>合同名称<input v-model="title" maxlength="200" :readonly="baseline.status!=='DRAFT'" required></label>
+      <label>合同名称<input v-model="title" maxlength="200" :readonly="baseline.status!=='DRAFT'"></label>
       <div class="hr-date-row">
-        <label>开始日期<input v-model="startsOn" type="date" :readonly="baseline.status!=='DRAFT'" required></label>
-        <label>到期日期<input v-model="endsOn" type="date" :min="startsOn" :readonly="baseline.status!=='DRAFT'" required></label>
+        <label>开始日期<input v-model="startsOn" type="date" :readonly="baseline.status!=='DRAFT'"></label>
+        <label>到期日期<input v-model="endsOn" type="date" :min="startsOn" :readonly="baseline.status!=='DRAFT'"></label>
       </div>
       <template v-for="(label,key) in labels" :key="key">
         <label>{{label}}<textarea v-model="fields[key]" maxlength="4000" :readonly="baseline.status!=='DRAFT'"/></label>
@@ -79,7 +79,7 @@ function terminate(){if(terminationReason.value.trim())emit('terminate',baseline
       <template v-if="baseline.status==='TERMINATED'">
         <p>合同已于 {{String(baseline.terminated_at??'').slice(0,10)}} 终止，生效日 {{baseline.termination_effective_on}}。原因：{{baseline.termination_reason}}</p>
       </template>
-      <button type="button" @click="emit('close')">关闭</button>
+      <button type="button" @click="emit('close')">关闭草稿</button>
     </fieldset>
   </form>
 </template>
