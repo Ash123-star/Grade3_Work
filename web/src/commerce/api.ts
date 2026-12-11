@@ -18,6 +18,8 @@ export interface Receipt {
   replayed: boolean;
 }
 export interface Member {
+  customerId: string;
+  customerName: string;
   externalMemberId: string;
   level: string;
   status: keyof typeof memberStatuses;

@@ -14,7 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
-/** 客户档案写入仅创始人，读取按条目授权；会员/权益操作仅 ADMIN 或 FOUNDER。 */
+/** 客户档案写入仅创始人，管理员/创始人读取本公司全部客户，其他人员按条目授权；会员/权益操作仅 ADMIN 或 FOUNDER。 */
 @RestController
 @RequestMapping("/api/customers")
 public class CustomerController {
@@ -47,12 +47,12 @@ public class CustomerController {
         query(r);return sharing.bindTaskLabel(Actor.current(r),id,label,body);
     }
     /** 本公司客户分页；search匹配姓名/电话/邮箱/外部ID，kind可选，cursor>=0，limit 1–100。 */
-    @Operation(operationId="listCustomers",summary="分页查询客户",description="ACTIVE且已改密；创始人查看本公司，其他人员仅显式授权客户及字段。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
+    @Operation(operationId="listCustomers",summary="分页查询客户",description="ACTIVE且已改密；ADMIN/FOUNDER查看本公司全部客户，其他人员仅显式授权客户及字段。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
         parameters={@Parameter(name="tier",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="lifecycleStage",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="source",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="tag",in=ParameterIn.QUERY,schema=@Schema(type="string")),
-            @Parameter(name="ownerId",in=ParameterIn.QUERY,description="仅创始人可用",schema=@Schema(type="string")),
+            @Parameter(name="ownerId",in=ParameterIn.QUERY,description="ADMIN或FOUNDER可用于筛选；不改变分配权限",schema=@Schema(type="string")),
             @Parameter(name="status",in=ParameterIn.QUERY,schema=@Schema(type="string",allowableValues={"ACTIVE","ARCHIVED"})),
             @Parameter(name="silentDays",in=ParameterIn.QUERY,description="未跟进天数",schema=@Schema(type="integer",minimum="1",maximum="9999")),
             @Parameter(name="sort",in=ParameterIn.QUERY,schema=@Schema(type="string",allowableValues={"updatedAt","lastFollowUpAt"}))})
@@ -73,12 +73,12 @@ public class CustomerController {
         query(r);return service.create(Actor.current(r),body,key);
     }
     /** 商城外部ID反查统一客户ID；供E同步会员/订单时使用。 */
-    @Operation(operationId="customerByExternalId",summary="按商城外部ID查询客户",description="仅FOUNDER；externalId公司内唯一；不存在404；不跨公司。")
+    @Operation(operationId="customerByExternalId",summary="按商城外部ID查询客户",description="仅ADMIN或FOUNDER；externalId公司内唯一；不存在404；不跨公司。")
     @GetMapping("/external/{externalId}") public Map<String,Object> byExternal(HttpServletRequest r,@PathVariable String externalId) {
         query(r);return service.byExternal(Actor.current(r),externalId);
     }
     /** 客户详情含会员、权益列表和服务进度；D/E通过id关联。 */
-    @Operation(operationId="customerDetail",summary="读取客户详情",description="FOUNDER读取完整customer/membership/benefits/entries/progress；其他有效人员只获授权customer字段、entries及本人/获授权progress，不返回会员权益。无授权或跨公司404。")
+    @Operation(operationId="customerDetail",summary="读取客户详情",description="ADMIN/FOUNDER读取本公司完整customer/membership/benefits/entries/progress；修改权限与会员金额专项授权保持独立；其他有效人员只获授权customer字段、entries及本人/获授权progress，不返回会员权益。无授权或跨公司404。")
     @GetMapping("/{id}") public Map<String,Object> detail(HttpServletRequest r,@PathVariable String id) {
         query(r);return service.detail(Actor.current(r),id);
     }
@@ -115,7 +115,7 @@ public class CustomerController {
         query(r);return service.redeem(Actor.current(r),id,benefitId,body==null?Map.of():body,key);
     }
     /** 会员服务进度列表；按时间倒序。 */
-    @Operation(operationId="listCustomerProgress",summary="读取会员服务进度",description="FOUNDER读取全部；获授权人员读取本人或单独分享的记录。无客户授权404；按创建时间倒序。")
+    @Operation(operationId="listCustomerProgress",summary="读取会员服务进度",description="ADMIN/FOUNDER读取本公司全部；获授权人员读取本人或单独分享的记录。无客户授权404；按创建时间倒序。")
     @GetMapping("/{id}/progress") public List<Map<String,Object>> progress(HttpServletRequest r,@PathVariable String id) {
         query(r);return service.progress(Actor.current(r),id);
     }

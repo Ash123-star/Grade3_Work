@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DetailDrawer from '../shared/DetailDrawer.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import PeoplePicker from './PeoplePicker.vue';
 import ServiceTeam from './ServiceTeam.vue';
@@ -71,7 +72,7 @@ function refreshConflict(){void run(async()=>{
         {{row.recipientName}}{{row.recipientStatus==='ACTIVE'?'':'（已停用）'}}：{{rows.filter(r=>r.recipientId===row.recipientId).map(r=>resourceName(r.resource)).join('、')}}
       </button>
     </aside>
-    <form v-if="who" @submit.prevent="save">
+    <DetailDrawer v-if="who" title="客户资料分享" :busy="busy" @close="who=''"><p v-if="error" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p><form @submit.prevent="save">
       <button type="button" :disabled="busy" @click="checked=[...new Set([...checked,'field:name','field:phone','field:email'])]">基础联络预设</button>
       <fieldset v-for="(resources, group) in groups" v-show="Object.keys(resources).length" :key="group" :disabled="busy">
         <legend>{{group}}</legend>
@@ -83,11 +84,11 @@ function refreshConflict(){void run(async()=>{
       <label>共享原因<textarea v-model.trim="reason" required maxlength="500"/></label>
       <button :disabled="busy||conflict||!checked.length">保存授权</button>
       <button v-if="conflict" type="button" :disabled="busy" @click="refreshConflict">加载最新版本并核对</button>
-    </form>
+    </form></DetailDrawer>
   </div>
   <h3 v-if="windows.length">共享记录</h3>
   <ul><li v-for="w in windows" :key="w.id">{{w.recipientName}} · {{w.resources.map(resourceName).join('、')}} ·
     {{new Date(w.startsAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}} 至 {{w.endsAt?new Date(w.endsAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'长期'}}（上海时间）</li></ul>
-  <p v-if="notice" role="status">{{notice}}</p>
-  <p v-if="error" role="alert">{{error}}</p>
+  <p v-if="notice&&!who" role="status">{{notice}}</p>
+  <p v-if="error&&!who" role="alert">{{error}}</p>
 </template>

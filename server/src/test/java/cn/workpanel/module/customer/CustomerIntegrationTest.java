@@ -70,6 +70,65 @@ class CustomerIntegrationTest {
     JsonNode call(int status,String method,String path,String who,Object body,String key)throws Exception{
         var r=send(method,path,who,body,key);assertEquals(status,r.statusCode(),r.body());return json.readTree(r.body());
     }
+    @Test void administratorReadsAllCompanyCustomersWithoutGrantButCannotAssignOrWrite() throws Exception {
+        String id=create().path("id").asText(),path="/customers/"+id;
+        String second=call(201,"POST","/customers","admin",Map.of("kind","ENTERPRISE","name","Other local","tier","GOLD","ownerId",uid("employee"),"contacts",List.of(Map.of("name","Buyer"))),null).path("id").asText();
+        String foreign=call(201,"POST","/customers","otherAdmin",Map.of("kind","INDIVIDUAL","name","Foreign secret","externalId","foreign-only"),null).path("id").asText();
+        call(201,"POST",path+"/entries","admin",Map.of("title","Preference","content","Private tea","version",0),null);
+        String file=upload("admin");
+        call(201,"POST",path+"/progress","admin",Map.of("stage","Visited","attachmentIds",List.of(file)),"admin-read-file");
+        var first=call(200,"GET","/customers?limit=1","actualAdmin",null,null);
+        var next=call(200,"GET","/customers?limit=1&cursor=1","actualAdmin",null,null);
+        assertEquals(2,first.path("total").asInt());assertEquals("1",first.path("nextCursor").asText());assertTrue(next.path("nextCursor").isNull());
+        assertEquals(Set.of(id,second),Set.of(first.at("/items/0/id").asText(),next.at("/items/0/id").asText()));
+        assertEquals(1,call(200,"GET","/customers?search=13800000000","actualAdmin",null,null).path("total").asInt());
+        assertEquals(1,call(200,"GET","/customers?search=Buyer&tier=GOLD&ownerId="+uid("employee"),"actualAdmin",null,null).path("total").asInt());
+        assertEquals(1,call(200,"GET","/customers?search=Private","actualAdmin",null,null).path("total").asInt());
+        assertEquals(0,call(200,"GET","/customers?search=Foreign","actualAdmin",null,null).path("total").asInt());
+        var export=send("GET","/customers/export?format=csv","actualAdmin",null,null);
+        assertEquals(200,export.statusCode());assertTrue(export.body().contains("13800000000"));assertTrue(export.body().contains("Other local"));assertFalse(export.body().contains("Foreign secret"));
+        var filtered=send("GET","/customers/export?format=csv&tier=GOLD&ownerId="+uid("employee"),"actualAdmin",null,null);
+        assertEquals(200,filtered.statusCode());assertTrue(filtered.body().contains("Other local"));assertFalse(filtered.body().contains("13800000000"));
+        var detail=call(200,"GET",path,"actualAdmin",null,null);
+        assertEquals("13800000000",detail.at("/customer/phone").asText());assertEquals(1,detail.path("entries").size());assertEquals(1,detail.path("progress").size());
+        assertEquals("Buyer",call(200,"GET","/customers/"+second,"actualAdmin",null,null).at("/customer/contacts/0/name").asText());
+        for(String flag:List.of("canEditProfile","canAppendProgress","canProposeEntry"))assertFalse(detail.path(flag).asBoolean(),flag);
+        for(String field:List.of("editableFields","editableEntryIds","editableContactIds"))assertEquals(0,detail.path(field).size(),field);
+        assertFalse(detail.has("memberValue"));assertFalse(detail.path("canReadMemberHistory").asBoolean());
+        assertEquals(1,call(200,"GET",path+"/progress","actualAdmin",null,null).size());
+        assertEquals("Customer followup evidence",send("GET","/attachments/"+file,"actualAdmin",null,null).body());
+        assertEquals(id,call(200,"GET","/customers/external/mall-1","actualAdmin",null,null).path("id").asText());
+        call(404,"GET","/customers/"+foreign,"actualAdmin",null,null);
+        call(404,"GET","/customers/"+foreign+"/progress","actualAdmin",null,null);
+        call(404,"GET","/customers/external/foreign-only","actualAdmin",null,null);
+        call(403,"PUT",path,"actualAdmin",Map.of("version",2,"name","Changed"),null);
+        call(403,"POST",path+"/progress","actualAdmin",Map.of("stage","Unauthorized"),"no-write");
+        call(403,"POST",path+"/entries","actualAdmin",Map.of("version",0,"title","No","content","No"),null);
+        call(403,"PUT",path+"/grants/"+uid("employee"),"actualAdmin",Map.of("version",2,"resources",List.of("field:name")),null);
+        call(403,"PUT",path+"/service-team","actualAdmin",Map.of("version",0,"leadId",uid("employee"),"founderId",uid("admin"),"reason","No"),"no-assign");
+        call(404,"POST",path+"/change-requests","actualAdmin",profileRequest(2,Map.of("name","No")),"no-proposal");
+        assertEquals(0,call(200,"GET","/customers","employee",null,null).path("total").asInt());
+        call(404,"GET",path,"employee",null,null);
+        call(400,"GET","/customers?limit=0","actualAdmin",null,null);
+    }
+
+    @Test void administratorReadPrivilegeUsesCurrentRoleAndExistingEmployeeGrants() throws Exception {
+        String id=create().path("id").asText(),path="/customers/"+id,file=upload("admin");
+        call(201,"POST",path+"/progress","admin",Map.of("stage","Visited","attachmentIds",List.of(file)),"role-file");
+        call(200,"GET",path,"actualAdmin",null,null);
+        try {
+            db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",uid("actualAdmin"));
+            assertEquals(0,call(200,"GET","/customers","actualAdmin",null,null).path("total").asInt());
+            call(404,"GET",path,"actualAdmin",null,null);
+            assertEquals(404,send("GET","/attachments/"+file,"actualAdmin",null,null).statusCode());
+            assertFalse(send("GET","/customers/export?format=csv","actualAdmin",null,null).body().contains("13800000000"));
+            call(200,"PUT",path+"/grants/"+uid("actualAdmin"),"admin",Map.of("version",1,"resources",List.of("field:name")),null);
+            var limited=call(200,"GET",path,"actualAdmin",null,null);
+            assertEquals(Set.of("id","name"),json.convertValue(limited.path("customer"),Map.class).keySet());
+            assertEquals(0,limited.path("progress").size());
+        } finally { db.update("UPDATE users SET role='ADMIN' WHERE id=?",uid("actualAdmin")); }
+    }
+
     @Test void customerTasksIntersectCurrentGrantAndTaskScopeWithoutNameMatching() throws Exception {
         String id=create().path("id").asText(),path="/customers/"+id, labels=path+"/task-labels";
         String foreign=call(201,"POST","/customers","otherAdmin",customerBody(),null).path("id").asText();
@@ -581,7 +640,7 @@ class CustomerIntegrationTest {
         call(409,"POST",path+"/progress","employee",body,"reuse");
         assertEquals("Customer followup evidence",send("GET","/attachments/"+file,"employee",null,null).body());
         assertEquals(200,send("GET","/attachments/"+file,"admin",null,null).statusCode());
-        assertEquals(404,send("GET","/attachments/"+file,"actualAdmin",null,null).statusCode());
+        assertEquals(200,send("GET","/attachments/"+file,"actualAdmin",null,null).statusCode());
         assertEquals(404,send("GET","/attachments/"+file,"otherAdmin",null,null).statusCode());
         call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",2,"resources",List.of("field:name")),null);
         assertEquals(404,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
@@ -631,7 +690,7 @@ class CustomerIntegrationTest {
     @Test void sharesOnlySelectedResourcesAndRevokesAccessIncludingRetries() throws Exception {
         String id=create().path("id").asText(),path="/customers/"+id;
         call(404,"GET",path,"employee",null,null);
-        call(404,"GET",path,"actualAdmin",null,null);
+        call(200,"GET",path,"actualAdmin",null,null);
         call(403,"PUT",path,"employee",Map.of(),null);
         var entry=call(201,"POST",path+"/entries","admin",Map.of("title","喜好","content","喜欢茶","version",0),null);
         String resource="entry:"+entry.path("id").asText();

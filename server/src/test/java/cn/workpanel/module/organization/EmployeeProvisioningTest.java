@@ -35,7 +35,7 @@ class EmployeeProvisioningTest {
         assertEquals(50,EmployeeInput.name("𠮷".repeat(50)).codePointCount(0,100));
     }
     @Test void rejectsInvalidNameCharactersAndLengths() {
-        for(String name:List.of("张","张三123","张😀","·张三","张三·","张··三","John  Smith","张\n三","\n张三","张\u200b三","字".repeat(51))) assertThrows(ApiError.class,()->EmployeeInput.name(name),name);
+        for(String name:List.of("111","abc#####","张","张三123","张😀","·张三","张三·","张··三","John  Smith","张\n三","\n张三","张\u200b三","字".repeat(51))) assertThrows(ApiError.class,()->EmployeeInput.name(name),name);
     }
     @Test void validatesPublicPhonePrefixes() {
         for(String phone:List.of("13812345678","19212345678","19612345678","19712345678","16512345678","17112345678","16101234567")) assertDoesNotThrow(()->EmployeeInput.phone(phone));

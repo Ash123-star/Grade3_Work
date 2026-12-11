@@ -18,7 +18,7 @@ import cn.workpanel.*;import cn.workpanel.module.organization.application.*;impo
  /** 更新职责，duties/version必填；非法400、旧版本409。 */
  @PutMapping("/employees/{id}/duties") @io.swagger.v3.oas.annotations.Operation(operationId="hr_duties") public Object duties(HttpServletRequest r,@PathVariable String id,@RequestBody Map<String,Object>b){service.duties(Actor.current(r),id,b);return Map.of("ok",true);}
  /** 分页查询，cursor>=0/limit1..100，幂等，不含附件正文。 */
- @GetMapping("/contracts") @io.swagger.v3.oas.annotations.Operation(operationId="hr_list") public Object list(HttpServletRequest r,@RequestParam(defaultValue="0")int cursor,@RequestParam(defaultValue="20")int limit){return service.list(Actor.current(r),cursor,limit);}
+ @GetMapping("/contracts") @io.swagger.v3.oas.annotations.Operation(operationId="hr_list",summary="分页查询员工合同",description="仅指定人事管理账号；employeeId 可选，计数及列表均按同公司员工过滤；无写入版本或幂等键；400 参数错误，403 无权限。") public Object list(HttpServletRequest r,@RequestParam(defaultValue="")String employeeId,@RequestParam(defaultValue="0")int cursor,@RequestParam(defaultValue="20")int limit){return service.list(Actor.current(r),employeeId,cursor,limit);}
  /** 合同详情及历史接收人字段；幂等，跨公司对象404。 */
  @GetMapping("/contracts/{id}") @io.swagger.v3.oas.annotations.Operation(operationId="hr_get") public Object get(HttpServletRequest r,@PathVariable String id){return service.get(Actor.current(r),id);}
  /** 查询不可修改的合同历史版本；跨公司对象404，只读幂等。 */

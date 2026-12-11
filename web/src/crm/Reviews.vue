@@ -2,7 +2,7 @@
 import {computed,ref,onMounted} from 'vue';import {useCrm,type Row} from './api';import {labels,show} from './contract';
 import {DocumentChecked,ArrowRight} from '@element-plus/icons-vue';
 import {resourceName} from './shareScope';
-const p=defineProps<{customer?:string}>(),{call,run,busy,error,scope}=useCrm(),queue=ref(scope.user.role==='FOUNDER'?'all':'assigned'),rows=ref<Row[]>([]),detail=ref<Row>(),reason=ref(''),cursor=ref(0),total=ref(0);
+const p=defineProps<{customer?:string}>(),{call,run,busy,error,scope}=useCrm(),queue=ref(scope.user.role==='FOUNDER'?'all':scope.user.role==='ADMIN'?'mine':'assigned'),rows=ref<Row[]>([]),detail=ref<Row>(),reason=ref(''),cursor=ref(0),total=ref(0);
 const changes=computed(()=>Object.entries(detail.value?.candidate?.changes??{}));
 const access=computed(()=>detail.value?.kind==='CUSTOMER_ACCESS');
 const states:Record<string,string>={PENDING:'待审核',APPROVED:'已通过',REJECTED:'已驳回',SUPERSEDED:'已撤回或作废'};
@@ -15,7 +15,7 @@ function decide(approve:boolean|null){void run(async()=>{const r=detail.value!;i
  await call('/reviews/'+encodeURIComponent(r.id)+(approve===null?'/withdraw-customer':'/decision'),approve===null?{}:{approve,expectedVersion:r.expected_version,reason:reason.value.trim()});await load(cursor.value)})}
 </script>
 <template><div class="customer-reviews">
-  <div class="review-heading"><h2>客户申请审核</h2>
+  <div class="review-heading"><h2>{{queue==='mine'?'我发起的客户申请':'客户申请审核'}}</h2>
     <label v-if="!customer">审核队列<select v-model="queue" :disabled="busy" @change="run(()=>load())">
       <option value="assigned">待我审核</option><option value="mine">我发起的</option><option v-if="scope.user.role==='FOUNDER'" value="all">全公司客户申请</option>
     </select></label>

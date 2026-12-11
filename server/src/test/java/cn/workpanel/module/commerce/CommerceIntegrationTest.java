@@ -105,6 +105,7 @@ class CommerceIntegrationTest {
         var source = get(200, "/commerce/imports/" + first.path("importId").asText(), admin);
         assertEquals(receipt.path("sha256"), source.path("sha256"));
 
+        assertEquals(0,get(200,"/commerce/members",admin).path("total").asInt(),"Unbound source members are not CRM members");
         String customer = createCustomer(admin);
         String filter = "customerId=" + customer;
         assertEquals(0, get(200, "/commerce/orders?" + filter, admin).path("total").asInt());
@@ -114,6 +115,8 @@ class CommerceIntegrationTest {
         call(200, "PUT", "/customers/" + customer + "/membership", admin, Map.of("mallMemberId", "m-1", "version", 0));
         var importedMember = get(200, "/commerce/members?" + filter, admin).path("items").get(0);
         assertEquals("m-1", importedMember.path("externalMemberId").asText());
+        assertEquals(customer,importedMember.path("customerId").asText());assertEquals("商城联调客户",importedMember.path("customerName").asText());
+        assertEquals(1,get(200,"/commerce/members",admin).path("total").asInt());
         assertEquals(2, get(200, "/commerce/overview?" + filter, admin).path("orderCount").asInt());
         assertEquals(2, get(200, "/commerce/orders?" + filter, admin).path("total").asInt());
 
@@ -387,6 +390,34 @@ class CommerceIntegrationTest {
             company,customer,employeeId);
         decode(403,http.send(command,HttpResponse.BodyHandlers.ofString()));
     }
+    @Test void memberAmountDirectoryIncludesLegacyMembershipWithoutInventingBalances() throws Exception {
+        String path="/commerce/member-value-audit/accounts",first=createCustomer(admin),legacy=createCustomer(admin),foreign=createCustomer(otherAdmin);
+        createCustomer(admin); // Non-members must not appear.
+        call(200,"PUT","/customers/"+first+"/membership",admin,Map.of("mallMemberId","amount-first","version",0));
+        call(200,"PUT","/customers/"+legacy+"/membership",admin,Map.of("mallMemberId","legacy-100%","version",0));
+        call(200,"PUT","/customers/"+foreign+"/membership",otherAdmin,Map.of("mallMemberId","foreign-only","version",0));
+        get(403,path,admin);get(403,path,employee);get(403,path,otherAdmin);get(403,path,initialPassword);
+        String adminId=userId(admin);db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
+        try {
+            String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
+                +"\n1,合成客户,2020/1/1,,20.05,0,0,001,,,,,,,会员,100.10,100.10,已完成,已支付,2020/1/1";
+            importValue(200,admin,"/commerce/member-value/"+first,csv,Map.of("completeHistory",true,"cutoffNote","完整历史","orders",List.of(Map.of("orderNo","001","memberProduct",true,"memberPaid","100.10"))),"amount-directory");
+            var page=get(200,path+"?limit=1",admin);var next=get(200,path+"?limit=1&cursor=1",admin);
+            assertEquals(2,page.path("total").asInt());assertEquals("1",page.path("nextCursor").asText());assertTrue(next.path("nextCursor").isNull());
+            assertNotEquals(page.at("/items/0/customerId"),next.at("/items/0/customerId"));
+            var funded=get(200,path+"?search=amount-first",admin).at("/items/0");
+            assertTrue(funded.path("hasLedger").asBoolean());assertEquals("100.10",funded.path("total").asText());assertEquals("20.05",funded.path("used").asText());assertEquals("80.05",funded.path("balance").asText());
+            var unbooked=get(200,path+"?search=legacy-100%25",admin).at("/items/0");
+            assertFalse(unbooked.path("hasLedger").asBoolean());for(String field:List.of("total","used","balance"))assertTrue(unbooked.path(field).isNull(),field);
+            assertEquals(1,get(200,path+"?search="+first,admin).path("total").asInt());
+            assertEquals(0,get(200,path+"?search=foreign-only",admin).path("total").asInt());
+            assertEquals(0,get(200,path+"?search=missing",admin).path("items").size());
+            get(400,path+"?limit=0",admin);get(400,path+"?cursor=-1",admin);get(400,path+"?search="+"a".repeat(101),admin);
+            assertEquals("no-store",http.send(request(path,admin).GET().build(),HttpResponse.BodyHandlers.ofString()).headers().firstValue("Cache-Control").orElseThrow());
+            db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",adminId);get(403,path,admin);
+        } finally {db.update("UPDATE users SET account=id,role='ADMIN' WHERE id=?",adminId);}
+    }
+
     @Test void memberValueIsTenantScopedConservesMoneyAndRechecksGrantsOnReplay()throws Exception{
         String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
         String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
@@ -439,6 +470,9 @@ class CommerceIntegrationTest {
             decode(409,http.send(jsonCommand(reversal,admin,Map.of("reason","重复"),"twice"),HttpResponse.BodyHandlers.ofString()));
             assertEquals(5,get(200,root+"/entries",admin).size());
             String audit="/commerce/member-value-audit";
+            var account=get(200,audit+"/accounts?search="+customer,admin).at("/items/0");
+            assertEquals("10000.00",account.path("total").asText());assertEquals("9000.00",account.path("used").asText());assertEquals("1000.00",account.path("balance").asText());
+
             assertEquals(2,get(200,audit+"?kind=DEBIT&actorId="+employeeId+"&customerId="+customer,admin).size());
             assertEquals(0,get(200,audit+"?from=2040-01-01",admin).size());
             get(400,audit+"?from=2040-01-01&to=2030-01-01",admin);

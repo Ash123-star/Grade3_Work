@@ -60,7 +60,7 @@ public class DeliveryRepository {
                 a.company(), search, limit, cursor), db.count("SELECT count(*)" + sql, a.company(), search), cursor);
     }
 
-    public Map<String, Object> list(Actor a, String customer, String employee, boolean pendingOnly, int cursor, int limit) {
+    public Map<String, Object> list(Actor a, String customer, String employee, String activity, boolean pendingOnly, int cursor, int limit) {
         var args = new ArrayList<Object>();
         args.add(a.company());
         String where = " WHERE d.company_id=?";
@@ -76,6 +76,11 @@ public class DeliveryRepository {
                     """;
             args.add(employee);
             args.add(employee);
+        }
+        if (!activity.isEmpty()) {
+            db.one("SELECT id FROM offline_activities WHERE company_id=? AND id=?",a.company(),activity);
+            where += " AND d.activity_id=?";
+            args.add(activity);
         }
         if (pendingOnly) where += " AND d.delivery_status='PENDING'";
         if (!"FOUNDER".equals(a.role())) {

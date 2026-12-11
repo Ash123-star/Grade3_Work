@@ -364,6 +364,17 @@ class DeliveryIntegrationTest {
         assertTrue(last.at("/items/0/collaborator").asBoolean());
         assertEquals(2,last.at("/items/0/recordCount").asInt());
         assertEquals(2,db.count("SELECT count(*) FROM audit_records WHERE company_id=? AND type='OFFLINE_ACTIVITY_LINKED'",company));
+        String activityFilter="&activityId="+activity.path("id").asText();
+        var filtered=call(200,"GET",DELIVERIES+"?customerId="+customer+activityFilter+"&limit=1","founder",null,null);
+        assertEquals(2,filtered.path("total").asInt());assertEquals(1,filtered.path("items").size());
+        assertEquals("1",filtered.path("nextCursor").asText());
+        assertEquals(activity.path("id"),filtered.at("/items/0/activityId"));
+        assertEquals(2,call(200,"GET",DELIVERIES+"?employeeId="+uid("owner")+activityFilter,"founder",null,null).path("total").asInt());
+        call(404,"GET",DELIVERIES+"?customerId="+customer+"&activityId=missing","founder",null,null);
+        call(404,"GET",DELIVERIES+"?customerId="+customer+activityFilter,"outsider",null,null);
+        db.update("UPDATE offline_deliveries SET customer_scoped=true WHERE id=?",first);
+        assertEquals(1,call(200,"GET",DELIVERIES+"?customerId="+customer+activityFilter,"applicant",null,null).path("total").asInt());
+        assertEquals(2,call(200,"GET",DELIVERIES+"?customerId="+customer+activityFilter,"founder",null,null).path("total").asInt());
     }
 
     @Test void independentFounderApprovesAndEmployeesReadOnlyOwnParticipatedDeliveries() throws Exception {
