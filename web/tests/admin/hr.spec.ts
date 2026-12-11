@@ -169,6 +169,11 @@ test('合同归档与提醒详情保留历史',async({page},info)=>{
  await page.getByRole('button', { name: '关闭详情' }).click();
  await expect(details).toHaveCount(0);
  await expect(reminder).toBeFocused();
+ saved={...saved!,status:'TERMINATED'};
+ await page.getByRole('button',{name:'刷新',exact:true}).click();
+ const terminatedCard=page.getByRole('article').filter({hasText:'劳动合同测试'}).first();
+ await expect(terminatedCard.getByText('已终止',{exact:true})).toBeVisible();
+ await expect(terminatedCard.getByRole('button',{name:'修订',exact:true})).toHaveCount(0);
 });
 
 test('刷新遇到非JSON失权响应清除合同资料',async({page})=>{
