@@ -63,6 +63,7 @@ class _Fixture {
   final debitKeys = <String>[];
   final participationKeys = <String>[];
   Map<String, dynamic>? participationCommand;
+  Map<String, String> deliveryQuery = const {};
   String serverWechat = 'old-wx';
   List<String>? editableOverride;
   final changeKeys = <String>[];
@@ -204,6 +205,9 @@ class _Fixture {
           'canRequestEdit': true,
         };
       case ('GET', '/offline-deliveries'):
+        deliveryQuery = {
+          for (final e in r.queryParameters.entries) e.key: '${e.value}',
+        };
         ok({
           'items': [if (participationRecord != null) participationRecord],
           'total': participationRecord == null ? 0 : 1,
@@ -407,6 +411,7 @@ Future<ProviderContainer> _mount(
   _Fixture fixture, {
   double width = 390,
   double scale = 1,
+  Widget home = const LiveCrmWorkspace(),
 }) async {
   await tester.binding.setSurfaceSize(Size(width, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -449,7 +454,7 @@ Future<ProviderContainer> _mount(
             child: child!,
           ),
         ),
-        home: const LiveCrmWorkspace(),
+        home: home,
       ),
     ),
   );
@@ -619,8 +624,13 @@ void main() {
       }
       await tap(tester, '登记权益消费');
       await fill(tester, '消费内容', '一次服务');
-      await fill(tester, '兑现价值（元）', '500.00');
       await fill(tester, '扣减原因', '确认服务');
+      for (final amount in ['0', '1.001']) {
+        await fill(tester, '兑现价值（元）', amount);
+        await tap(tester, '确认扣减');
+        expect(fixture.debitKeys, isEmpty);
+      }
+      await fill(tester, '兑现价值（元）', '500.00');
       await tap(tester, '确认扣减');
       await tap(tester, '确认扣减');
       expect(fixture.debitKeys, hasLength(2));
@@ -917,6 +927,52 @@ void main() {
       'reason': '联系客户',
       'endsAt': null,
     });
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('读取申请未选范围或未填原因不能提交，只勾微信按文本提交', (tester) async {
+    final fixture = _Fixture();
+    await _mount(tester, fixture);
+    await tap(tester, '申请访问客户');
+    await tap(tester, '未分享客户');
+    await tap(tester, '提交读取申请');
+    expect(fixture.accessRequest, isNull);
+    await tap(tester, '微信号');
+    await tap(tester, '提交读取申请');
+    expect(fixture.accessRequest, isNull);
+    await fill(tester, '申请原因', '测试联系资料核对');
+    await tap(tester, '提交读取申请');
+    expect(fixture.accessRequest?['resources'], ['field:wechat']);
+    expect(fixture.accessRequest?['reason'], '测试联系资料核对');
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('我的线下活动只回读本人负责与参与的记录，不出现登记入口', (tester) async {
+    final fixture = _Fixture()
+      ..participationRecord = {
+        'id': 'participation',
+        'kind': 'COMPANY_VISIT',
+        'title': '批号-参访',
+        'businessDate': '2026-12-10',
+        'customerId': 'c',
+        'customerName': '山海客户',
+        'ownerName': '本人',
+        'participantDetails': [],
+        'activityStatus': 'SCHEDULED',
+        'deliveryStatus': 'PENDING',
+      };
+    await _mount(tester, fixture, home: const MyOfflineActivitiesPage());
+    expect(fixture.deliveryQuery['employeeId'], 'user');
+    expect(fixture.deliveryQuery.containsKey('customerId'), isFalse);
+    expect(find.text('批号-参访'), findsOneWidget);
+    expect(find.textContaining('山海客户'), findsWidgets);
+    expect(find.textContaining('2026-12-10'), findsWidgets);
+    expect(find.textContaining('活动待结束'), findsOneWidget);
+    expect(find.text('登记线下业务'), findsNothing);
+    await tap(tester, '批号-参访');
+    expect(find.text('业务资料'), findsOneWidget);
+    expect(find.text('业务负责人'), findsOneWidget);
+    expect(find.text('参与员工'), findsOneWidget);
+    expect(find.text('本人'), findsOneWidget);
+    expect(find.text('修改资料'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

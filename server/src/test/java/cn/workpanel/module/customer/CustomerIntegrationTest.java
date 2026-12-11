@@ -233,6 +233,8 @@ class CustomerIntegrationTest {
             "endsAt",now.plusDays(2).toString(),"resources",List.of("field:phone"),"delegable",true,"reason","客户回访");
         call(201,"POST",path+"/sharing","admin",grant,"delegate-phone");
         var body=Map.of("resources",List.of("field:phone"),"endsAt",now.plusDays(1).toString(),"reason","回访电话");
+        call(400,"POST",access,"employee",Map.of("resources",List.of(),"reason","联系"),"empty-scope");
+        call(400,"POST",access,"employee",Map.of("resources",List.of("field:phone"),"reason",""),"empty-purpose");
         call(400,"POST",access,"employee",Map.of("resources",List.of("contact:unknown"),"reason","联系"),"invalid-contact");
         call(403,"POST",access,"pending",body,"pending-account");
         var receipt=call(202,"POST",access,"employee",body,"request-phone");
@@ -497,6 +499,54 @@ class CustomerIntegrationTest {
         assertEquals(1,call(200,"GET",path,"admin",null,null).size());
         call(409,"POST",path,"admin",Map.of(),"new-key");
     }
+    @Test void c02EmployeePngFollowupIsIdempotentAndCanBeReadBackWithoutLeakingIt() throws Exception {
+        String customer=create().path("id").asText(),path="/customers/"+customer;
+        call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),
+            "startsAt",OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1).toString(),
+            "resources",List.of("field:name","collection:progress"),"reason","C02跟进验收"),"c02-sharing");
+        var image=new java.awt.image.BufferedImage(2,2,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0,0,0xFFFF00);var png=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(image,"png",png);
+        String boundary="c02-"+Db.id();var multipart=new java.io.ByteArrayOutputStream();
+        multipart.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"C02-test.png\"\r\nContent-Type: image/png\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        multipart.write(png.toByteArray());multipart.write(("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var uploaded=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/attachments"))
+            .header("Authorization","Bearer "+tokens.get("employee")).header("Content-Type","multipart/form-data; boundary="+boundary)
+            .POST(HttpRequest.BodyPublishers.ofByteArray(multipart.toByteArray())).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,uploaded.statusCode(),uploaded.body());String file=json.readTree(uploaded.body()).path("id").asText();
+        String next=OffsetDateTime.now(ZoneOffset.UTC).plusDays(1).withNano(0).toString();
+        var body=Map.of("stage","C02测试跟进","note","只包含合成数据","followUpType","WECHAT","nextFollowUpAt",next,"attachmentIds",List.of(file));
+        var saved=call(201,"POST",path+"/progress","employee",body,"c02-followup");
+        assertEquals(saved,call(201,"POST",path+"/progress","employee",body,"c02-followup"));
+        var detail=call(200,"GET",path,"employee",null,null);assertEquals(1,detail.path("progress").size());
+        assertEquals("WECHAT",detail.at("/progress/0/followUpType").asText());
+        assertEquals(OffsetDateTime.parse(next).toInstant(),Instant.parse(detail.at("/progress/0/nextFollowUpAt").asText()));
+        assertEquals(file,detail.at("/progress/0/attachments/0/id").asText());
+        var downloaded=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/attachments/"+file))
+            .header("Authorization","Bearer "+tokens.get("employee")).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,downloaded.statusCode());assertArrayEquals(png.toByteArray(),downloaded.body());
+        assertEquals(404,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
+    }
+
+    @Test void c03RejectedWechatStaysOldThenSecondApprovalChangesOnlyRequestedField() throws Exception {
+        var body=customerBody();body.put("wechat","qa_old");
+        String customer=call(201,"POST","/customers","admin",body,"c03-customer").path("id").asText(),path="/customers/"+customer;
+        configureLead(customer,"field:wechat");
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:wechat")),null);
+        int version=call(200,"GET",path,"employee",null,null).path("expectedVersion").asInt();
+        var command=profileRequest(version,Map.of("wechat","qa_new"));
+        String first=call(202,"POST",path+"/change-requests","employee",command,"c03-first").path("reviewId").asText();
+        assertEquals("qa_old",call(200,"GET",path,"employee",null,null).at("/customer/wechat").asText());
+        call(403,"POST","/reviews/"+first+"/decision","employee",Map.of("approve",true,"expectedVersion",version),null);
+        call(400,"POST","/reviews/"+first+"/decision","colleague",Map.of("approve",false,"expectedVersion",version,"reason",""),null);
+        assertEquals("REJECTED",call(200,"POST","/reviews/"+first+"/decision","colleague",Map.of("approve",false,"expectedVersion",version,"reason","样本需改正"),null).path("status").asText());
+        assertEquals("qa_old",call(200,"GET",path,"employee",null,null).at("/customer/wechat").asText());
+        String second=call(202,"POST",path+"/change-requests","employee",command,"c03-second").path("reviewId").asText();assertNotEquals(first,second);
+        call(200,"POST","/reviews/"+second+"/decision","colleague",Map.of("approve",true,"expectedVersion",version),null);
+        var changed=call(200,"GET",path,"employee",null,null);
+        assertEquals("qa_new",changed.at("/customer/wechat").asText());assertFalse(changed.path("customer").has("phone"));
+        assertEquals("APPROVED",call(200,"GET","/reviews/"+second,"employee",null,null).path("status").asText());
+    }
+
     @Test void progressIsReturnedWithCustomer()throws Exception{
         var customer=create();String id=customer.get("id").asText();
         call(201,"POST","/customers/"+id+"/progress","admin",Map.of("stage","首次接待","note","已确认需求"),"first-contact");
