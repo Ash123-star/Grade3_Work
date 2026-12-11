@@ -295,10 +295,7 @@ final homePreviewProvider = FutureProvider.autoDispose
       }
       return ref
           .watch(repositoryProvider)
-          .list(
-            resource,
-            Query(limit: resource == 'tasks/received-card' ? 3 : 2),
-          );
+          .list(resource, const Query(limit: 3));
     });
 final receivedTaskPageProvider = FutureProvider.autoDispose
     .family<PageResult, String>((ref, cursor) {
