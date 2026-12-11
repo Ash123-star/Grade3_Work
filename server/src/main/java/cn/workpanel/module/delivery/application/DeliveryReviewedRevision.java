@@ -32,6 +32,8 @@ public class DeliveryReviewedRevision implements ReviewedRevisionApplication {
         for (Actor actor : List.of(applicant, approver).stream().sorted(Comparator.comparing(Actor::id)).toList()) {
             DeliveryPolicy.requireCompanyReader(repo.actor(actor, true));
         }
+        var original=repo.get(applicant,id,false);
+        repo.customer(applicant,Db.str(original,"customerId"),true);
         var current = repo.get(applicant, id, true);
         if (!Objects.equals(version, current.get("version"))) throw ApiError.conflict();
         repo.customer(applicant, Db.str(current, "customerId"), true);

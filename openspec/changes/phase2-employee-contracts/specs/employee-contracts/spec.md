@@ -52,3 +52,9 @@ P0。系统 SHALL 支持 `DRAFT → PENDING_SIGNATURE → SIGNED → TERMINATED`
 #### Scenario: Unauthorized lifecycle write
 - **WHEN** 非指定管理账号、停用或未改密账号尝试提交、签署或终止
 - **THEN** 系统 MUST 返回 403 且不改变合同状态
+
+### Requirement: 合同归属员工组织树选择
+管理网页归档合同选择员工 SHALL 使用部门→团队→员工组织树，支持姓名及组织路径搜索，保留已选员工；历史停用员工仍可按既有规则归档，不扩大人事访问权限。
+#### Scenario: 组织筛选后归档
+- **WHEN** 指定管理员从组织树选中员工后更换搜索词并提交归档
+- **THEN** SHALL 使用原已选员工ID且不被搜索结果覆盖；未选员工 MUST 阻止保存。

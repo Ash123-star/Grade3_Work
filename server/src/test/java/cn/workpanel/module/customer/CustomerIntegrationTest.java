@@ -51,6 +51,10 @@ class CustomerIntegrationTest {
     }
     @BeforeEach void reset(){
         for(String c:List.of(company,other)) {
+            db.update("DELETE FROM customer_participation_attachments WHERE company_id=?",c);
+            db.update("DELETE FROM member_delivery_debits WHERE company_id=?",c);
+            db.update("DELETE FROM offline_delivery_participants WHERE company_id=?",c);
+            db.update("DELETE FROM offline_deliveries WHERE company_id=?",c);
             db.update("DELETE FROM reporting_relations WHERE company_id=?",c);
             db.update("DELETE FROM customer_benefit_redemptions WHERE company_id=?",c);
             db.update("DELETE FROM customer_progress WHERE company_id=?",c);
@@ -288,6 +292,8 @@ class CustomerIntegrationTest {
             "endsAt",now.plusDays(2).toString(),"resources",List.of("field:phone"),"delegable",true,"reason","客户回访");
         call(201,"POST",path+"/sharing","admin",grant,"delegate-phone");
         var body=Map.of("resources",List.of("field:phone"),"endsAt",now.plusDays(1).toString(),"reason","回访电话");
+        call(400,"POST",access,"employee",Map.of("resources",List.of(),"reason","联系"),"empty-scope");
+        call(400,"POST",access,"employee",Map.of("resources",List.of("field:phone"),"reason",""),"empty-purpose");
         call(400,"POST",access,"employee",Map.of("resources",List.of("contact:unknown"),"reason","联系"),"invalid-contact");
         call(403,"POST",access,"pending",body,"pending-account");
         var receipt=call(202,"POST",access,"employee",body,"request-phone");
@@ -552,6 +558,54 @@ class CustomerIntegrationTest {
         assertEquals(1,call(200,"GET",path,"admin",null,null).size());
         call(409,"POST",path,"admin",Map.of(),"new-key");
     }
+    @Test void c02EmployeePngFollowupIsIdempotentAndCanBeReadBackWithoutLeakingIt() throws Exception {
+        String customer=create().path("id").asText(),path="/customers/"+customer;
+        call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),
+            "startsAt",OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1).toString(),
+            "resources",List.of("field:name","collection:progress"),"reason","C02跟进验收"),"c02-sharing");
+        var image=new java.awt.image.BufferedImage(2,2,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0,0,0xFFFF00);var png=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(image,"png",png);
+        String boundary="c02-"+Db.id();var multipart=new java.io.ByteArrayOutputStream();
+        multipart.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"C02-test.png\"\r\nContent-Type: image/png\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        multipart.write(png.toByteArray());multipart.write(("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var uploaded=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/attachments"))
+            .header("Authorization","Bearer "+tokens.get("employee")).header("Content-Type","multipart/form-data; boundary="+boundary)
+            .POST(HttpRequest.BodyPublishers.ofByteArray(multipart.toByteArray())).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,uploaded.statusCode(),uploaded.body());String file=json.readTree(uploaded.body()).path("id").asText();
+        String next=OffsetDateTime.now(ZoneOffset.UTC).plusDays(1).withNano(0).toString();
+        var body=Map.of("stage","C02测试跟进","note","只包含合成数据","followUpType","WECHAT","nextFollowUpAt",next,"attachmentIds",List.of(file));
+        var saved=call(201,"POST",path+"/progress","employee",body,"c02-followup");
+        assertEquals(saved,call(201,"POST",path+"/progress","employee",body,"c02-followup"));
+        var detail=call(200,"GET",path,"employee",null,null);assertEquals(1,detail.path("progress").size());
+        assertEquals("WECHAT",detail.at("/progress/0/followUpType").asText());
+        assertEquals(OffsetDateTime.parse(next).toInstant(),Instant.parse(detail.at("/progress/0/nextFollowUpAt").asText()));
+        assertEquals(file,detail.at("/progress/0/attachments/0/id").asText());
+        var downloaded=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/attachments/"+file))
+            .header("Authorization","Bearer "+tokens.get("employee")).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,downloaded.statusCode());assertArrayEquals(png.toByteArray(),downloaded.body());
+        assertEquals(404,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
+    }
+
+    @Test void c03RejectedWechatStaysOldThenSecondApprovalChangesOnlyRequestedField() throws Exception {
+        var body=customerBody();body.put("wechat","qa_old");
+        String customer=call(201,"POST","/customers","admin",body,"c03-customer").path("id").asText(),path="/customers/"+customer;
+        configureLead(customer,"field:wechat");
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:wechat")),null);
+        int version=call(200,"GET",path,"employee",null,null).path("expectedVersion").asInt();
+        var command=profileRequest(version,Map.of("wechat","qa_new"));
+        String first=call(202,"POST",path+"/change-requests","employee",command,"c03-first").path("reviewId").asText();
+        assertEquals("qa_old",call(200,"GET",path,"employee",null,null).at("/customer/wechat").asText());
+        call(403,"POST","/reviews/"+first+"/decision","employee",Map.of("approve",true,"expectedVersion",version),null);
+        call(400,"POST","/reviews/"+first+"/decision","colleague",Map.of("approve",false,"expectedVersion",version,"reason",""),null);
+        assertEquals("REJECTED",call(200,"POST","/reviews/"+first+"/decision","colleague",Map.of("approve",false,"expectedVersion",version,"reason","样本需改正"),null).path("status").asText());
+        assertEquals("qa_old",call(200,"GET",path,"employee",null,null).at("/customer/wechat").asText());
+        String second=call(202,"POST",path+"/change-requests","employee",command,"c03-second").path("reviewId").asText();assertNotEquals(first,second);
+        call(200,"POST","/reviews/"+second+"/decision","colleague",Map.of("approve",true,"expectedVersion",version),null);
+        var changed=call(200,"GET",path,"employee",null,null);
+        assertEquals("qa_new",changed.at("/customer/wechat").asText());assertFalse(changed.path("customer").has("phone"));
+        assertEquals("APPROVED",call(200,"GET","/reviews/"+second,"employee",null,null).path("status").asText());
+    }
+
     @Test void progressIsReturnedWithCustomer()throws Exception{
         var customer=create();String id=customer.get("id").asText();
         call(201,"POST","/customers/"+id+"/progress","admin",Map.of("stage","首次接待","note","已确认需求"),"first-contact");
@@ -622,6 +676,48 @@ class CustomerIntegrationTest {
         assertEquals(1,result.path("progress").size());
     }
 
+    @Test void participationDetailsFilesAndEmployeeChangesUseCurrentCustomerScope() throws Exception {
+        String customer=create().path("id").asText(),path="/customers/"+customer;
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name","field:contacts")),null);
+        String file=upload("employee"),foreign=upload("otherAdmin");
+        var draft=new HashMap<String,Object>(Map.of("kind","SALON","title","参与原文","businessDate","2026-12-10",
+            "ownerId",uid("employee"),"participants",List.of(),"location","合成会场","outcome","实际完成","attachmentIds",List.of(file,foreign)));
+        call(404,"POST",path+"/participations","employee",Map.of("participation",draft),"participation-files");
+        assertEquals(0,db.count("SELECT count(*) FROM offline_deliveries WHERE customer_id=?",customer));
+        draft.put("attachmentIds",List.of(file));
+        var receipt=call(201,"POST",path+"/participations","employee",Map.of("participation",draft),"participation-files");
+        String delivery=receipt.path("id").asText();
+        var record=call(200,"GET","/offline-deliveries/"+delivery,"employee",null,null);
+        assertEquals("合成会场",record.path("location").asText());assertEquals("实际完成",record.path("outcome").asText());
+        assertEquals(file,record.path("attachments").get(0).path("id").asText());
+        assertEquals(1,call(200,"GET","/offline-deliveries?customerId="+customer,"employee",null,null).path("total").asInt());
+        assertEquals(200,send("GET","/attachments/"+file,"employee",null,null).statusCode());
+        call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",2,"resources",List.of("field:contacts")),null);
+        assertEquals(0,call(200,"GET","/offline-deliveries?customerId="+customer,"colleague",null,null).path("total").asInt());
+        assertEquals(404,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
+        call(200,"PUT",path+"/service-team","admin",team("colleague","secondFounder",0),"participation-team");
+        var request=new HashMap<String,Object>(Map.of("changeType","PARTICIPATION_UPDATE","deliveryId",delivery,"expectedVersion",1,
+            "reason","参与内容核对","changes",Map.of("title","批准后的参与内容","location","更新会场")));
+        var review=call(202,"POST",path+"/change-requests","employee",request,"participation-change");String reviewId=review.path("reviewId").asText();
+        assertEquals("CUSTOMER",call(200,"GET","/offline-deliveries/"+delivery,"employee",null,null).at("/pendingReview/kind").asText());
+        assertEquals("参与原文",call(200,"GET","/offline-deliveries/"+delivery,"employee",null,null).path("title").asText());
+        call(403,"POST","/reviews/"+reviewId+"/decision","employee",Map.of("approve",true,"expectedVersion",1),null);
+        call(200,"POST","/reviews/"+reviewId+"/decision","colleague",Map.of("approve",true,"expectedVersion",1),null);
+        var updated=call(200,"GET","/offline-deliveries/"+delivery,"employee",null,null);
+        assertEquals("批准后的参与内容",updated.path("title").asText());assertEquals("更新会场",updated.path("location").asText());
+        assertEquals(2,updated.path("version").asInt());assertEquals(1,updated.path("attachments").size());
+        request.put("expectedVersion",2);request.put("changes",Map.of("outcome","失权后不能生效"));
+        String pending=call(202,"POST",path+"/change-requests","employee",request,"participation-revoked").path("reviewId").asText();
+        int version=call(200,"GET",path,"admin",null,null).path("expectedVersion").asInt();
+        call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",version,"resources",List.of()),null);
+        assertEquals(404,send("GET","/attachments/"+file,"employee",null,null).statusCode());
+        call(403,"GET","/offline-deliveries?customerId="+customer,"employee",null,null);
+        call(403,"POST","/reviews/"+pending+"/decision","colleague",Map.of("approve",true,"expectedVersion",2),null);
+        assertEquals("实际完成",db.one("SELECT outcome FROM offline_deliveries WHERE id=?",delivery).get("outcome"));
+        db.update("UPDATE attachments SET expires_at=now()-interval '1 minute' WHERE id=?",file);
+        new StorageCleanup(db,objectStorage,transactionManager,true).tick();
+        assertEquals("READY",db.one("SELECT storage_state FROM attachments WHERE id=?",file).get("storage_state"));
+    }
     @Test void attachmentSubmissionIsAtomicAndDownloadsFollowCurrentProgressVisibility() throws Exception {
         String customer=create().path("id").asText(),path="/customers/"+customer;
         call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name")),null);

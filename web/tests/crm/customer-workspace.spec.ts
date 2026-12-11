@@ -25,7 +25,7 @@ async function fixture(page: Page, identity: 'founder' | 'employee' | 'manager' 
     if (url.pathname === '/api/auth/login') return respond({ token: 'crm-test', user });
     if (url.pathname === '/api/auth/me') return respond(user);
     if (request.headers().authorization !== 'Bearer crm-test') return respond({}, 401);
-    if (url.pathname === '/api/organization/people') return respond({ items: [{ id: 'employee', name: '员工甲', status: 'ACTIVE' }], total: 1 });
+    if (url.pathname === '/api/organization/people') return respond({ items: [{ id: 'employee', name: '员工甲', status: 'ACTIVE', department_id:'service',department_name:'客户服务部',team_id:'service-team',team_name:'客户一组' }], total: 1 });
     if (url.pathname === '/api/customers') {
       if (method === 'POST') return body.confirmDuplicate ? respond(customer, 201) : respond({ code: 'CUSTOMER_POSSIBLE_DUPLICATE', message: '疑似重复客户' }, 409);
       return respond({ items: [projected], total: 21, nextCursor: Number(url.searchParams.get('cursor')) ? null : '20' });
@@ -121,7 +121,15 @@ test('创始人确认疑似重复建档，新分享保留同一员工已有范�
   await expect(page.getByText('预约前电话确认')).toBeVisible();
   await page.getByRole('link', { name: '逐项授权' }).click();
   const sharing = page.getByRole('region', { name: '资料分享' });
-  await sharing.getByLabel('选择人员').selectOption('employee');
+  const peopleTree=sharing.getByRole('group',{name:'选择人员组织树',exact:true});
+  await expect(peopleTree.getByRole('button',{name:'员工甲',exact:true})).toBeHidden();
+  await peopleTree.locator('summary').filter({hasText:'客户服务部'}).click();
+  await peopleTree.locator('summary').filter({hasText:'客户一组'}).click();
+  await peopleTree.getByRole('button',{name:'员工甲',exact:true}).click();
+  await sharing.getByLabel('搜索人员').fill('不存在的同事');
+  await expect(sharing.getByText('已选：员工甲',{exact:true})).toBeVisible();
+  await sharing.getByLabel('搜索人员').fill('');
+  await expect(sharing.getByRole('combobox',{name:'选择人员'})).toHaveCount(0);
   await sharing.getByRole('button', { name: '基础联络预设' }).click();
   await sharing.getByLabel('共享原因').fill('联系客户');
   await sharing.getByRole('button', { name: '保存授权' }).click();
@@ -363,7 +371,7 @@ test('真实 HTTP 员工提审、客户主负责人批准和档案回读 @crm-li
   const lead = await identity(manager!), bound = await identity(founder!), recipient = await identity(employee!);
   const choosePerson = async (group: ReturnType<Page['getByRole']>, user: {id:string; name:string}) => {
     await group.getByLabel('搜索人员').fill(user.name);
-    await group.getByLabel('选择人员').selectOption(user.id);
+    await group.getByRole('group',{name:'选择人员组织树',exact:true}).getByRole('button',{name:user.name,exact:true}).click();
   };
   await choosePerson(page.getByRole('group', {name:'主负责人', exact:true}), lead);
   await choosePerson(page.getByRole('group', {name:'授权创始人', exact:true}), bound);

@@ -239,6 +239,8 @@ void main() {
     await tap('选择业务日期');
     await tap('确定');
     await tap('选择业务负责人');
+    await tap('运营部');
+    await tap('业务组');
     await tap('王负责人');
     await tap('登记');
     expect(fixture.create, containsPair('title', '独立回访'));
@@ -353,6 +355,8 @@ void main() {
     await tap('选择活动');
     await tap('现场参访');
     await tap('选择业务负责人');
+    await tap('运营部');
+    await tap('业务组');
     await tap('王负责人');
     await tap('登记');
     expect(fixture.create?['customerId'], 'customer');
@@ -600,7 +604,13 @@ class _DeliveryFixture {
   final keys = <String>[];
   final filters = <Map<String, dynamic>>[];
   final details = <String>[];
-  final employee = {'id': 'employee', 'name': '王负责人', 'status': 'ACTIVE'};
+  final employee = {
+    'id': 'employee',
+    'name': '王负责人',
+    'status': 'ACTIVE',
+    'departmentName': '运营部',
+    'teamName': '业务组',
+  };
 
   Map<String, dynamic> get record => {
     'id': 'delivery',

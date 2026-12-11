@@ -18,6 +18,69 @@
 - `openspec.cmd validate --all --strict` 54项通过；`git diff --check` 无空白错误。证据位于忽略目录 `output/frontend-feedback/`：`backend-integration.log`、`build-final.log`、`admin-final.log`、`employee-final.log`、`crm-final.log`、`web-live.log`、`live-run.log`、`openspec-final.log`；`tree-*`、`files-*`、`profile-word-*`、`contract-word-*`、`live-contract-word-*` 为样例截图/渲染。
 - 限制：未部署线上或核对生产库实际资料，未使用真实私有附件、实体打印机；原有独立真实场景（商城完整导入、HR单独草稿、CRM审批等）仍按环境条件跳过，不将本批2项真实链路外推为全部线上验收。未执行全仓后端/Flutter回归。历史异常姓名仅保留标记，不自动改名或清理。本次交付排除个人 `.idea/`、指标文件及 `output/` 中的配置、凭据、运行数据和截图；这些本地产物保留原位。
 
+## 二期剩余项修复与本地验收（2026-12-11，Issue #130）
+
+选人入口补齐（基于`c29f721`）：移动端“分享资料→选择同事”此前为独立平铺列表，现已接入同一组织树；网页CRM共用PeoplePicker同步覆盖客户负责人、服务团队与逐项授权。Flutter CRM分析及流程22/22、Web构建及CRM Playwright14项通过/1项真实HTTP未配置跳过，均退出0；未修改后端、账号或业务数据。证据`output/phase2-fixes/colleague-tree-*`，实际分享入口的合成夹具截图为`colleague-tree/share-colleagues-organization-tree-390.png`，核对树展开、多选、原授权不覆盖及冲突后已选保留。此补齐不代表云端或真机验收。
+
+员工选择体验增量（基于`54da8a3`）：手机客户/线下业务负责人及参与员工复用现有组织树；网页合同归属员工、后备审核人改用部门→团队→员工，支持组织搜索及保留已选。员工列表补齐部门/团队ID与名称，不改数据权限，不新增数据库迁移。隔离后端Delivery/HrContract/AdminConsole 39/39、Web构建及hr/console Playwright 64/64、Flutter CRM分析与两组流程22/22均退出0；证据`output/phase2-fixes/tree-*`。原Flutter两项旧平铺点击步骤已适配为展开树后选择并复验通过；网页测试关闭5177临时服务时卡住，经只清理测试服务后正常退出0。安全覆盖跨公司/停用/待确认候选过滤，易用性覆盖组织展开、组织搜索和搜索后保留多选；未重做APK或云端验收。
+
+对照用户提供的二期方案与《测试结果与规划差异》，跳过已签收的A01/A02云端页面操作、已测文件边界和登录必填；本次修复涉及的模块另作回归。用户已将范围限定为仓库代码，云端部署由其他人员负责。修复基于用户推送的`68dce9a6388823b7dabb58f335af377a9b4e09e7`继续；原表单、锁文件及认证测试已在该WIP基线中保留。本节不把原云端账号权限阻塞写成已解除。
+
+| 项目 | 当前代码与验收边界 |
+| --- | --- |
+| D02 会员等级 | Web等级列已移除；移动旧会员仅回读，移除等级及绑定/编辑入口。保留来源快照和旧接口兼容，不删旧数据。 |
+| D04 联合登记 | 手机接入参与+可选消费的单次提交，正数金额/数量、上传失败重试及同内容同键重试通过；真库验证80扣12.50余67.50、余额不足整体回滚、同键不重复扣款、失权重放拒绝。 |
+| D05 修改与回读 | 普通员工从客户详情回读本人参与记录，提交PARTICIPATION_UPDATE后原值不变；按客户服务团队批准、失权拒绝及记录中的待审/撤回入口通过。不把旧交付独立审批冒充客户正文审核。 |
+| D06 参与详情与附件 | V62保存地点/实际结果/专用附件；验证失败整笔回滚、文件不得跨公司或跨业务复用、原上传者撤权拒绝及清理保护；手机表单和本人参与过滤已验证。 |
+| D07 合同 | V64同版DOCX/PDF持久生成、存储失败显式重试、状态完整性校验、签署附件人工确认、已签不可覆盖、终止留版本及新建修订通过。已核对中文PDF渲染，输出位于`output/contract-rendering/`；生成不是签署。 |
+| D08 后备审核 | V63显式配置、配置版本与原因、普通ADMIN不自动具业务资格、自审/跨公司拒绝、恢复原待分派申请通过。客户/成员/交付专用路由保留，配置不授予额外业务写权限。 |
+| D01及外部验收 | 指定管理账号的严格判定未放宽；云端账号映射、生产私有OSS、实体机及锁屏通知未在本轮验收。D03信息结构收敛仍为单独的体验建议，本轮未重构主导航。 |
+
+本机Windows，Docker29.8.2、隔离PostgreSQL16.15/Redis/Neo4j、Maven3.9.9/Java21镜像及`D:/flutter`。证据均在Git忽略的`output/phase2-fixes/`；全程未连接云端业务库或签署真实合同。
+
+| 命令与结果 | 证据和限制 |
+| --- | --- |
+| `scripts/test-backend.ps1 -DockerMaven -Tests CommerceIntegrationTest,CustomerIntegrationTest,DeliveryIntegrationTest,HrContractIntegrationTest,ContractDraftMigrationTest,ContractLifecycleIntegrationTest,ContractLifecycleTest,ReviewIntegrationTest,OssStorageIntegrationTest`：退出0，82项通过、无跳过 | `backend-final.log`。后续参与回读/待审增量另跑Customer/Delivery/Commerce专项47/47，退出0，见`participation-final.log`；不是82+47个独立用例。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests ContractLifecycleIntegrationTest`：退出0，3/3 | `openapi-check.log`；导出并核对运行时OpenAPI新路径及PARTICIPATION_UPDATE说明。静态快照只同步相关差异，未无关重排旧接口。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests ContractDraftMigrationTest`：退出0，1/1 | `migration-final.log`；V57→58补缺及含历史合同、草稿和参与数据的V61→64升级，原附件/日期/正文保持，升级后启用员工仍建草稿。 |
+| Web `npm.cmd run build`；`npx.cmd playwright test --config playwright.admin.config.ts hr.spec.ts console.spec.ts activities.spec.ts --workers=2`：均退出0，70/70 | `web-build-final.log`、`web-final.log`，1440px/390px，包含生成失败重试、待签/签署区分及后备配置。页面HTTP使用契约夹具，非云端UI签收。 |
+| Flutter CRM分析退出0；`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart test/crm_release_entry_test.dart`：退出0，22/22 | `flutter-analyze-final.log`、`flutter-final.log`，含上传重试、参与回读/提审/撤回及旧会员只读；这是客户端契约夹具。 |
+| `openspec.cmd validate --all --strict`：退出0，54/54；`git diff --check`：退出0 | `openspec-final.log`。保留云端、正式OSS和Android设备/打包的未完成任务，不归档全部change。 |
+| 非Mock Android调试APK构建：退出1，未生成本轮APK | `android-build.log`：Gradle下载PKIX证书链错误；仅对进程使用Windows现有信任库重试仍失败，见`android-build-system-trust.log`。未关闭TLS验证或修改系统信任设置，不把Dart测试通过当作Android打包通过。 |
+
+安全/隐私证据包括实时客户范围、附件失权和指定管理账号；可靠性证据包括联合事务、幂等、失败重试及不可变合同历史。合同对象存储使用显式端口替身，OSS专项使用本机测试端口，不代表生产供应商已验收。早期失败（新测试状态码、夹具清理和标签匹配）保留在`backend-complete.log`、`web-tests.log`，修正后以上述复验为准；原型、任务勾选和历史通过不能替代外部环境验收。
+
+### C 员工手机链路核对（2026-12-11，真机手册 C01–C09）
+
+用户提供的《二期业务链：四人真机测试手册》要求 C 用真实 Android 手机完成 C01–C09。本批没有测试环境卡、非 Mock APK 和真机，按用户确认的口径改为“代码 + 自动化用例”核对；下表只证明当前工作树与隔离夹具，真机页面、跨端截图、锁屏通知和正式测试账号仍记为未执行，不计为真机通过。
+
+| 用例 | 核对结论（代码与隔离用例） | 证据 | 真机步骤 |
+| --- | --- | --- | --- |
+| C01 名称发现与申请 | 名称目录只回读名称与客户编号；读取申请按范围勾选、原因必填，未选范围或无原因时按钮不可提交且服务端返回400；获批前工作列表不含未分享客户，员工档案区没有直接编辑入口。 | `crm_sharing_test.dart`“名称目录独立申请只读…”“读取申请未选范围或未填原因不能提交…”；`CustomerIntegrationTest.readRequestUsesDelegableRangeAndNeverGrantsWrites` | 未执行 |
+| C02 跟进与图片 | 表单含跟进方式、本次跟进、内容、下次跟进时间和图片；上传完成前不可提交，上传失败可重试且重试沿用同一幂等键，返回后列表新增一条并可打开图片或下载附件；服务端覆盖 PNG 上传、幂等、回读和他人越权读取404。 | `crm_sharing_test.dart`“员工只读已分享字段，跟进上传失败可重试…”；`CustomerIntegrationTest.c02EmployeePngFollowupIsIdempotentAndCanBeReadBackWithoutLeakingIt` | 未执行 |
+| C03 修改资料 | 只提交本人获授的字段并附原因；提交后正式档案仍为旧值，本人自审403，驳回原因必填且旧值不变，第二次通过后回读`qa_new`并能对应同一申请。 | `crm_sharing_test.dart`“员工只提交授权字段并可撤回…”“员工核对授权投影后…”；`CustomerIntegrationTest.c03RejectedWechatStaysOldThenSecondApprovalChangesOnlyRequestedField` | 未执行 |
+| C04 扣款边界 | 未授`collection:memberDebit`时不显示登记入口；0与三位小数由客户端拦截，80.01由服务端409；失败后余额与已用不变、无成功消费；非会员客户即使被授扣款范围也返回404，不建账户或流水。 | `crm_sharing_test.dart`“会员期限结束，消费权限…扣款重试不换键”；`CommerceIntegrationTest.c04c05ExactAcceptanceAmountsRejectInvalidDebitsAndReverseOnlyOnce` | 未执行 |
+| C05 正常扣款 | 12.50记一笔，总额100.00、已用32.50、余额67.50；同键并发只记一笔；空原因冲正400，冲正后回到100/20/80且重复冲正409。 | 同上，冲正部分同时对应A05 | 未执行 |
+| C06 不先建活动 | 客户详情可先登记线下业务、无需预建活动；员工“我的 → 线下活动”按`employeeId=本人`只读回读标题、客户、日期与状态，详情展示负责人和参与员工，不出现登记或修改入口。 | `crm_release_entry_test.dart`“客户业务可先登记，无需预建活动”；`crm_sharing_test.dart`“我的线下活动只回读…” | 未执行 |
+| C07 事后关联 | C侧只读回读同一参与记录（客户端用例）；网页端活动名单按客户/员工分组、关联冲突清除过期选择由`activities.spec.ts`覆盖，本轮已重跑。 | `crm_sharing_test.dart`“我的线下活动只回读…”；`web/tests/admin/activities.spec.ts`“名单按客户和员工分组…” | 未执行 |
+| C08 旧交付状态审核 | 结束活动/确认交付的状态流转与独立审核路由由后端`DeliveryIntegrationTest`、`ReviewIntegrationTest`及网页“分派审核人只看差异、驳回须填原因”覆盖；申请与审核由B/D操作，真机未执行。 | `DeliveryIntegrationTest`9/9、`ReviewIntegrationTest`9/9；`crm/customer-workspace.spec.ts`“分派的客户审核人…” | 未执行 |
+| C09 参与与扣款同笔提交 | 员工登记参与不勾消费只增事实；勾消费超余额时参与与流水整笔回滚；合法金额时各一条并关联，同键重试不重复扣款；修改已存参与内容走客户审核，自审403、独立审核通过后更新且不重复扣款。 | `crm_sharing_test.dart`“员工参与与扣款联合提交…”“参与附件失败可重试…申请修改和撤回”；`CommerceIntegrationTest.participationAndDebitCommitTogetherAndReplayDoesNotChargeTwice` | 未执行 |
+
+本轮发现与处理：
+
+- C09原子用例此前漏掉`PUT /customers/{id}/service-team`与`POST /customers/{id}/change-requests`的`Idempotency-Key`，服务端按缺失必填头返回400；接口与Web都要求并携带该键，属用例缺陷，补齐头部后通过，产品代码未改。
+- C04补充非会员扣款断言（404，且无账户/流水）；C01补充“未选范围或未填原因不可提交”的客户端断言；C06补充员工“我的 → 线下活动”只读回读与详情人员字段断言。
+- C02、C03的后端用例为本批新增，覆盖PNG跟进与驳回后旧值、二次通过；C04/C05按手册金额（100/20/80、12.50、80.01、0、三位小数）补齐。
+
+| 命令与结果 | 证据和限制 |
+| --- | --- |
+| Flutter CRM分析退出0；`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart test/crm_release_entry_test.dart`：退出0，24/24（分享20、入口4） | `c-accept/c-final-analyze.log`、`c-accept/c-final-flutter.log`；HTTP契约夹具，不是真机。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests CustomerIntegrationTest,CommerceIntegrationTest`：退出0，42/42（Customer 24、Commerce 18） | `c-accept/c-backend4.log`；隔离PostgreSQL/Redis，全为合成数据。前两次失败均因用例漏幂等键，见`c-backend3.log`，修正后以本次为准。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests DeliveryIntegrationTest,ReviewIntegrationTest`：退出0，18/18（各9） | `c-accept/c-backend-delivery.log`；覆盖活动结束/交付状态、审核分派与驳回。 |
+| Web `npm.cmd run build`：退出0；`playwright test --config playwright.crm.config.ts --workers=2`：退出0，14通过、1跳过 | `c-accept/c-web-build.log`、`c-accept/c-web-crm.log`；跳过项为`@crm-live`真实HTTP用例，需已配置后端。 |
+| Web `playwright test --config playwright.admin.config.ts activities.spec.ts commerce.spec.ts --workers=2`：退出0，22通过、4跳过（1440px/390px） | `c-accept/c-web-admin.log`；跳过项为`@member-sheet-live`、`@commerce-live`真实服务用例。 |
+| 未执行：非Mock APK构建与安装、真机登录与截图、锁屏推送、C07/C08的B/D真机操作 | 无测试环境卡、APK与设备；Android打包仍受既有Gradle证书链问题阻塞（见上表），不以Dart或夹具通过代替。 |
+
 ## 客户授权与审核修订（2026-12-06，Issue #130）
 
 商城二十列原表：隔离 PostgreSQL 18 / Redis 实跑 `CommerceIntegrationTest,MemberOrderSheetTest,SpreadsheetFilesTest`，18 项通过（七列既有契约、长号/金额/日期、同单冲突、越权及无业务写入）。Web 构建通过；商城浏览器模拟用例 16 项通过；另起空库运行 `@member-sheet-live`，桌面与窄屏各一次从登录、下载模板、上传合成原表到核对后复查经营数据，2/2 通过。这里验证的是只读预检，不覆盖金额入账、真实供应商样本或正式岗位签收。

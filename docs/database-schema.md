@@ -1,8 +1,12 @@
-> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 须由独立合资格人员审批，禁止创始人免审或自审。部门经理仅由当前有效直属上级审批，其他创始人不可代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
+> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 须由独立合资格人员审批，禁止创始人免审或自审。非CRM申请优先当前有效直属上级，缺失时仅可采用指定管理账号显式配置的有业务资格后备，其他人员不可自行代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
 
 # 后端数据库字段说明
 
 本文说明当前运行 Spring Boot 后端使用的 PostgreSQL 数据库。实际启动时使用 `server/src/main/resources/db/migration/` 的 Flyway 迁移；`deploy/postgresql/` 是独立的数据基础设施包，字段模型和 ID 类型不同，不能把两套脚本混合执行。
+
+二期闭环增量 V62–V64（Issue #130）：V62为`offline_deliveries`追加location/outcome（旧记录为空串），新增带公司/客户/参与记录及附件复合外键的`customer_participation_attachments`；所有文件绑定、下载与清理同时识别该关联。V63新增按公司与申请人唯一的`review_fallbacks`、配置版本及`effective_review_manager`查询，优先有效直属上级，再取有业务管理资格的显式后备；客户、入职与交付专用审核不受影响。
+
+V64为合同草稿及不可变版本快照追加status/term_type/starts_on/ends_on/signed_on/archive_id；新增`employee_contract_generations`持久任务，按公司/员工/版本唯一，保存请求人、状态、租约和成对的私有DOCX/PDF引用。归档结束日期允许NULL以表达无固定期限，原有日期仍保留；`employee_contracts.lifecycle_state`对旧档案标记LEGACY，不能据此补造历史已签事实，新签署为SIGNED，终止为ENDED并留新版本。生成附件、队列均有查询索引。回滚应用时保留这些表、字段和业务数据，不对迁移降级或删除签署证据；旧版应用不了解这些权限关联与不可变状态，不应单独回滚到V61客户端/服务端继续写入。
 
 V40 仅扩展 `review_requests` 的审核模式和决定来源约束，`TASK_MANAGER`、`TASK_RECIPIENT` 只允许用于 `TASK_CREATE`。历史行不回填、不重路由；新机制沿用带公司外键、禁止自审的 `review_steps`，关闭新入口不删除历史决定。依赖 V36 的员工职位与目录基线。
 

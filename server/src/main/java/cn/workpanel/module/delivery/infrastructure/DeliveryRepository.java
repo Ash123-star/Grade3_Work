@@ -14,7 +14,10 @@ public class DeliveryRepository {
             SELECT d.id,d.kind,d.title,d.activity_id AS "activityId",d.customer_id AS "customerId",c.name AS "customerName",c.status AS "customerStatus",
                 d.owner_id AS "ownerId",u.name AS "ownerName",d.business_date::text AS "businessDate",
                 d.activity_status AS "activityStatus",d.delivery_status AS "deliveryStatus",
-                d.version,d.ended_at AS "endedAt",d.delivered_at AS "deliveredAt",
+                d.version,d.ended_at AS "endedAt",d.delivered_at AS "deliveredAt",d.location,d.outcome,
+                COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'filename',f.filename,'size',f.size_bytes) ORDER BY f.id)
+                  FROM customer_participation_attachments b JOIN attachments f ON (f.company_id,f.id)=(b.company_id,b.attachment_id)
+                  WHERE b.company_id=d.company_id AND b.delivery_id=d.id),'[]'::jsonb) AS attachments,
                 COALESCE((SELECT jsonb_agg(p.employee_id ORDER BY p.employee_id)
                     FROM offline_delivery_participants p
                     WHERE p.company_id=d.company_id AND p.delivery_id=d.id),'[]'::jsonb) AS participants,
@@ -54,9 +57,12 @@ public class DeliveryRepository {
     }
 
     public Map<String, Object> employees(Actor a, String search, boolean activeOnly, int cursor, int limit) {
-        String sql = " FROM users WHERE company_id=? AND status IN ('ACTIVE','DISABLED')"
-                + (activeOnly ? " AND status='ACTIVE'" : "") + " AND strpos(lower(name),lower(?))>0";
-        return page(db.rows("SELECT id,name,status" + sql + " ORDER BY name,id LIMIT ? OFFSET ?",
+        String sql = " FROM users u LEFT JOIN departments d ON d.company_id=u.company_id AND d.id=u.department_id"
+                + " LEFT JOIN teams t ON t.company_id=u.company_id AND t.id=u.team_id"
+                + " WHERE u.company_id=? AND u.status IN ('ACTIVE','DISABLED')"
+                + (activeOnly ? " AND u.status='ACTIVE'" : "")
+                + " AND strpos(lower(concat_ws(' ',u.name,d.name,t.name)),lower(?))>0";
+        return page(db.rows("SELECT u.id,u.name,u.status,u.department_id,d.name AS department_name,u.team_id,t.name AS team_name" + sql + " ORDER BY u.name,u.id LIMIT ? OFFSET ?",
                 a.company(), search, limit, cursor), db.count("SELECT count(*)" + sql, a.company(), search), cursor);
     }
 
@@ -83,6 +89,10 @@ public class DeliveryRepository {
             args.add(activity);
         }
         if (pendingOnly) where += " AND d.delivery_status='PENDING'";
+        if(!cn.workpanel.module.delivery.domain.DeliveryPolicy.isCompanyReader(a)) {
+            where+=" AND (d.owner_id=? OR EXISTS(SELECT 1 FROM offline_delivery_participants self WHERE self.company_id=d.company_id AND self.delivery_id=d.id AND self.employee_id=?))";
+            args.add(a.id());args.add(a.id());
+        }
         if (!"FOUNDER".equals(a.role())) {
             where += " AND " + scopedRead("d");
             args.add(a.id());
@@ -126,6 +136,14 @@ public class DeliveryRepository {
                 WHERE r.company_id=? AND r.target_id=? AND r.kind='OFFLINE_DELIVERY' AND r.status='PENDING'
                 """, a.company(), id).stream().findFirst();
     }
+    public Optional<Map<String,Object>> pendingCustomerEdit(Actor a,String delivery) {
+        return db.rows("""
+            SELECT id,'EDIT' AS action,'CUSTOMER' AS kind,true AS "canWithdraw",true AS "canOpen"
+            FROM review_requests WHERE company_id=? AND applicant_id=? AND kind='CUSTOMER_ENTRY_UPDATE'
+              AND candidate->>'changeType'='PARTICIPATION_UPDATE' AND candidate->>'deliveryId'=? AND status='PENDING'
+            ORDER BY created_at DESC LIMIT 1
+            """,a.company(),a.id(),delivery).stream().findFirst();
+    }
 
     public Map<String,Object> activeActivity(Actor a,String id){
         return db.one("SELECT kind,title,business_date::text AS \"businessDate\" FROM offline_activities WHERE company_id=? AND id=? AND status='ACTIVE' FOR SHARE",a.company(),id);
@@ -133,14 +151,15 @@ public class DeliveryRepository {
     public void insert(Actor a, String id, String customerId, Draft draft,String activity) {
         db.update("INSERT INTO offline_deliveries(id,company_id,customer_id,owner_id,kind,title,business_date,activity_id) VALUES (?,?,?,?,?,?,?::date,?)",
                 id, a.company(), customerId, draft.ownerId(), draft.kind(), draft.title(), draft.businessDate(),activity);
+        db.update("UPDATE offline_deliveries SET location=?,outcome=? WHERE company_id=? AND id=?",draft.location(),draft.outcome(),a.company(),id);
         replaceParticipants(a, id, draft);
     }
 
     public void edit(Actor a, String id, int version, Draft draft) {
         Db.conflict(db.update("""
-                UPDATE offline_deliveries SET owner_id=?,kind=?,title=?,business_date=?::date,version=version+1
+                UPDATE offline_deliveries SET owner_id=?,kind=?,title=?,business_date=?::date,location=?,outcome=?,version=version+1
                 WHERE company_id=? AND id=? AND version=?
-                """, draft.ownerId(), draft.kind(), draft.title(), draft.businessDate(), a.company(), id, version));
+                """, draft.ownerId(), draft.kind(), draft.title(), draft.businessDate(), draft.location(),draft.outcome(),a.company(), id, version));
         replaceParticipants(a, id, draft);
     }
 

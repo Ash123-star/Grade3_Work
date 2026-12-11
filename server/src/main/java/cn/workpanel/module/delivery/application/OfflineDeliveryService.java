@@ -17,10 +17,14 @@ import java.util.*;
 public class OfflineDeliveryService {
     private final DeliveryRepository repo;
     private final ReviewApplicationService reviews;
+    private final cn.workpanel.module.customer.infrastructure.CustomerProgressAttachmentRepository files;
+    private final cn.workpanel.module.customer.infrastructure.CustomerSharingRepository sharing;
 
-    public OfflineDeliveryService(DeliveryRepository repo, ReviewApplicationService reviews) {
+    public OfflineDeliveryService(DeliveryRepository repo, ReviewApplicationService reviews,cn.workpanel.module.customer.infrastructure.CustomerProgressAttachmentRepository files,cn.workpanel.module.customer.infrastructure.CustomerSharingRepository sharing) {
         this.repo = repo;
         this.reviews = reviews;
+        this.files=files;
+        this.sharing=sharing;
     }
 
     private Actor operator(Actor request, boolean lock) {
@@ -52,7 +56,9 @@ public class OfflineDeliveryService {
             throw ApiError.bad("INVALID_FILTER", "请选择一个客户或员工");
         }
         if (!DeliveryPolicy.isCompanyReader(actor)) {
-            if (!customer.isEmpty() || !actor.id().equals(employee)) throw ApiError.forbidden();
+            if (!customer.isEmpty()) {
+                if(sharing.grants(actor,customer).stream().noneMatch(cn.workpanel.module.customer.domain.CustomerSharing::allowsFollowup))throw ApiError.forbidden();
+            }else if(!actor.id().equals(employee))throw ApiError.forbidden();
         }
         if(activity.length()>128) throw ApiError.bad("INVALID_FILTER","活动标识过长");
         return repo.list(actor, customer, employee, activity, pendingOnly, cursor, limit);
@@ -70,6 +76,9 @@ public class OfflineDeliveryService {
                 participating = ids.contains(actor.id());
             }
             if (!participating) throw ApiError.forbidden();
+            result.put("canRequestEdit",sharing.editable(actor,Db.str(result,"customerId")).stream()
+                .anyMatch(cn.workpanel.module.customer.domain.CustomerSharing::allowsFollowup));
+            repo.pendingCustomerEdit(actor,id).ifPresent(review->result.put("pendingReview",review));
             return result;
         }
         repo.pending(actor, id).ifPresent(pending -> {
@@ -88,14 +97,15 @@ public class OfflineDeliveryService {
     @Transactional
     public Map<String, Object> create(Actor request, Map<String, Object> body, String key) {
         Actor actor = operator(request, true);
-        Db.fields(body, "customerId", "activityId","kind", "title", "businessDate", "ownerId", "participants");
+        Db.fields(body, "customerId", "activityId","kind", "title", "businessDate", "ownerId", "participants","location","outcome","attachmentIds");
+        var attachments=cn.workpanel.module.customer.domain.CustomerSharing.attachments(body.get("attachmentIds"));
         String customer = DeliveryPolicy.text(body, "customerId", 128);
         String activity=body.get("activityId")==null?null:DeliveryPolicy.text(body,"activityId",128);
         var input=new TreeMap<>(body);
         if(activity!=null)for(String field:List.of("kind","title","businessDate"))input.remove(field);
         validateKey(key);
         repo.lockKey(actor, key);
-        String hash = activity==null?repo.hash(List.of("CREATE",customer,new TreeMap<>(DeliveryPolicy.draft(body).snapshot()))):repo.hash(List.of("CREATE_ACTIVITY",input));
+        String hash = activity==null?repo.hash(List.of("CREATE",customer,new TreeMap<>(DeliveryPolicy.draft(body).snapshot()),attachments)):repo.hash(List.of("CREATE_ACTIVITY",input));
         return repo.replay(actor, key, hash).orElseGet(() -> {
             if(activity!=null)input.putAll(repo.activeActivity(actor,activity));
             var draft=DeliveryPolicy.draft(input);
@@ -103,6 +113,7 @@ public class OfflineDeliveryService {
             repo.validateEmployees(actor, draft);
             String id = Db.id();
             repo.insert(actor, id, customer, draft,activity);
+            files.bindParticipation(actor,customer,id,attachments);
             repo.auditCreate(actor, id, repo.get(actor, id, false));
             var receipt = Map.<String, Object>of("id", id, "version", 1);
             repo.receipt(actor, key, hash, receipt);
@@ -116,12 +127,14 @@ public class OfflineDeliveryService {
         String action = DeliveryPolicy.action(body);
         String reason = DeliveryPolicy.text(body, "reason", 500);
         int version = Db.version(body);
-        var draft = "EDIT".equals(action) ? DeliveryPolicy.draft(body) : null;
+        var draft = "EDIT".equals(action) ? DeliveryPolicy.draft(DeliveryPolicy.withDetails(body,repo.get(actor,id,false))) : null;
         validateKey(key);
         Map<String, Object> normalized = draft == null ? Map.of() : new TreeMap<>(draft.snapshot());
         String hash = repo.hash(List.of("CHANGE", id, action, version, reason, normalized));
         repo.lockKey(actor, key);
         return repo.replay(actor, key, hash).orElseGet(() -> {
+            var original=repo.get(actor,id,false);
+            repo.customer(actor,Db.str(original,"customerId"),true);
             var current = repo.get(actor, id, true);
             if (!Objects.equals(version, current.get("version"))) throw ApiError.conflict();
             if (repo.pending(actor, id).isPresent()) {

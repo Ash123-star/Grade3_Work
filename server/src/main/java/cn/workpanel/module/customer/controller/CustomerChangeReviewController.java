@@ -14,7 +14,7 @@ public class CustomerChangeReviewController{
     private final CustomerChangeReviewService service;
     public CustomerChangeReviewController(CustomerChangeReviewService service){this.service=service;}
     /** 跟踪员工申请变更：expectedVersion、changes、reason 必填。同键重放返回回执；隐藏字段403、不可见客户404、版本冲突409。 */
-    @Operation(operationId="submitCustomerChangeRequest",summary="提交客户修改申请",description="已获授权的非创始人。changeType为PROFILE、ENTRY_UPDATE或ENTRY_CREATE；需expectedVersion、reason、changes，更新条目需entryId。必填Idempotency-Key；未授权字段403、不可见客户404、版本冲突409。")
+    @Operation(operationId="submitCustomerChangeRequest",summary="提交客户修改申请",description="已获授权的非创始人。changeType为PROFILE、ENTRY_UPDATE、ENTRY_CREATE或PARTICIPATION_UPDATE；需expectedVersion、reason、changes，更新条目需entryId，参与修改需deliveryId及参与版本并按客户服务团队审核。必填Idempotency-Key；未授权字段或失权403、不可见客户404、版本冲突409，成功202。")
     @PostMapping("/change-requests") @ResponseStatus(HttpStatus.ACCEPTED)
     public Map<String,Object> submit(HttpServletRequest request,@PathVariable String id,@RequestHeader("Idempotency-Key") String key,@RequestBody Map<String,Object> body){
         return service.submit(Actor.current(request),id,body,key);

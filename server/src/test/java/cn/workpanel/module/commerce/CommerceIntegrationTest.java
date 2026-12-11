@@ -418,6 +418,59 @@ class CommerceIntegrationTest {
         } finally {db.update("UPDATE users SET account=id,role='ADMIN' WHERE id=?",adminId);}
     }
 
+    @Test void participationAndDebitCommitTogetherAndReplayDoesNotChargeTwice() throws Exception {
+        String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
+        String adminId=userId(admin),employeeId=userId(employee),window=Db.id();
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
+        try {
+            String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
+                +"\n1,联合登记客户,2020/1/1,,20,0,0,JOINT-001,,,,,,,会员,100,100,已完成,已支付,2020/1/1";
+            var confirmation=Map.of("completeHistory",true,"cutoffNote","合成完整历史","orders",
+                List.of(Map.of("orderNo","JOINT-001","memberProduct",true,"memberPaid","100.00")));
+            importValue(200,admin,root,csv,confirmation,"joint-init");
+            db.update("""
+                INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,reason,starts_at)
+                VALUES (?,?,?,?,?,'联合登记测试',now()-interval '1 day')
+                """,window,company,customer,employeeId,adminId);
+            for(String resource:List.of("field:contacts","collection:memberDebit"))
+                db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,?)",window,resource);
+            var participation=Map.of("kind","SALON","title","合成参与","businessDate","2026-12-10",
+                "ownerId",employeeId,"participants",List.of());
+            var debit=new java.util.HashMap<String,Object>(Map.of("amount","81.00","businessAt",ORDERED,
+                "type","SERVICE","content","参与服务","quantity",1,"reason","确认兑现"));
+            String path="/customers/"+customer+"/participations";
+            decode(409,http.send(jsonCommand(path,employee,Map.of("participation",participation,"debit",debit),"joint"),HttpResponse.BodyHandlers.ofString()));
+            assertEquals(0,db.count("SELECT count(*) FROM offline_deliveries WHERE company_id=? AND customer_id=?",company,customer));
+            assertEquals("80.00",get(200,root,admin).path("balance").asText());
+            debit.put("amount","12.50");
+            var command=jsonCommand(path,employee,Map.of("participation",participation,"debit",debit),"joint");
+            var receipt=decode(201,http.send(command,HttpResponse.BodyHandlers.ofString()));
+            assertFalse(receipt.path("transactionId").asText().isBlank());
+            assertEquals("67.50",receipt.path("balance").asText());
+            assertEquals(receipt,decode(201,http.send(command,HttpResponse.BodyHandlers.ofString())));
+            assertEquals(1,db.count("SELECT count(*) FROM offline_deliveries WHERE company_id=? AND customer_id=?",company,customer));
+            assertEquals(1,db.count("SELECT count(*) FROM member_delivery_debits WHERE company_id=? AND customer_id=?",company,customer));
+            String founder=user(company,"FOUNDER","ACTIVE",false),reviewer=user(company,"EMPLOYEE","ACTIVE",false);
+            String reviewerId=userId(reviewer);
+            db.update("INSERT INTO customer_entry_grants(company_id,customer_id,recipient_id,resource,granted_by) VALUES (?,?,?,'field:contacts',?)",company,customer,reviewerId,userId(founder));
+            var teamBody=Map.<String,Object>of("leadId",reviewerId,"founderId",userId(founder),"version",0,"reason","C09独立审核人");
+            decode(200,http.send(request("/customers/"+customer+"/service-team",founder)
+                .header("Content-Type","application/json").header("Idempotency-Key","c09-team")
+                .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(teamBody))).build(),HttpResponse.BodyHandlers.ofString()));
+            String delivery=receipt.path("id").asText();
+            var edit=decode(202,http.send(jsonCommand("/customers/"+customer+"/change-requests",employee,Map.of("changeType","PARTICIPATION_UPDATE","deliveryId",delivery,"expectedVersion",1,"reason","C09修改参与正文","changes",Map.of("title","C09批准后正文")),"c09-edit"),HttpResponse.BodyHandlers.ofString()));
+            String review="/reviews/"+edit.path("reviewId").asText();
+            assertEquals("合成参与",get(200,"/offline-deliveries/"+delivery,employee).path("title").asText());
+            call(403,"POST",review+"/decision",employee,Map.of("approve",true,"expectedVersion",1));
+            call(200,"POST",review+"/decision",reviewer,Map.of("approve",true,"expectedVersion",1));
+            assertEquals("C09批准后正文",get(200,"/offline-deliveries/"+delivery,employee).path("title").asText());
+            assertEquals("67.50",get(200,root,admin).path("balance").asText());
+            assertEquals(1,db.count("SELECT count(*) FROM member_delivery_debits WHERE company_id=? AND customer_id=?",company,customer));
+            db.update("UPDATE customer_share_windows SET ends_at=now()-interval '1 minute' WHERE id=?",window);
+            decode(403,http.send(command,HttpResponse.BodyHandlers.ofString()));
+            assertEquals("67.50",get(200,root,admin).path("balance").asText());
+        } finally { db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId); }
+    }
     @Test void memberValueIsTenantScopedConservesMoneyAndRechecksGrantsOnReplay()throws Exception{
         String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
         String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
@@ -495,6 +548,50 @@ class CommerceIntegrationTest {
             assertEquals("1000.00",get(200,root,admin).path("balance").asText());
         }finally{db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
     }
+    @Test void c04c05ExactAcceptanceAmountsRejectInvalidDebitsAndReverseOnlyOnce() throws Exception {
+        String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
+        String adminId=userId(admin),employeeId=userId(employee),window=Db.id();
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
+        try {
+            String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
+                +"\n1,C样本,2020/1/1,,20,0,0,C-60,,,,,,,会员,60,60,已完成,已支付,2020/1/1"
+                +"\n1,C样本,2020/1/1,,20,0,0,C-40,,,,,,,会员,40,40,已完成,已支付,2020/1/1";
+            var confirm=Map.of("completeHistory",true,"cutoffNote","C04/C05隔离合成历史","orders",List.of(
+                Map.of("orderNo","C-60","memberProduct",true,"memberPaid","60.00"),Map.of("orderNo","C-40","memberProduct",true,"memberPaid","40.00")));
+            assertEquals("80.00",importValue(200,admin,root,csv,confirm,"c-opening").path("balance").asText());
+            db.update("INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,reason,starts_at) VALUES (?,?,?,?,?,'C验收',now()-interval '1 minute')",window,company,customer,employeeId,adminId);
+            db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,'collection:memberSummary')",window);
+            assertFalse(get(200,"/customers/"+customer,employee).at("/memberValue/canDebit").asBoolean(true));
+            var debit=new java.util.HashMap<String,Object>(Map.of("amount","12.50","businessAt",ORDERED,"type","SERVICE","content","C合成服务","quantity",1,"reason","测试兑现"));
+            decode(403,http.send(jsonCommand(root+"/debits",employee,debit,"c-no-grant"),HttpResponse.BodyHandlers.ofString()));
+            db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,'collection:memberDebit')",window);
+            assertTrue(get(200,"/customers/"+customer,employee).at("/memberValue/canDebit").asBoolean());
+            for(String amount:List.of("0","1.001","80.01")) {
+                debit.put("amount",amount);
+                decode(amount.equals("80.01")?409:400,http.send(jsonCommand(root+"/debits",employee,debit,"c-invalid-"+amount),HttpResponse.BodyHandlers.ofString()));
+                var unchanged=get(200,root,admin);assertEquals("80.00",unchanged.path("balance").asText());assertEquals("20.00",unchanged.path("used").asText());
+                assertEquals(0,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=? AND customer_id=? AND kind='DEBIT'",company,customer));
+            }
+            debit.put("amount","12.50");var request=jsonCommand(root+"/debits",employee,debit,"c-single-click");
+            var one=http.sendAsync(request,HttpResponse.BodyHandlers.ofString());var two=http.sendAsync(request,HttpResponse.BodyHandlers.ofString());
+            var receipt=decode(200,one.get());assertEquals(receipt,decode(200,two.get()));assertEquals("67.50",receipt.path("balance").asText());
+            var account=get(200,root,employee);assertEquals("100.00",account.path("total").asText());assertEquals("32.50",account.path("used").asText());
+            assertEquals(1,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=? AND customer_id=? AND kind='DEBIT'",company,customer));
+            String reversal=root+"/debits/"+receipt.path("id").asText()+"/reversal";
+            decode(400,http.send(jsonCommand(reversal,admin,Map.of("reason",""),"c-reverse-empty"),HttpResponse.BodyHandlers.ofString()));
+            assertEquals("80.00",decode(200,http.send(jsonCommand(reversal,admin,Map.of("reason","测试纠错"),"c-reverse"),HttpResponse.BodyHandlers.ofString())).path("balance").asText());
+            decode(409,http.send(jsonCommand(reversal,admin,Map.of("reason","不能重复冲正"),"c-reverse-again"),HttpResponse.BodyHandlers.ofString()));
+            assertEquals("20.00",get(200,root,employee).path("used").asText());
+            String nonMember=createCustomer(admin),nonMemberRoot="/commerce/member-value/"+nonMember,nonMemberWindow=Db.id();
+            db.update("INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,reason,starts_at) VALUES (?,?,?,?,?,'C04非会员',now()-interval '1 minute')",nonMemberWindow,company,nonMember,employeeId,adminId);
+            db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,'collection:memberDebit')",nonMemberWindow);
+            var noAccount=new java.util.HashMap<String,Object>(debit);noAccount.put("amount","1.00");
+            decode(404,http.send(jsonCommand(nonMemberRoot+"/debits",employee,noAccount,"c-non-member"),HttpResponse.BodyHandlers.ofString()));
+            assertEquals(0,db.count("SELECT count(*) FROM member_value_accounts WHERE company_id=? AND customer_id=?",company,nonMember));
+            assertEquals(0,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=? AND customer_id=?",company,nonMember));
+        } finally {db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+    }
+
     @Test void memberOpeningAllocatesOldestCreditFirstAndLaterBatchOnlyAddsNewCredit() throws Exception {
         String customer=createCustomer(admin),root="/commerce/member-value/"+customer,adminId=userId(admin);
         String header=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS);

@@ -369,6 +369,17 @@ class LiveCrmApi {
   Future<CrmRow> create(CrmRow body, String key) =>
       _request(_base, body: body, key: key);
 
+  Future<CrmRow> registerParticipation(
+    String customerId,
+    CrmRow participation,
+    CrmRow? debit,
+    String key,
+  ) => _request(
+    '${_customer(customerId)}/participations',
+    body: {'participation': participation, 'debit': ?debit},
+    key: key,
+  );
+
   Future<CrmRow> submit(String id, CrmRow body, String key) => _request(
     '$_base/${Uri.encodeComponent(id)}/changes',
     body: body,
