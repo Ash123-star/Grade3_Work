@@ -40,3 +40,15 @@ P0。系统 SHALL 为入职员工及存量在职且无归档的员工建立唯�
 #### Scenario: Partial and conflicting edits
 - **WHEN** 指定管理员保存草稿，但尚未填写工资、期限或上传附件
 - **THEN** SHALL 允许以当前版本部分保存；旧版本写入拒绝，不覆盖已保存内容，不产生归档或提醒。
+
+### Requirement: Signed contract lifecycle
+P0。系统 SHALL 支持 `DRAFT → PENDING_SIGNATURE → SIGNED → TERMINATED`，仅指定管理账号可推进。转待签 MUST 校验合同名称、起止日期和必填条款，锁定同一内容版本并生成 DOCX/PDF；生成或存储失败 MUST 保持 DRAFT、记录尝试次数与错误并允许同版本重试。确认签署 MUST 以签署件或生成 PDF 建立正式归档、写签署日期与审计；终止 MUST 记录原因和生效日期并停止后续到期提醒。已锁定或已签署合同 MUST 拒绝草稿修改。
+#### Scenario: Successful signing and termination
+- **WHEN** 管理账号提交完整草稿、生成文件并确认签署，随后终止合同
+- **THEN** 合同 SHALL 先进入待签并锁定，再以同一版本归档为已签署；终止后状态为已终止且不再产生新的到期提醒
+#### Scenario: Generation failure retry
+- **WHEN** DOCX/PDF 生成或私有存储失败
+- **THEN** 草稿 SHALL 保持 DRAFT，记录失败信息，旧版本冲突仍返回 409；同一版本重试成功后只生成一份待签版本
+#### Scenario: Unauthorized lifecycle write
+- **WHEN** 非指定管理账号、停用或未改密账号尝试提交、签署或终止
+- **THEN** 系统 MUST 返回 403 且不改变合同状态

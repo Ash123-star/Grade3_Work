@@ -318,3 +318,21 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 初始未签草稿：员工目录额外返回可空 `contract_draft_version`。指定管理账号通过 `GET /api/hr/employees/{id}/contract-draft` 获取 `employee_id/status=DRAFT/version/template_version/fields`。`PUT` 传 `{version,fields}`，仅更改提供的字段（`employer/employee/term/work/hours/pay/benefits/protection/termination/additional`，每项最多 4000 字）；同版同值不产生新版本，旧版 409。草稿不等于签署，不进入归档列表或到期提醒；已有归档不因 V58 补建草稿。
 
 员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；附件不可替换，续签附件须新建合同。提醒列表返回当前管理账号本人最新100条合同提醒，不按历史接收人分派。POST提醒扫描仅处理本公司当天30/7/0节点，重复调用去重，不补发错过的历史节点。写接口不自动重试。
+
+## 员工合同生命周期（2026-12-11，Issue #130）
+
+在既有未签草稿接口上增加状态推进；全部接口仅限同公司配置管理账号，401/403/404/409 语义沿用 `/api/hr`。
+
+- `POST /api/hr/employees/{employee}/contract-draft/submit`：`{version}`。要求名称、起止日期及九项必填条款完整；锁定当前内容版本并生成同版 DOCX/PDF。成功返回 `status=PENDING_SIGNATURE`、`generated_version`、`docx_attachment_id`、`pdf_attachment_id` 和递增后的 `version`。同版本重放返回当前状态；旧版本 409；条款不完整 400 `CONTRACT_INCOMPLETE`；渲染/存储失败 502 `CONTRACT_GENERATION_FAILED`，状态保持 DRAFT 并记录 `generation_attempts`/`last_generation_error`，可用同版本重试。
+- `POST .../contract-draft/sign`：`{version,signedOn?,attachmentId?}`。仅 PENDING_SIGNATURE；`signedOn` 省略为上海今天，`attachmentId` 省略时使用生成 PDF。成功以同一内容版本建立 `employee_contracts` 归档、写签署日与版本快照，返回 `status=SIGNED`、`contract_id` 和递增版本；状态/版本不符 409，附件已被占用 400。
+- `POST .../contract-draft/terminate`：`{version,reason,effectiveOn?}`。仅 SIGNED；reason 必填≤500 字；更新归档为 TERMINATED 并停止后续到期提醒，历史归档与文件保留。
+- `GET .../contract-draft` 增加 `status/title/starts_on/ends_on/generated_version/docx_attachment_id/pdf_attachment_id/contract_id/signed_at/terminated_at/termination_reason/termination_effective_on/generation_attempts/last_generation_error`；`PUT` 可同时更新 `fields/title/startsOn/endsOn`，已锁定返回 409 `CONTRACT_LOCKED`。
+- 生成文件为私有合同附件，下载沿用 `/api/attachments/{id}` 并实时校验管理账号；不产生公开 URL。
+
+## 非 CRM 后备审批（2026-12-11，Issue #130）
+
+- `GET /api/reviews/fallback-reviewer`：仅 ADMIN，返回 `reviewerId/reviewerName/version/candidates`；`candidates` 为同公司在职、已改密且具备管理资格人员。
+- `PUT /api/reviews/fallback-reviewer`：`{reviewerId,version,reason}`；`reviewerId` 空串清空；version/reason 必填，旧版本 409；直接生效并写 `REVIEW_FALLBACK_UPDATED` 审计，同事务重路由待分派申请。
+- `GET /api/reviews/{id}/reviewer-candidates`：待分派 DIRECT_MANAGER 申请可由申请人或 ADMIN 读取候选，排除申请人本人。
+- `POST /api/reviews/{id}/reviewer`：`{reviewerId,expectedVersion}`；申请人仅限尚未分配时指派，ADMIN 可替换；自审 403 `SELF_REVIEW`，无资格 400 `INVALID_REVIEWER`，非 DIRECT_MANAGER 409 `REVIEWER_SELECTION_UNSUPPORTED`；写入显式步骤、通知并审计。
+- 路由优先级：有效直属上级优先；无直属时使用公司后备审核人；仍无合格人员则保持 PENDING 并在 `/api/reviews/routing-incidents` 记录配置异常。

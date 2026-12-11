@@ -26,7 +26,9 @@ public class HrRepository {
         return db.rows("""
             SELECT u.id,u.name,u.department_id,dep.name department_name,u.business_position,u.status,
               u.id=? AS is_admin,COALESCE(d.duties,'') duties,COALESCE(d.version,0) duties_version,
-              draft.version AS contract_draft_version,
+              draft.version AS contract_draft_version,draft.status AS contract_draft_status,
+              draft.title AS contract_draft_title,draft.starts_on AS contract_draft_starts_on,
+              draft.ends_on AS contract_draft_ends_on,draft.contract_id AS contract_draft_contract_id,
               CASE WHEN u.id=? THEN 'MANAGE' ELSE 'NONE' END access,0 AS grant_version
             FROM users u
             LEFT JOIN departments dep ON dep.id=u.department_id AND dep.company_id=u.company_id
@@ -64,9 +66,24 @@ public class HrRepository {
     public void createContract(Actor actor, String id, String employee, String title, LocalDate start,
                                LocalDate end, String attachment) {
         db.update("""
-            INSERT INTO employee_contracts(id,company_id,employee_id,title,starts_on,ends_on,attachment_id,created_by)
-            VALUES (?,?,?,?,?,?,?,?)
+            INSERT INTO employee_contracts(id,company_id,employee_id,title,starts_on,ends_on,attachment_id,created_by,status)
+            VALUES (?,?,?,?,?,?,?,?,'SIGNED')
             """, id, actor.company(), employee, title, start, end, attachment, actor.id());
+    }
+
+    public void createSignedContract(Actor actor, String id, String employee, String title, LocalDate start,
+                                     LocalDate end, String attachment, LocalDate signedOn) {
+        db.update("""
+            INSERT INTO employee_contracts(id,company_id,employee_id,title,starts_on,ends_on,attachment_id,created_by,status,signed_on)
+            VALUES (?,?,?,?,?,?,?,?,'SIGNED',?)
+            """, id, actor.company(), employee, title, start, end, attachment, actor.id(), signedOn);
+    }
+
+    public int terminateContract(Actor actor, String id, String reason, LocalDate effectiveOn) {
+        return db.update("""
+            UPDATE employee_contracts SET status='TERMINATED',terminated_at=now(),termination_reason=?,termination_effective_on=?,version=version+1
+            WHERE company_id=? AND id=? AND status='SIGNED'
+            """, reason, effectiveOn, actor.company(), id);
     }
 
     public int updateContract(Actor actor, String id, String employee, String title, LocalDate start,
@@ -108,11 +125,21 @@ public class HrRepository {
     }
 
     public boolean isContractAttachment(String id) {
-        return db.count("SELECT count(*) FROM employee_contracts WHERE attachment_id=?", id) > 0;
+        return db.count("SELECT count(*) FROM employee_contracts WHERE attachment_id=?", id) > 0
+            || db.count("""
+                SELECT count(*) FROM employee_contract_drafts
+                WHERE docx_attachment_id=? OR pdf_attachment_id=? OR signed_attachment_id=?
+                """, id, id, id) > 0;
     }
 
     public void requireCompanyAttachment(String company, String id) {
-        db.one("SELECT id FROM employee_contracts WHERE company_id=? AND attachment_id=?", company, id);
+        db.one("""
+            SELECT id FROM employee_contracts WHERE company_id=? AND attachment_id=?
+            UNION ALL
+            SELECT employee_id FROM employee_contract_drafts
+            WHERE company_id=? AND (docx_attachment_id=? OR pdf_attachment_id=? OR signed_attachment_id=?)
+            LIMIT 1
+            """, company, id, company, id, id, id);
     }
 
     public boolean attachmentInUse(String id) {
@@ -127,14 +154,15 @@ public class HrRepository {
         return db.rows("""
             SELECT n.id,n.object_id,c.title,c.ends_on,n.created_at FROM notifications n
             JOIN employee_contracts c ON c.company_id=n.company_id AND c.id=n.object_id
-            WHERE n.company_id=? AND n.recipient_id=? AND n.type='CONTRACT_EXPIRY' ORDER BY n.sequence DESC LIMIT 100
+            WHERE n.company_id=? AND n.recipient_id=? AND n.type='CONTRACT_EXPIRY' AND c.status='SIGNED'
+            ORDER BY n.sequence DESC LIMIT 100
             """, actor.company(), actor.id());
     }
 
     public List<Map<String, Object>> lockExpiring(LocalDate day, String company) {
         return db.rows("""
             SELECT id,company_id,version FROM employee_contracts
-            WHERE ends_on=? AND (?::text IS NULL OR company_id=?) FOR UPDATE SKIP LOCKED
+            WHERE ends_on=? AND status='SIGNED' AND (?::text IS NULL OR company_id=?) FOR UPDATE SKIP LOCKED
             """, day, company, company);
     }
 

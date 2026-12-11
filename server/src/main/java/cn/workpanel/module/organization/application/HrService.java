@@ -101,6 +101,8 @@ public class HrService {
             repo.createContract(actor, id, employee, title, start, end, attachment);
         } else {
             var old = repo.contract(actor, id, true);
+            if ("TERMINATED".equals(old.get("status")))
+                throw new ApiError(409, "CONTRACT_TERMINATED", "已终止合同不能修订，请归档新合同");
             if (((Number) old.get("version")).intValue() != version) throw ApiError.conflict();
             if (!attachment.equals(old.get("attachment_id")))
                 throw ApiError.bad("CONTRACT_ATTACHMENT_IMMUTABLE", "合同附件归档后不可替换，请归档新合同");
