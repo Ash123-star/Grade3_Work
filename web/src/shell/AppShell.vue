@@ -3,22 +3,19 @@ import {computed,defineAsyncComponent,onBeforeUnmount,onMounted,ref,watch} from 
 import {useRoute,useRouter} from 'vue-router';
 import {request,RequestError,type Identity,type Row} from '../crm/api';
 import AccountMenu from './AccountMenu.vue';
-import {Calendar,ShoppingBag,Checked,User,OfficeBuilding,Location} from '@element-plus/icons-vue';
+import {Calendar,ShoppingBag,Checked,User,Location} from '@element-plus/icons-vue';
 import {initializeSession,tokenKey,destination} from '../shared/auth';
 const Admin=defineAsyncComponent(()=>import('../console/AdminConsole.vue'));
-const Crm=defineAsyncComponent(()=>import('../crm/CrmPages.vue'));
 const Hr=defineAsyncComponent(()=>import('../hr/HrConsole.vue'));
 const Commerce=defineAsyncComponent(()=>import('../commerce/CommerceView.vue'));
-const EmployeeFiles=defineAsyncComponent(()=>import('../hr/EmployeeFiles.vue'));
 const Activities=defineAsyncComponent(()=>import('./Activities.vue'));
 const route=useRoute(),router=useRouter(),token=ref(initializeSession()),user=ref<Identity>(),hr=ref<Row>(),hrError=ref('');
 const account=ref(''),password=ref(''),replacement=ref(''),message=ref(''),ready=ref(false),busy=ref(false);
 const ctrl=new AbortController();onBeforeUnmount(()=>ctrl.abort());
 const admin=computed(()=>user.value?.role==='ADMIN'),path=computed(()=>route.path.replace(/\/$/,'')||'/');
 const sections:Record<string,string>={'/employees':'employees','/items':'priorities','/audit':'history','/reviews':'reviews'};
-const adminLinks=[['/items','公司重要事项'],['/commerce','商城经营'],['/reviews','申请与审核'],['/employees','员工管理'],['/crm','客户管理'],['/activities','线下活动管理']];
-const icons:Record<string,any>={'/items':Calendar,'/commerce':ShoppingBag,'/reviews':Checked,'/employees':User,'/crm':OfficeBuilding,'/activities':Location,'/crm/reviews':Checked};
-const links=computed(()=>admin.value?adminLinks:[['/crm','客户管理'],['/crm/reviews','客户申请与审核']]);
+const links=[['/items','公司重要事项'],['/commerce','商城经营'],['/reviews','申请与审核'],['/employees','员工管理'],['/activities','线下活动管理']];
+const icons:Record<string,any>={'/items':Calendar,'/commerce':ShoppingBag,'/reviews':Checked,'/employees':User,'/activities':Location};
 const authPage=computed(()=>['/login','/change-password'].includes(path.value));
 function clear(){token.value='';user.value=undefined;hr.value=undefined;hrError.value='';sessionStorage.removeItem(tokenKey);password.value='';replacement.value=''}
 async function guard(){
@@ -26,15 +23,13 @@ async function guard(){
   const dest=destination(authPage.value?route.query.redirect:route.fullPath);
   if(!user.value){if(path.value!=='/login')await router.replace({path:'/login',query:{redirect:dest}});return}
   if(user.value.must_change_password){if(path.value!=='/change-password')await router.replace({path:'/change-password',query:{redirect:dest}});return}
-  if(authPage.value){await router.replace(dest==='/'?(admin.value?'/items':'/crm'):dest);return}
-  if(path.value==='/'){await router.replace(admin.value?'/items':'/crm');return}
-  if(!admin.value&&(path.value.startsWith('/employees')&&path.value!=='/employees/contracts'||path.value==='/audit'||adminLinks.some(([url])=>url===path.value&&url!=='/crm')))await router.replace('/crm');
+  if(authPage.value||path.value==='/')await router.replace(/^\/(?:[?#]|$)/.test(dest)?'/items':dest);
 }
 function denied(reason:string){clear();message.value=reason;void guard()}
 async function identity(){
   const t=token.value,me=await request<Identity>('/auth/me',t,ctrl.signal);
   if(me.status!=='ACTIVE'||!me.role||typeof me.must_change_password!=='boolean')throw new Error('账号未启用或身份无效');
-  if(!me.must_change_password){
+  if(!me.must_change_password&&me.role==='ADMIN'){
     try{hr.value=await request('/hr/me',t,ctrl.signal);hrError.value=''}
     catch(e){if(e instanceof RequestError&&e.status===401)throw e;hr.value=undefined;hrError.value=e instanceof Error?e.message:'无法读取人事权限'}
   }
@@ -59,17 +54,16 @@ async function logout(){const t=token.value;clear();message.value='';await guard
 <label>{{user?'原密码':'登录密码'}}<input v-model="password" autocomplete="current-password" type="password" required></label>
 <label v-if="user">新密码<input v-model="replacement" autocomplete="new-password" type="password" minlength="12" required></label>
 <p v-if="message" role="alert">{{message}}</p><button class="primary" :disabled="busy">{{user?'修改并重新登录':'登录'}}</button><button v-if="user" type="button" @click="logout">返回登录</button></form></main>
+<main v-else-if="!admin" class="shell-auth"><h1>请使用移动端访问</h1><button @click="logout">退出登录</button></main>
 <div v-else class="console-layout"><aside class="sidebar"><strong class="brand"><span class="brand-symbol" aria-hidden="true">P</span>潘多拉工作台</strong><p class="workspace-caption">企业协作 · 管理空间</p><nav aria-label="工作台导航">
-<RouterLink v-for="[url,label] in links" :key="url" class="sidebar-link" :class="{active:path===url||url==='/crm'&&path.startsWith('/crm/customers/')||url==='/employees'&&path.startsWith('/employees/')}" :to="url"><component :is="icons[url]" aria-hidden="true"/><span>{{label}}</span></RouterLink></nav>
+<RouterLink v-for="[url,label] in links" :key="url" class="sidebar-link" :class="{active:path===url||url==='/employees'&&path.startsWith('/employees/')}" :to="url"><component :is="icons[url]" aria-hidden="true"/><span>{{label}}</span></RouterLink></nav>
 <div class="sidebar-bottom"><AccountMenu :key="token" :user="user" :token="token" @logout="logout" @denied="denied"/></div></aside>
 <div class="console-main" :key="token">
 <Admin v-if="admin&&sections[path]" :key="path" :section="sections[path]" :hr-enabled="hr?.admin===true" :user="user" :token="token" @denied="denied"/>
-<section v-else-if="admin&&path==='/commerce'" class="page-content"><Commerce @access-lost="denied"/></section>
+<Commerce v-else-if="admin&&path==='/commerce'" @access-lost="denied"/>
 <Activities v-else-if="admin&&path==='/activities'" :token="token" @denied="denied"/>
-<EmployeeFiles v-else-if="route.name==='employee-files'&&admin" :key="String(route.params.employeeId)" :token="token" :employee-id="String(route.params.employeeId)" @denied="denied"/>
 <Hr v-else-if="path==='/employees/contracts'&&admin&&hr?.admin===true" :token="token" @denied="denied" @access="v=>hr=v"/>
 <p v-else-if="path==='/employees/contracts'" role="alert">{{hrError||'仅管理账号可以访问员工档案'}}</p>
-<main v-else-if="route.name?.toString().startsWith('crm-')" class="crm crm-main"><Crm :token="token" :user="user" @denied="denied"/></main>
 <p v-else-if="!authPage" role="alert">页面不存在或未授权。</p></div></div></template>
 <style scoped>.shell-auth{max-width:420px;margin:12vh auto;padding:24px}.console-main{min-width:0}.crm-main{padding:24px}</style>
 

@@ -34,7 +34,7 @@ async function fixture(page: Page, options: { role?: string; createError?: boole
 }
 async function login(page: Page) { await page.getByLabel('账号', { exact: true }).fill('admin.test'); await page.getByLabel('登录密码').fill('Test-password-2026'); await page.getByRole('button', { name: '登录' }).click(); }
 async function fillEmployee(page: Page) {
-  await page.getByRole('button', { name: '录入员工并开通账号' }).click();
+  await page.getByRole('button', { name: '手动录入' }).click();
   await page.getByLabel('员工姓名').fill('新同事'); await page.getByLabel('登录账号').fill('new.employee');
   await page.getByLabel('手机号', { exact: true }).fill('13812345678'); await page.getByLabel('初始密码').fill('Initial-password-2026'); await page.getByLabel('所属部门').selectOption('product');
   await page.getByLabel('性别').selectOption('女'); await page.getByLabel('身份证号').fill('11010519491231002X');
@@ -47,11 +47,11 @@ test('管理员进入简易目录，窄屏无页面横向溢出', async ({ page 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `../output/admin-console/${info.project.name}-employees.png`, fullPage: true });
 });
-test('员工和创始人不能登录后台', async ({ page }) => { await fixture(page, { role: 'FOUNDER' }); await login(page); await expect(page).toHaveURL(/\/crm$/); await expect(page.getByRole('heading',{name:'客户目录'})).toBeVisible(); await expect(page.getByText('陈小雨')).toHaveCount(0); });
+test('创始人不能进入管理后台', async ({ page }) => { await fixture(page, { role: 'FOUNDER' }); await login(page); await expect(page.getByRole('heading',{name:'请使用移动端访问'})).toBeVisible(); await expect(page.getByText('陈小雨')).toHaveCount(0); });
 test('创建账号仅发送员工必填资料并清除密码', async ({ page }) => {
   const commands = await fixture(page); await login(page); await fillEmployee(page); await page.getByRole('button', { name: '开通员工账号', exact: true }).click();
   await expect(page.locator('.alert.success')).toContainText('已开通'); expect(commands[0]).toMatchObject({ teamId: 'team', managerId: 'admin' }); expect(commands[0].role).toBeUndefined(); expect(commands[0].companyId).toBeUndefined();
-  await page.getByRole('button', { name: '录入员工并开通账号' }).click(); await expect(page.getByLabel('初始密码')).toHaveValue('');
+  await page.getByRole('button', { name: '手动录入' }).click(); await expect(page.getByLabel('初始密码')).toHaveValue('');
 });
 test('重复账号保留表单且不自动重试', async ({ page }) => {
   const commands = await fixture(page, { createError: true }); await login(page); await fillEmployee(page); await page.getByRole('button', { name: '开通员工账号', exact: true }).click();
@@ -94,7 +94,7 @@ test('配置异常不开放客户审批正文，组织配置回到对应员工',
   await expect(page.getByLabel('搜索员工')).toHaveValue(employee.name);
 });
 test('直属上级仅显示同部门管理角色，切换部门清空选择', async ({ page }) => {
-  await fixture(page); await login(page); await page.getByRole('button', { name: '录入员工并开通账号' }).click();
+  await fixture(page); await login(page); await page.getByRole('button', { name: '手动录入' }).click();
   await page.getByLabel('所属部门').selectOption('product');
   await expect(page.getByLabel('直接上级').locator('option')).toHaveCount(2);
   await page.getByLabel('直接上级').selectOption('admin');
@@ -141,14 +141,14 @@ test('部门经理可选跨部门公司负责人，管理员权限不等于业�
   await page.getByLabel('直接上级').selectOption('founder');await page.getByLabel('修改原因').fill('按实际汇报关系配置');
   await page.getByRole('button',{name:'保存并立即生效'}).click();expect(commands[0].managerId).toBe('founder');expect(commands[0].role).toBeUndefined();
 });
-test('员工详情展示完整脱敏资料，目录保持精简',async({page},info)=>{
+test('无档案权限时员工姓名仅进入编辑，目录保持精简',async({page},info)=>{
   await fixture(page);await login(page);await expect(page.getByRole('columnheader')).toHaveCount(6);
   await expect(page.locator('.employee-directory')).not.toContainText('13912345678');
   await page.getByRole('button',{name:'陈小雨',exact:true}).click();const detail=page.getByRole('dialog');
-  await expect(detail).toContainText('13912345678');await expect(detail).toContainText('31 岁');await expect(detail).toContainText('林管理员（总经理）');
-  await expect(detail).not.toContainText('11010519491231002X');await expect(detail.locator('input')).toHaveCount(0);
+  await expect(detail).not.toContainText('13912345678');
+  await expect(detail).not.toContainText('11010519491231002X');await expect(detail.getByLabel('员工姓名')).toHaveValue('陈小雨');
   await page.screenshot({path:`../output/admin-console/${info.project.name}-person-detail.png`,fullPage:true});
-  await page.getByRole('button',{name:'编辑资料',exact:true}).last().click();await expect(page.getByRole('heading',{name:'编辑员工资料'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'编辑员工资料'})).toBeVisible();
 });
 test('不同电脑尺寸及放大后的有效宽度下长资料不产生横向滚动',async({page})=>{
   await fixture(page,{longText:true});await login(page);
@@ -182,25 +182,18 @@ test('CRM 深链复用统一登录，认证前不读取客户', async ({ page })
 });
 
 
-test('员工目录进入文件页并保留目录条件',async({page},info)=>{
- await fixture(page);const queried:URL[]=[];
- await page.route('**/api/hr/**',route=>{const url=new URL(route.request().url());
-  if(url.pathname.endsWith('/me'))return route.fulfill({json:{admin:true,manage:true}});
-  if(url.pathname.endsWith('/employees'))return route.fulfill({json:[{id:'person',name:'陈小雨',duties:'客户沟通',status:'ACTIVE',contract_draft_version:1}]});
-  if(url.pathname.endsWith('/contracts')){queried.push(url);return route.fulfill({json:{items:[{id:'contract',title:'员工劳务合同',employee_name:'陈小雨',employee_id:'person',starts_on:'2026-01-01',ends_on:'2027-01-01'}],total:1}})}
-  if(url.pathname.endsWith('/contract-draft'))return route.fulfill({json:{employee_id:'person',version:1,fields:{employee:'陈小雨',work:'客户沟通'}}});
-  return route.fulfill({json:[]});
- });
- await page.route('**/api/profiles/person',r=>r.fulfill({json:{name:'陈小雨',phone:'13912345678',department:{name:'产品部'}}}));
+test('员工目录打开统一档案并保留目录条件',async({page},info)=>{
+ await fixture(page);
+ await page.route('**/api/hr/me',r=>r.fulfill({json:{admin:true,manage:true}}));
+ await page.route('**/api/admin/console/employees/person/archive',r=>r.fulfill({json:{employee,duties:'客户沟通',dutiesVersion:1,files:[{id:'basic',source:'BASIC',title:'员工基本信息表'}]}}));
  await login(page);await page.getByPlaceholder('搜索姓名、账号或手机号').fill('陈小雨');
- await page.getByRole('button',{name:'档案与合同',exact:true}).click();
- const panel=page.getByRole('main');await expect(page.getByRole('heading',{name:'陈小雨的文件'})).toBeVisible();
- await expect(panel.getByRole('button',{name:/^员工劳务合同\s*2026-01-01$/})).toBeVisible();expect(queried[0].searchParams.get('employeeId')).toBe('person');
- await page.getByRole('button',{name:'编辑与归档'}).click(); await page.getByRole('button',{name:'填写合同草稿'}).click();await expect(page.getByLabel('工作内容及地点')).toHaveValue('客户沟通');
+ await page.getByRole('button',{name:'查看档案',exact:true}).click();
+ const panel=page.getByRole('dialog',{name:'员工档案'});await expect(panel).toContainText('暂无归档合同');
+ await expect(panel.getByLabel('工作职责')).toHaveValue('客户沟通');
  await page.screenshot({path:`../output/frontend-feedback/employee-${info.project.name}.png`});
- await page.keyboard.press('Escape');await page.keyboard.press('Escape');await page.getByRole('button',{name:'员工管理',exact:true}).click();
+ await page.keyboard.press('Escape');
  await expect(page.getByPlaceholder('搜索姓名、账号或手机号')).toHaveValue('陈小雨');
  await expect(page.getByRole('link',{name:'客户修改审核',exact:true})).toHaveCount(0);
 });
 
-test('没有人事权限的管理员没有员工合同入口',async({page})=>{await fixture(page);await login(page);await expect(page.getByRole('button',{name:'档案与合同',exact:true})).toHaveCount(0);});
+test('没有人事权限的管理员没有员工合同入口',async({page})=>{await fixture(page);await login(page);await expect(page.getByRole('button',{name:/查看档案|录入合同/})).toHaveCount(0);});

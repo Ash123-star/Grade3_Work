@@ -1,0 +1,50 @@
+:root {
+  --bg-canvas:#f4f7f5;
+  --bg-ambient:radial-gradient(860px 380px at 88% -8%,rgba(13,148,136,.07),transparent 60%),radial-gradient(640px 360px at 10% 8%,rgba(25,116,86,.06),transparent 60%);
+  --surface-glass:rgba(255,255,255,.9);--surface-solid:#fff;--surface-subtle:#f8fbf9;
+  --border-subtle:rgba(30,82,62,.11);--border-focus:rgba(25,116,86,.36);
+  --shadow-card:0 8px 26px rgba(18,50,38,.05),0 0 0 1px var(--border-subtle);
+  --shadow-float:0 20px 44px rgba(14,42,32,.14);
+  --text-primary:#152721;--text-secondary:#4e645c;--text-muted:#80948c;
+  --brand-emerald:#197456;--brand-emerald-hover:#115840;
+  --brand-dark-card:linear-gradient(145deg,#132c24 0%,#174939 60%,#145e5b 100%);
+  --gemini-accent:linear-gradient(125deg,#167b5c 0%,#0d9488 55%,#4f46e5 100%);
+  --status-success-bg:#e8f7ef;--status-success-fg:#156c4e;
+  --status-warn-bg:#fff8eb;--status-warn-fg:#a65c0a;
+  --status-error-bg:#fff2f0;--status-error-fg:#b93829;
+  --radius-card:18px;--radius-control:10px;--radius-search:15px;
+  --ease-spring:cubic-bezier(.22,1,.36,1);--dur-fast:180ms;--dur-base:260ms;--dur-slow:420ms;
+}
+.workspace {color:var(--text-primary);font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.workspace :is(h1,h2,h3){letter-spacing:0;margin:0}
+.workspace h2 {font-size:17px}
+.workspace :is(button,.button),.intake-trigger {display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:14px;min-height:40px;padding:8px 14px}
+.workspace svg,.intake-trigger svg {width:18px;height:18px;flex:none}
+.workspace label {font-size:13px;margin:14px 0}
+.workspace :is(input,select,textarea):not([type=checkbox]) {font-size:14px;min-width:0;min-height:40px;padding:8px 12px}
+.workspace small {font-size:12px;color:var(--text-secondary);font-weight:400}
+.workspace .line {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.workspace .segment {display:inline-flex;background:#e7efea;border-radius:12px;padding:4px;gap:2px;max-width:100%}
+.workspace .segment button {background:transparent;border:0;font-weight:600;color:var(--text-secondary)}
+.workspace .segment button[aria-pressed=true] {background:#fff;color:var(--brand-emerald);box-shadow:0 2px 7px #143e3020}
+.workspace .panel {background:var(--surface-glass);box-shadow:var(--shadow-card);border-radius:var(--radius-card);padding:22px;min-width:0}
+.workspace .split {display:grid;grid-template-columns:370px minmax(0,1fr);align-items:start;gap:22px;margin-top:24px}
+.workspace .split>* {min-width:0;animation:appear var(--dur-slow) var(--ease-spring) backwards}
+.workspace .split>:last-child {animation-delay:70ms}
+.workspace .record {padding:17px 0;border-bottom:1px solid var(--border-subtle)}
+.workspace .record p {margin:6px 0;white-space:pre-wrap}
+.workspace .warning {color:var(--status-warn-fg);background:var(--status-warn-bg);padding:10px;border-radius:8px}
+.workspace .dropzone {display:flex;align-items:center;flex-direction:column;justify-content:center;text-align:center;width:100%;gap:10px;padding:32px 14px;background:var(--surface-subtle);border:1px dashed var(--border-focus);color:var(--brand-emerald);border-radius:14px}
+.workspace .dropzone:hover {background:var(--status-success-bg)}
+.workspace .dropzone svg {width:36px;height:36px}
+.workspace .meter {height:7px;background:#e0eae5;border-radius:6px;overflow:hidden;margin:16px 0}
+.workspace .meter i {display:block;height:100%;background:var(--gemini-accent);transition:width 650ms var(--ease-spring)}
+button.intake-trigger {background:var(--gemini-accent);color:white;border:0;font-weight:600}
+dialog.workspace {border:0;box-shadow:var(--shadow-float);padding:0;max-width:100%;background:var(--bg-ambient),var(--bg-canvas)}
+dialog.workspace::backdrop {backdrop-filter:blur(4px);background:#0f221e55}
+body:has(dialog.workspace[open]) {overflow:hidden}
+.workspace .toolbar {display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:white;padding:18px 22px;border-bottom:1px solid var(--border-subtle)}
+.workspace .toolbar>:first-child {margin-right:auto}
+@keyframes appear {from{opacity:0;transform:translateY(8px)}}
+@media(max-width:1100px){.workspace .split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.workspace .panel,.workspace .toolbar{padding:16px}.workspace .segment button{padding:6px 9px;font-size:13px}}

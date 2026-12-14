@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
+import {DocumentAdd,Plus} from '@element-plus/icons-vue';
 import {useRouter} from 'vue-router';
-import { nameError, phoneError } from './employee-input';
+import { ageFromIdCard, nameError, phoneError } from './employee-input';
 import EmployeeTree from './EmployeeTree.vue';
 import RoutingIncidents from './RoutingIncidents.vue';
 type Row = Record<string, any>;
@@ -14,6 +15,9 @@ const rows = ref<Row[]>([]), departments = ref<Row[]>([]), teams = ref<Row[]>([]
 const busy = ref(false), loading = ref(false), error = ref(''), notice = ref('');
 const search = ref(''), cursor = ref(0), nextCursor = ref(0), total = ref(0);
 const editor = ref(''), form = ref<Row>({}), detail = ref<Row | null>(null), decisionReason = ref(''), editingPending = ref(false);
+const Studio=defineAsyncComponent(()=>import('../hr/ContractIntakeStudio.vue'));
+const Archive=defineAsyncComponent(()=>import('../hr/EmployeeArchiveDrawer.vue'));
+const intake=ref(false),archiveId=ref('');
 const fieldErrors = ref<Record<string,string>>({});
 const positionName: Record<string,string> = { NONE:'普通岗位', GENERAL_MANAGER:'总经理', DEPUTY_GENERAL_MANAGER:'分管副总' };
 function managerLabel(row: Row): string { return row.manager_name ? `${row.manager_name}（${positionName[row.manager_business_position] && row.manager_business_position !== 'NONE' ? positionName[row.manager_business_position] : stateName[row.manager_role] || '管理人员'}）` : '未指定'; }
@@ -29,21 +33,6 @@ const availableManagers = computed(() => managers.value.filter(m => m.id !== for
   ? m.role === 'FOUNDER' || ['GENERAL_MANAGER','DEPUTY_GENERAL_MANAGER'].includes(m.business_position)
   : m.department_id === form.value.departmentId && (['LEADER','DIRECTOR','FOUNDER'].includes(m.role) || ['GENERAL_MANAGER','DEPUTY_GENERAL_MANAGER'].includes(m.business_position)))));
 function changeDepartment() { form.value.teamId = ''; form.value.managerId = ''; }
-function ageFromIdCard(value: unknown): number | null {
-  if (typeof value !== 'string') return null;
-  value=value.trim().toUpperCase();
-  if (!/^[0-9]{17}[0-9X]$/.test(value as string)) return null;
-  const weights=[7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2];
-  const card=value as string;
-  if(card[17]!=='10X98765432'[weights.reduce((sum,w,i)=>sum+Number(card[i])*w,0)%11]) return null;
-  const year=Number(card.slice(6,10)), month=Number(card.slice(10,12)), day=Number(card.slice(12,14));
-  const birth=new Date(Date.UTC(year,month-1,day));
-  if (birth.getUTCFullYear()!==year || birth.getUTCMonth()+1!==month || birth.getUTCDate()!==day) return null;
-  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(part=>[part.type,part.value]));
-  const nowYear=Number(parts.year),nowMonth=Number(parts.month),nowDay=Number(parts.day);
-  if(year<1900 || year>nowYear || year===nowYear && (month>nowMonth || month===nowMonth && day>nowDay)) return null;
-  return nowYear-year-(nowMonth<month || nowMonth===month && nowDay<day ? 1 : 0);
-}
 const lifetime=new AbortController();
 onBeforeUnmount(()=>{generation++;pageGeneration++;lifetime.abort()});
 async function api(path: string, method = 'GET', body?: Row): Promise<any> {
@@ -100,8 +89,15 @@ async function openEditor(type: string, row?: Row) {
   await nextTick(); document.querySelector<HTMLInputElement>('.drawer input')?.focus();
 }
 function closeEditor() { if (busy.value) return; editor.value = ''; form.value = {}; detail.value = null; fieldErrors.value = {}; error.value = ''; }
-async function viewEmployee(row: Row) { detail.value = row; editor.value = 'person'; fieldErrors.value = {}; error.value = ''; await nextTick(); document.querySelector<HTMLElement>('.drawer button')?.focus(); }
-function files(row:Row,kind:string){closeEditor();void router.push({name:'employee-files',params:{employeeId:row.id},query:{tab:kind,search:search.value,department:departmentFilter.value,view:employeeView.value}});}
+function viewEmployee(row:Row){if(props.hrEnabled)archiveId.value=row.id;else void openEditor('employee',row)}
+function closeArchive(){
+  archiveId.value='';
+  const route=router.currentRoute.value;
+  if(route.query.archive)void router.replace({query:{...route.query,archive:undefined,tab:undefined}});
+}
+function committed(count:number){
+  intake.value=false;notice.value=`已录入 ${count} 份合同`;void load(cursor.value);
+}
 function changePosition() { form.value.managerId = ''; }
 function keepDialogFocus(event: KeyboardEvent) {
   if (event.key !== 'Tab') return;
@@ -145,14 +141,26 @@ function decide(approve: boolean) { void run(async () => {
   const result = await api(`/api/admin/console/reviews/${encodeURIComponent(detail.value!.id)}/decision`, 'POST', { approve, reason: decisionReason.value, expectedVersion: detail.value!.expected_version });
   detail.value = result; notice.value = approve ? '审核已通过' : '申请已驳回'; await load(cursor.value);
 }); }
-onMounted(() => {search.value=String(router.currentRoute.value.query.search||'');void run(enter);});
+onMounted(() => {
+  const query=router.currentRoute.value.query;
+  search.value=String(query.search||'');
+  if(props.section==='employees'&&props.hrEnabled&&typeof query.archive==='string')archiveId.value=query.archive;
+  void run(enter);
+});
 </script>
 
 <template>
   <div class="admin-app">
       <main :aria-busy="loading">
         <section class="page-content">
-          <div class="page-heading"><h1>{{ titles[tab] }}</h1><div class="heading-actions"><RouterLink v-if="tab==='employees'&&hrEnabled" class="contracts-link" to="/employees/contracts">合同归档与提醒</RouterLink><button v-if="tab === 'employees' || tab === 'priorities'" class="primary" :disabled="busy" @click="openEditor(tab === 'employees' ? 'create' : 'priority')">＋ {{ tab === 'employees' ? '录入员工并开通账号' : '新增重要事项' }}</button></div></div>
+          <div class="page-heading"><h1>{{ titles[tab] }}</h1><div class="heading-actions">
+            <template v-if="tab==='employees'">
+              <RouterLink v-if="hrEnabled" class="contracts-link" to="/employees/contracts">合同归档与提醒</RouterLink>
+              <button :disabled="busy" @click="openEditor('create')"><Plus width="16"/> 手动录入</button>
+              <button v-if="hrEnabled" class="intake-trigger" :disabled="busy" @click="intake=true"><DocumentAdd/>录入合同</button>
+            </template>
+            <button v-if="tab==='priorities'" class="primary" :disabled="busy" @click="openEditor('priority')">＋ 新增重要事项</button>
+          </div></div>
           <div v-if="tab === 'reviews'" class="panel-toolbar" aria-label="审核视图">
             <button :aria-pressed="!showIncidents" @click="showIncidents=false">审核待办</button>
             <button :aria-pressed="showIncidents" @click="showIncidents=true">待分派 / 配置异常</button>
@@ -171,7 +179,7 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
                   <td data-label="角色 / 职位">{{ stateName[row.role] || row.role }}<small v-if="row.business_position && row.business_position !== 'NONE'" class="cell-note">{{ positionName[row.business_position] }}</small></td>
                   <td data-label="直属上级">{{ managerLabel(row) }}</td>
                   <td data-label="账号状态"><span class="badge" :class="{ inactive: row.status !== 'ACTIVE' }">{{ stateName[row.status] || row.status }}</span><small v-if="row.must_change_password" class="cell-note">首次登录待改密</small><small v-if="row.status === 'PENDING'" class="cell-note">编辑资料可确认启用</small></td>
-                  <td data-label="操作" class="employee-actions"><button class="text-button" :disabled="busy" @click="viewEmployee(row)">查看详情</button><button class="text-button" :disabled="busy" @click="openEditor('employee', row)">编辑资料</button><button v-if="hrEnabled" class="text-button" :disabled="busy" @click="files(row,'profile')">档案与合同</button><span v-if="nameError(row.name)" class="field-error">姓名待核实，请编辑更正</span></td>
+                  <td data-label="操作" class="employee-actions"><button class="text-button" :disabled="busy" @click="viewEmployee(row)">{{hrEnabled?'查看档案':'编辑资料'}}</button><span v-if="nameError(row.name)" class="field-error">姓名待核实，请编辑更正</span></td>
                 </template>
                 <template v-else-if="tab === 'priorities'"><td class="title-cell"><strong>{{ row.title }}</strong><small>{{ row.body?.text }}</small></td><td><button class="text-button" :disabled="busy" @click="openEditor('priority', row)">编辑事项</button></td></template>
                 <template v-else-if="tab === 'history'"><td>{{ auditName[row.type] || row.type }}</td><td>{{ row.target_name }}</td><td>{{ row.actor_name || '—' }}</td><td>{{ row.reason }}</td><td>{{ row.created_at ? new Date(row.created_at).toLocaleString('zh-CN') : '—' }}</td><td><button class="text-button" :disabled="busy" @click="viewAudit(row)">查看详情</button></td></template>
@@ -181,9 +189,11 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
           </template>
         </section>
       </main>
-      <div v-if="editor" class="drawer-shade" @click.self="closeEditor" @keydown.esc="closeEditor" @keydown="keepDialogFocus"><section class="drawer" role="dialog" aria-modal="true" aria-labelledby="editor-title"><div class="drawer-heading"><div><p class="eyebrow">{{ editor === 'create' ? 'NEW EMPLOYEE' : 'MANAGE' }}</p><h2 id="editor-title">{{ editor === 'create' ? '录入员工并开通账号' : editor === 'employee' ? '编辑员工资料' : editor === 'priority' ? '维护公司重要事项' : editor === 'person' ? '员工详情' : editor === 'audit' ? '管理员操作详情' : '修改申请详情' }}</h2></div><button aria-label="关闭面板" :disabled="busy" @click="closeEditor">×</button></div>
+      <Studio v-if="intake" :token="token" :departments="departments" :teams="teams" :managers="managers" @denied="emit('denied',$event)" @close="intake=false" @committed="committed"/>
+      <Archive v-if="archiveId" :employee-id="archiveId" :token="token" @denied="emit('denied',$event)" @close="closeArchive" @edit="row=>{closeArchive();openEditor('employee',row)}"/>
+      <div v-if="editor" class="drawer-shade" @click.self="closeEditor" @keydown.esc="closeEditor" @keydown="keepDialogFocus"><section class="drawer" role="dialog" aria-modal="true" aria-labelledby="editor-title"><div class="drawer-heading"><div><h2 id="editor-title">{{ editor === 'create' ? '录入员工并开通账号' : editor === 'employee' ? '编辑员工资料' : editor === 'priority' ? '维护公司重要事项' : editor === 'audit' ? '管理员操作详情' : '修改申请详情' }}</h2></div><button aria-label="关闭面板" :disabled="busy" @click="closeEditor">×</button></div>
         <p v-if="error" role="alert" class="alert error">{{ error }}</p>
-        <form v-if="editor !== 'review' && editor !== 'audit' && editor !== 'person'" @submit.prevent="save"><template v-if="editor === 'create'"><label>员工姓名<input v-model="form.name" aria-label="员工姓名" required :aria-invalid="!!fieldErrors.name" aria-describedby="name-error" @input="delete fieldErrors.name" autocomplete="off"></label><label>登录账号<input v-model="form.account" :aria-invalid="!!fieldErrors.account" aria-describedby="account-error" @input="delete fieldErrors.account" required pattern="[a-zA-Z0-9_.\-]{3,64}" maxlength="64" autocomplete="off" placeholder="3–64位字母、数字或 _ . -"></label><p v-if="fieldErrors.account" id="account-error" class="field-error">{{ fieldErrors.account }}</p><label>手机号<input v-model="form.phone" :aria-invalid="!!fieldErrors.phone" aria-describedby="phone-error" @input="delete fieldErrors.phone" type="tel" required maxlength="11"></label><p v-if="fieldErrors.phone" id="phone-error" class="field-error">{{ fieldErrors.phone }}</p><label>初始密码<input v-model="form.password" type="password" required minlength="12" autocomplete="new-password"></label><p class="muted">至少12个字符，不超过72字节。请通过安全渠道交给员工，首次登录须改密。</p></template>
+        <form v-if="editor !== 'review' && editor !== 'audit'" @submit.prevent="save"><template v-if="editor === 'create'"><label>员工姓名<input v-model="form.name" aria-label="员工姓名" required :aria-invalid="!!fieldErrors.name" aria-describedby="name-error" @input="delete fieldErrors.name" autocomplete="off"></label><label>登录账号<input v-model="form.account" :aria-invalid="!!fieldErrors.account" aria-describedby="account-error" @input="delete fieldErrors.account" required pattern="[a-zA-Z0-9_.\-]{3,64}" maxlength="64" autocomplete="off" placeholder="3–64位字母、数字或 _ . -"></label><p v-if="fieldErrors.account" id="account-error" class="field-error">{{ fieldErrors.account }}</p><label>手机号<input v-model="form.phone" :aria-invalid="!!fieldErrors.phone" aria-describedby="phone-error" @input="delete fieldErrors.phone" type="tel" required maxlength="11"></label><p v-if="fieldErrors.phone" id="phone-error" class="field-error">{{ fieldErrors.phone }}</p><label>初始密码<input v-model="form.password" type="password" required minlength="12" autocomplete="new-password"></label><p class="muted">至少12个字符，不超过72字节。请通过安全渠道交给员工，首次登录须改密。</p></template>
           <p v-if="fieldErrors.name" id="name-error" class="field-error">{{ fieldErrors.name }}</p><p v-if="editor === 'create' || editor === 'employee'" class="muted">姓名2–50个字符，支持汉字、字母和姓名内部的 ·、空格、连字符或撇号。</p>
           <label v-if="editor === 'employee'">员工姓名<input v-model="form.name" aria-label="员工姓名" required :aria-invalid="!!fieldErrors.name" aria-describedby="name-error" @input="delete fieldErrors.name"></label>
           <label v-if="editor === 'create' || editor === 'employee'">性别<select v-model="form.gender" :required="editor === 'create'"><option value="" disabled>请选择性别</option><option value="男">男</option><option value="女">女</option></select></label>
@@ -199,16 +209,6 @@ onMounted(() => {search.value=String(router.currentRoute.value.query.search||'')
           <label v-if="editor !== 'create'">修改原因<textarea v-model="form.reason" required rows="3" maxlength="2000" placeholder="请说明此次修改的原因"></textarea></label>
           <div class="form-actions"><button type="button" :disabled="busy" @click="closeEditor">取消</button><button class="primary" :disabled="busy">{{ busy ? '正在提交…' : editor === 'create' ? '开通员工账号' : '保存并立即生效' }}</button></div>
         </form>
-        <div v-else-if="editor === 'person' && detail" class="employee-detail">
-          <p class="muted">员工基本资料与组织关系</p><dl>
-            <dt>姓名</dt><dd>{{ detail.name }}</dd><dt>登录账号</dt><dd>{{ detail.account }}</dd>
-            <dt>手机号</dt><dd>{{ detail.phone }}</dd><dt>性别</dt><dd>{{ detail.gender || '未录入' }}</dd>
-            <dt>身份证号</dt><dd>{{ detail.has_id_card ? '已录入' : '未录入' }}</dd><dt>年龄</dt><dd>{{ detail.age == null ? '未录入' : `${detail.age} 岁` }}</dd>
-            <dt>部门</dt><dd>{{ detail.department || '未分配' }}</dd><dt>组</dt><dd>{{ detail.team_name || '未分配' }}</dd>
-            <dt>系统角色</dt><dd>{{ stateName[detail.role] || detail.role }}</dd><dt>业务职位</dt><dd>{{ positionName[detail.business_position || 'NONE'] }}</dd>
-            <dt>直属上级</dt><dd>{{ managerLabel(detail) }}</dd><dt>账号状态</dt><dd>{{ stateName[detail.status] || detail.status }}</dd>
-          </dl><div class="form-actions"><button type="button" @click="closeEditor">关闭</button><button v-if="hrEnabled" @click="files(detail,'profile')">档案</button><button v-if="hrEnabled" @click="files(detail,'contracts')">合同</button><button class="primary" @click="openEditor('employee', detail)">编辑资料</button></div>
-        </div>
         <div v-else-if="editor === 'audit' && detail" class="review-detail"><p>操作：{{ auditName[detail.type] || detail.type }}</p><p>对象：{{ detail.target_name }}</p><p>管理员：{{ detail.actor_name || '—' }}</p><p>原因：{{ detail.reason }}</p><h3>修改前</h3><dl><template v-for="(value, key) in detail.before_value" :key="key"><dt>{{ auditFieldName[String(key)] || key }}</dt><dd>{{ auditValue(String(key), value) }}</dd></template></dl><p v-if="!Object.keys(detail.before_value || {}).length" class="muted">新建记录，无修改前内容</p><h3>修改后</h3><dl><template v-for="(value, key) in detail.after_value" :key="key"><dt>{{ auditFieldName[String(key)] || key }}</dt><dd>{{ auditValue(String(key), value) }}</dd></template></dl></div>
         <div v-else-if="detail" class="review-detail"><p>申请人：{{ detail.applicant_name }}</p><p>状态：{{ stateName[detail.status] || detail.status }}</p><p>原因：{{ detail.reason }}</p><p v-if="detail.stale" class="alert error">员工资料已更新（申请时版本 {{ detail.expected_version }}，当前版本 {{ detail.target_version }}），此旧申请不能通过。请在员工目录编辑并启用，旧申请会自动关闭。</p><button v-if="detail.stale && detail.kind === 'MEMBERSHIP'" @click="handleStaleMembership">到员工目录处理</button><h3>拟修改内容</h3><dl><template v-for="(value, key) in detail.candidate" :key="key"><dt>{{ ({ name:'姓名',departmentId:'部门',teamId:'组',managerId:'直接上级',businessPosition:'业务职位',title:'事项名称',text:'说明',pinned:'置顶',archived:'撤下',position:'排序',status:'账号状态',role:'角色' } as Record<string,string>)[key] || key }}</dt><dd>{{ String(key) === 'departmentId' ? departments.find(d => d.id === value)?.name || value : String(key) === 'teamId' ? teams.find(t => t.id === value)?.name || '未分配' : String(key) === 'managerId' ? managers.find(m => m.id === value)?.name || '未指定' : stateName[String(value)] || String(value ?? '—') }}</dd></template></dl><h3>审核记录</h3><p v-if="!detail.steps?.length" class="muted">尚未分配有效审核人；请配置另一名具有审核资格的人员。申请人不能自审。</p><p v-for="step in detail.steps" :key="step.id">{{ step.reviewer_name || '审核人' }} · {{ stateName[step.state] || step.state }} {{ step.reason }}</p><template v-if="canDecide"><label>审核意见<textarea v-model="decisionReason" rows="3" maxlength="2000" placeholder="驳回时必填"></textarea></label><div class="form-actions"><button :disabled="busy" @click="decide(false)">驳回申请</button><button class="primary" :disabled="busy" @click="decide(true)">通过审核</button></div></template></div>
       </section></div>

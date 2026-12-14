@@ -7,6 +7,10 @@ export const orderStatuses = {
   PARTIALLY_REFUNDED: '部分退款',
 };
 export const memberStatuses = { ACTIVE: '有效', EXPIRED: '已到期', DISABLED: '已停用' };
+export function money(value: string | number) {
+  const [integer, fraction=''] = String(value).split('.');
+  return '¥' + integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + fraction.padEnd(2,'0');
+}
 
 export interface Counts { applied: number; unchanged: number; stale: number }
 export interface Receipt {

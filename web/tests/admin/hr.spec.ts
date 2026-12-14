@@ -60,7 +60,22 @@ test('旧人事入口跳转但不向非指定管理员加载私有数据',async(
  await expect(page.getByRole('alert')).toHaveText('仅管理账号可以访问员工档案');
  await expect(page.getByLabel('工作职责')).toHaveCount(0);expect(privateRequests).toEqual([]);
 });
-test('未授权账号收到拒绝反馈',async({page})=>{await page.route('**/api/**',async route=>{if(route.request().url().endsWith('/auth/me'))await route.fulfill({json:{...identity,role:'EMPLOYEE'}});else if(route.request().url().endsWith('/auth/login'))await route.fulfill({json:{token:'test'}});else await route.fulfill({status:403,json:{message:'无权访问'}});});await page.goto('/hr');await page.getByLabel('账号',{exact:true}).fill('employee');await page.getByLabel('登录密码',{exact:true}).fill('test');await page.getByRole('button',{name:'登录'}).click();await expect(page.getByRole('alert')).toHaveText('无权访问');await expect(page.getByRole('heading',{name:'已归档合同'})).toHaveCount(0);});
+test('未授权员工被引导至移动端且不发出人事请求',async({page})=>{
+ const privateRequests:string[]=[];
+ await page.route('**/api/**',route=>{
+   const path=new URL(route.request().url()).pathname;
+   if(path==='/api/auth/me')return route.fulfill({json:{...identity,role:'EMPLOYEE'}});
+   if(path==='/api/auth/login')return route.fulfill({json:{token:'test'}});
+   privateRequests.push(path);return route.fulfill({status:403,json:{message:'无权访问'}});
+ });
+ await page.goto('/hr');
+ await page.getByLabel('账号',{exact:true}).fill('employee');
+ await page.getByLabel('登录密码',{exact:true}).fill('test');
+ await page.getByRole('button',{name:'登录'}).click();
+ await expect(page.getByRole('heading',{name:'请使用移动端访问'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'已归档合同'})).toHaveCount(0);
+ expect(privateRequests).toEqual([]);
+});
 
 test('首次登录可改密，刷新与原密码错误不提前读取人事数据', async ({ page }) => {
   const initialPassword = 'initial-password';
