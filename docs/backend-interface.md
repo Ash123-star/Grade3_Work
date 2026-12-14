@@ -69,7 +69,7 @@ Web 管理后台的「商城经营」栏目对应 `/commerce`，也可用该地�
 | `GET /api/commerce/overview` | 订单共用筛选 | `orderCount,groups[]`，分组为 `status,currency,orderCount,amount` |
 | `GET /api/commerce/orders` | 订单共用筛选及分页 | `items,total,nextCursor`；每条含 `externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt,importId,sourceRow` |
 | `GET /api/commerce/orders/export` | 订单共用筛选及format=xlsx/csv，不分页 | 当前公司ACTIVE ADMIN且已改密；最多2000条，超限400 EXPORT_TOO_LARGE；文件no-store，无版本/幂等参数。原始订单金额按币种保留，不是退款/实收金额 |
-| `GET /api/commerce/imports/template` | `format=xlsx`（默认）或 `csv` | 有效管理员；返回《资料》七列表格及示例行 |
+| `GET /api/commerce/imports/template` | `format=xlsx`（默认）或 `csv` | 有效管理员；返回《商城订单导入模板》，XLSX 工作表名为“资料”。示例为 100.00 元已支付访客订单，会员编号和源更新时间留空。预检跳过访客行（`GUEST_ORDER`），不计入会员额度。 |
 | `POST /api/commerce/imports/sheets/preview` | multipart `file`；XLSX/UTF-8 CSV，≤5 MiB、≤500 行 | 返回 `id,filename,rows,summary,skippedDetails,customerAccumulations`，不写正式订单 |
 | `POST /api/commerce/imports/sheets/{id}/confirm` | `{skipInvalid}`；必填 `Idempotency-Key`，限上传人本人 | 预检 30 分钟有效；事务内重验，未允许跳过问题行或全部无效 400，过期 409、不可见 404；返回 `importId,applied,unchanged,skipped` 及报告 |
 | `GET /api/commerce/imports/sheets/{id}/skipped-export` | `format=xlsx` 或 `csv` | 本人有效预检的问题行、原值、行号、列与原因 |

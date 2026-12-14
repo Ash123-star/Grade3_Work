@@ -18,7 +18,7 @@ async function run(action:()=>Promise<void>){
 }
 function download(problems=false){
   const path=problems?`/imports/sheets/${id.value}/skipped-export`:'/imports/template';
-  void run(()=>downloadCommerce(path,problems?'问题行.xlsx':'资料.xlsx',{format:'xlsx'},ctrl.signal));
+  void run(()=>downloadCommerce(path,problems?'问题行.xlsx':'商城订单导入模板.xlsx',{format:'xlsx'},ctrl.signal));
 }
 function preview(files?:FileList|null){
   if(!files?.length)return;
@@ -43,11 +43,12 @@ function confirm(){
 <template>
   <div class="split" :aria-busy="busy">
     <section class="panel">
-      <div class="line"><h2>订单导入</h2><button class="text-button" :disabled="busy" @click="download()"><Download/>下载《资料》模板</button></div>
+      <div class="line"><h2>订单导入</h2><button class="text-button" :disabled="busy" @click="download()"><Download/>下载商城订单导入模板</button></div>
       <input hidden ref="input" type="file" accept=".xlsx,.csv" @change="preview(input?.files)">
       <button class="dropzone" :disabled="busy" @click="input?.click()" @dragover.prevent @drop.prevent="preview($event.dataTransfer?.files)">
-        <UploadFilled/><b>{{name||'选择或拖入文件'}}</b><small>《资料》七列 · XLSX / CSV · ≤ 5 MiB</small>
+        <UploadFilled/><b>{{name||'选择或拖入文件'}}</b><small>商城订单 · XLSX / CSV · ≤ 5 MiB</small>
       </button>
+      <small>会员编号留空的订单视为访客订单，不计入会员额度。</small>
       <p v-if="busy" role="status">正在处理…</p>
       <p v-if="error" role="alert" class="alert error">{{error}}</p>
       <template v-if="summary">
