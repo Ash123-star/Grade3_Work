@@ -9,7 +9,7 @@ import cn.workpanel.*;import cn.workpanel.module.organization.application.*;impo
  public HrController(HrService service,ContractReminders reminders,HrAccess access){this.service=service;this.reminders=reminders;this.access=access;}
  /** 查询管理账号本人最新100条合同提醒，实时授权且只读幂等。 */
  @GetMapping("/reminders") @io.swagger.v3.oas.annotations.Operation(operationId="hr_reminders") public Object reminders(HttpServletRequest r){return service.reminders(Actor.current(r));}
- /** 查询管理账号能力，非指定账号403，幂等。 */
+ /** 查询管理账号能力，非有效管理员403，幂等。 */
  @GetMapping("/me") @io.swagger.v3.oas.annotations.Operation(operationId="hr_me") public Object me(HttpServletRequest r){return service.me(Actor.current(r));}
  /** 管理账号最小员工目录，不含身份证/手机号；幂等。 */
  @GetMapping("/employees") @io.swagger.v3.oas.annotations.Operation(operationId="hr_employees") public Object employees(HttpServletRequest r,@RequestParam(defaultValue="0")int cursor,@RequestParam(defaultValue="100")int limit){return service.people(Actor.current(r),cursor,limit);}
@@ -18,7 +18,7 @@ import cn.workpanel.*;import cn.workpanel.module.organization.application.*;impo
  /** 更新职责，duties/version必填；非法400、旧版本409。 */
  @PutMapping("/employees/{id}/duties") @io.swagger.v3.oas.annotations.Operation(operationId="hr_duties") public Object duties(HttpServletRequest r,@PathVariable String id,@RequestBody Map<String,Object>b){service.duties(Actor.current(r),id,b);return Map.of("ok",true);}
  /** 分页查询，cursor>=0/limit1..100，幂等，不含附件正文。 */
- @GetMapping("/contracts") @io.swagger.v3.oas.annotations.Operation(operationId="hr_list",summary="分页查询员工合同",description="仅指定人事管理账号；employeeId 可选，计数及列表均按同公司员工过滤；无写入版本或幂等键；400 参数错误，403 无权限。") public Object list(HttpServletRequest r,@RequestParam(defaultValue="")String employeeId,@RequestParam(defaultValue="0")int cursor,@RequestParam(defaultValue="20")int limit){return service.list(Actor.current(r),employeeId,cursor,limit);}
+ @GetMapping("/contracts") @io.swagger.v3.oas.annotations.Operation(operationId="hr_list",summary="分页查询员工合同",description="仅有效管理员；employeeId 可选，计数及列表均按同公司员工过滤；无写入版本或幂等键；400 参数错误，403 无权限。") public Object list(HttpServletRequest r,@RequestParam(defaultValue="")String employeeId,@RequestParam(defaultValue="0")int cursor,@RequestParam(defaultValue="20")int limit){return service.list(Actor.current(r),employeeId,cursor,limit);}
  /** 合同详情及历史接收人字段；幂等，跨公司对象404。 */
  @GetMapping("/contracts/{id}") @io.swagger.v3.oas.annotations.Operation(operationId="hr_get") public Object get(HttpServletRequest r,@PathVariable String id){return service.get(Actor.current(r),id);}
  /** 查询不可修改的合同历史版本；跨公司对象404，只读幂等。 */

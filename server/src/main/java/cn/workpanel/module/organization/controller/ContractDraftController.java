@@ -27,7 +27,7 @@ public class ContractDraftController {
     }
 
     /** 将填写完整的 DRAFT 锁定为 PENDING_SIGNATURE，生成同版本 DOCX/PDF 并返回附件 ID。
-     * 仅指定管理账号；version 必填，旧版本409、条款不完整400、已锁定409。
+     * 仅有效管理员；version 必填，旧版本409、条款不完整400、已锁定409。
      * 生成或存储失败返回 5xx 且状态保持 DRAFT，记录 attempts/error；同版本可安全重试。 */
     @PostMapping("/submit") @Operation(operationId="hr_submit_contract_draft")
     public Object submit(HttpServletRequest r, @PathVariable String employee, @RequestBody Map<String,Object> body) {
@@ -42,7 +42,7 @@ public class ContractDraftController {
     }
 
     /** 已签合同终止；reason 必填≤500字，effectiveOn 可省略（上海今天）。
-     * 仅指定管理账号；version 必填，旧版本409、状态不符409；终止后到期提醒停止，历史归档保留。 */
+     * 仅有效管理员；version 必填，旧版本409、状态不符409；终止后到期提醒停止，历史归档保留。 */
     @PostMapping("/terminate") @Operation(operationId="hr_terminate_contract_draft")
     public Object terminate(HttpServletRequest r, @PathVariable String employee, @RequestBody Map<String,Object> body) {
         return drafts.terminate(Actor.current(r), employee, body);

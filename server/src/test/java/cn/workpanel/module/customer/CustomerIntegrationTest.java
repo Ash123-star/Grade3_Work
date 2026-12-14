@@ -369,7 +369,10 @@ class CustomerIntegrationTest {
         String id=call(202,"POST",path+"/access-requests","employee",body,"locked-access").path("reviewId").asText();
         long alerts=db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='REVIEW_UNASSIGNED'",id);
         assertTrue(alerts>0);
-        for (String who:List.of("actualAdmin","admin","employee"))
+        var incidents=call(200,"GET","/reviews/routing-incidents","actualAdmin",null,null);
+        assertEquals(id,incidents.at("/items/0/id").asText());
+        assertFalse(incidents.at("/items/0").has("candidate"));
+        for (String who:List.of("admin","employee"))
             call(403,"GET","/reviews/routing-incidents",who,null,null);
 
         var pool=Executors.newSingleThreadExecutor();

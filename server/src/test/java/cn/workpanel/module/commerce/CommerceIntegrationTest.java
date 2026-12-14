@@ -29,14 +29,6 @@ import static org.junit.jupiter.api.Assertions.*;
         "app.admin-phone=13900000001", "app.deepseek-key=local-mock-only", "app.jobs-enabled=false"
 })
 class CommerceIntegrationTest {
-    private static final String SOURCE_ACCOUNT="member-source-"+Db.id();
-    @org.springframework.boot.test.context.TestConfiguration
-    static class SourceAccountConfig {
-        @org.springframework.context.annotation.Bean @org.springframework.context.annotation.Primary
-        cn.workpanel.shared.application.DesignatedAdministrator designatedSourceAdmin(Db db){
-            return new cn.workpanel.module.organization.infrastructure.HrAdministrator(db,SOURCE_ACCOUNT);
-        }
-    }
     @LocalServerPort int port;
     @Autowired Db db;
     @Autowired ObjectMapper json;
@@ -246,11 +238,10 @@ class CommerceIntegrationTest {
         return order+","+ref+",已支付,CNY,"+amount+","+ORDERED+",\n";
     }
     @Test void spreadsheetPreviewIsReadOnlyAndConfirmRechecksScopeAndProblems() throws Exception {
-        get(403,"/commerce/imports/template",admin);
+        get(403,"/commerce/imports/template",employee);
         String customer=createCustomer(admin);
         call(200,"PUT","/customers/"+customer+"/membership",admin,Map.of("mallMemberId","ref","version",0));
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,userId(admin));
-        try {
+        {
         for(String format:List.of("xlsx","csv")){
             var template=http.send(request("/commerce/imports/template?format="+format,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(200,template.statusCode());
@@ -275,8 +266,8 @@ class CommerceIntegrationTest {
         get(403,export,employee);
         var file=http.send(request(export,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(200,file.statusCode());assertEquals(4,cn.workpanel.shared.application.SpreadsheetFiles.read("errors.csv",file.body()).size());
-        confirmOrders(403,id,otherAdmin,true,"foreign-company");
-        confirmOrders(403,id,user(company,"ADMIN","ACTIVE",false),true,"foreign-actor");
+        confirmOrders(404,id,otherAdmin,true,"foreign-company");
+        confirmOrders(404,id,user(company,"ADMIN","ACTIVE",false),true,"foreign-actor");
         confirmOrders(400,id,admin,false,"reject-problems");
         var receipt=confirmOrders(200,id,admin,true,"skip-problems");
         assertEquals(2,receipt.path("applied").asInt());
@@ -290,7 +281,7 @@ class CommerceIntegrationTest {
         previewOrders(200,admin,csv);
         assertTrue(confirmOrders(409,expired,admin,true,"expired").toString().contains("IMPORT_EXPIRED"));
         previewOrders(413,admin,HEADER+"x".repeat(5*1024*1024));
-        } finally {db.update("UPDATE users SET account=id WHERE id=?",userId(admin));}
+        }
     }
 
     @Test void sheetResolvesPriorityWithoutBindingVisitorsOrAmbiguousNames()throws Exception{
@@ -298,8 +289,7 @@ class CommerceIntegrationTest {
         String phone="13600001234";
         db.update("UPDATE customers SET phone=?,name='唯一姓名' WHERE id=?",phone,c);
         call(200,"PUT","/customers/"+a+"/membership",admin,Map.of("mallMemberId",b,"version",0));
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,userId(admin));
-        try{
+        {
             String bad=HEADER+sheetRow("visitor","","1")+sheetRow("dup","商城联调客户","1")
                 +sheetRow("foreign",foreign,"1")+sheetRow("usd",a,"1").replace("CNY","USD");
             var invalid=previewOrders(200,admin,bad);
@@ -314,15 +304,14 @@ class CommerceIntegrationTest {
             var result=confirmOrders(200,report.path("id").asText(),admin,true,"recheck");
             assertEquals(3,result.path("applied").asInt());
             assertEquals(1,db.count("SELECT count(*) FROM customer_memberships WHERE company_id=?",company));
-        }finally{db.update("UPDATE users SET account=id WHERE id=?",userId(admin));}
+        }
     }
 
     @Test void feedbackCanExceedQuotaButDoesNotDoubleCharge()throws Exception{
         String root="/commerce/member-value-audit/accounts/",a=createCustomer(admin),b=createCustomer(admin),foreign=createCustomer(otherAdmin);
         String path=root+a+"/activities";
         var body=Map.of("title","服务反馈","amount","12.00","businessAt",ORDERED);
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,userId(admin));
-        try{
+        {
             decode(409,http.send(jsonCommand(root+b+"/activities",admin,body,"unbooked"),HttpResponse.BodyHandlers.ofString()));
             decode(404,http.send(jsonCommand(root+foreign+"/activities",admin,body,"foreign"),HttpResponse.BodyHandlers.ofString()));
             decode(403,http.send(jsonCommand(path,employee,body,"forbidden"),HttpResponse.BodyHandlers.ofString()));
@@ -340,25 +329,24 @@ class CommerceIntegrationTest {
             assertEquals("0.00",detail.at("/ledger/remaining").asText());
             assertEquals(2,detail.path("totalActivities").asInt());
             assertEquals(1,detail.path("nextCursor").asInt());
-        }finally{db.update("UPDATE users SET account=id WHERE id=?",userId(admin));}
+        }
     }
 
     private JsonNode previewOrders(int status,String token,String csv)throws Exception{
         return previewSheet(status,token,csv,"orders");
     }
 
-    @Test void memberSourcePreviewRequiresDesignatedAdminAndNeverWritesBusinessRows() throws Exception {
+    @Test void memberSourcePreviewRequiresActiveAdminAndNeverWritesBusinessRows() throws Exception {
         String root="/commerce/imports/member-orders";
         String header=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS);
         String row="1,同名,2026/1/2,,2000,1,0,000001,代收人,13912345678,合成私有地址,00002,,00003,会员,10000,10000,已完成,已支付,2026-1-2 9:00";
         String csv=header+"\n"+row+"\n"+row;
-        for(String who:List.of(admin,employee,otherAdmin)){
+        for(String who:List.of(initialPassword,employee)){
             get(403,root+"/template",who);
             previewSheet(403,who,csv,"member-orders");
         }
         get(401,root+"/template",null);
-        db.update("UPDATE users SET account=? WHERE id=(SELECT user_id FROM sessions WHERE token_hash=?)",SOURCE_ACCOUNT,Db.hash(admin));
-        try {
+        {
             var template=http.send(request(root+"/template?format=csv",admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(200,template.statusCode());
             assertTrue(template.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
@@ -376,8 +364,6 @@ class CommerceIntegrationTest {
             previewSheet(400,admin,"订单编号\n1","member-orders");
             for(String table:List.of("commerce_imports","commerce_members","commerce_orders","customers"))
                 assertEquals(0,db.count("SELECT count(*) FROM "+table+" WHERE company_id=?",company),table);
-        } finally {
-            db.update("UPDATE users SET account='commerce-'||id WHERE account=?",SOURCE_ACCOUNT);
         }
     }
 
@@ -418,9 +404,9 @@ class CommerceIntegrationTest {
         call(200,"PUT","/customers/"+first+"/membership",admin,Map.of("mallMemberId","amount-first","version",0));
         call(200,"PUT","/customers/"+legacy+"/membership",admin,Map.of("mallMemberId","legacy-100%","version",0));
         call(200,"PUT","/customers/"+foreign+"/membership",otherAdmin,Map.of("mallMemberId","foreign-only","version",0));
-        get(403,path,admin);get(403,path,employee);get(403,path,otherAdmin);get(403,path,initialPassword);
-        String adminId=userId(admin);db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
-        try {
+        get(400,path,admin);get(403,path,employee);get(400,path,otherAdmin);get(403,path,initialPassword);
+        String adminId=userId(admin);
+        {
             String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
                 +"\n1,合成客户,2020/1/1,,20.05,0,0,001,,,,,,,会员,100.10,100.10,已完成,已支付,2020/1/1";
             importValue(200,admin,"/commerce/member-value/"+first,csv,Map.of("completeHistory",true,"cutoffNote","完整历史","orders",List.of(Map.of("orderNo","001","memberProduct",true,"memberPaid","100.10"))),"amount-directory");
@@ -438,14 +424,13 @@ class CommerceIntegrationTest {
             get(400,path+"?limit=0",admin);get(400,path+"?cursor=-1",admin);get(400,path+"?search="+"a".repeat(101),admin);
             assertEquals("no-store",http.send(request(path+"?search=amount",admin).GET().build(),HttpResponse.BodyHandlers.ofString()).headers().firstValue("Cache-Control").orElseThrow());
             db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",adminId);get(403,path,admin);
-        } finally {db.update("UPDATE users SET account=id,role='ADMIN' WHERE id=?",adminId);}
+        }
     }
 
     @Test void participationAndDebitCommitTogetherAndReplayDoesNotChargeTwice() throws Exception {
         String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
         String adminId=userId(admin),employeeId=userId(employee),window=Db.id();
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
-        try {
+        {
             String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
                 +"\n1,联合登记客户,2020/1/1,,20,0,0,JOINT-001,,,,,,,会员,100,100,已完成,已支付,2020/1/1";
             var confirmation=Map.of("completeHistory",true,"cutoffNote","合成完整历史","orders",
@@ -492,7 +477,7 @@ class CommerceIntegrationTest {
             db.update("UPDATE customer_share_windows SET ends_at=now()-interval '1 minute' WHERE id=?",window);
             decode(403,http.send(command,HttpResponse.BodyHandlers.ofString()));
             assertEquals("67.50",get(200,root,admin).path("balance").asText());
-        } finally { db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId); }
+        }
     }
     @Test void memberValueIsTenantScopedConservesMoneyAndRechecksGrantsOnReplay()throws Exception{
         String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
@@ -501,10 +486,9 @@ class CommerceIntegrationTest {
         var confirm=Map.of("completeHistory",true,"cutoffNote","隔离测试历史完整","orders",
             List.of(Map.of("orderNo","001","memberProduct",true,"memberPaid","10000.00")));
         var debit=Map.of("amount","500.00","businessAt",ORDERED,"type","SERVICE","content","合成服务","quantity",1,"reason","兑现服务");
-        importValue(403,admin,root,csv,confirm,"unauthorized");
+        importValue(403,employee,root,csv,confirm,"unauthorized");
         String adminId=userId(admin),employeeId=userId(employee);
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
-        try{
+        {
             importValue(409,admin,root,csv.replace(",,2000,",",,12000,"),confirm,"incomplete");
             assertEquals(0,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=?",company));
             var first=importValue(200,admin,root,csv,confirm,"init");
@@ -515,7 +499,7 @@ class CommerceIntegrationTest {
             assertEquals(0,importValue(200,admin,root,csv+"\n",confirm,"new-file").path("applied").asInt());
             importValue(409,admin,root,csv.replace("已完成","已支付"),confirm,"changed");
             importValue(409,admin,"/commerce/member-value/"+createCustomer(admin),csv,confirm,"other-customer");
-            get(403,root,employee);get(403,root,otherAdmin);
+            get(403,root,employee);get(404,root,otherAdmin);
             String window=Db.id();
             db.update("""
                 INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,reason,starts_at)
@@ -569,13 +553,12 @@ class CommerceIntegrationTest {
             get(403,root+"/entries",employee);
             decode(403,http.send(order,HttpResponse.BodyHandlers.ofString()));get(403,root,employee);
             assertEquals("1000.00",get(200,root,admin).path("balance").asText());
-        }finally{db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+        }
     }
     @Test void c04c05ExactAcceptanceAmountsRejectInvalidDebitsAndReverseOnlyOnce() throws Exception {
         String customer=createCustomer(admin),root="/commerce/member-value/"+customer;
         String adminId=userId(admin),employeeId=userId(employee),window=Db.id();
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
-        try {
+        {
             String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
                 +"\n1,C样本,2020/1/1,,20,0,0,C-60,,,,,,,会员,60,60,已完成,已支付,2020/1/1"
                 +"\n1,C样本,2020/1/1,,20,0,0,C-40,,,,,,,会员,40,40,已完成,已支付,2020/1/1";
@@ -612,7 +595,7 @@ class CommerceIntegrationTest {
             decode(404,http.send(jsonCommand(nonMemberRoot+"/debits",employee,noAccount,"c-non-member"),HttpResponse.BodyHandlers.ofString()));
             assertEquals(0,db.count("SELECT count(*) FROM member_value_accounts WHERE company_id=? AND customer_id=?",company,nonMember));
             assertEquals(0,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=? AND customer_id=?",company,nonMember));
-        } finally {db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+        }
     }
 
     @Test void memberOpeningAllocatesOldestCreditFirstAndLaterBatchOnlyAddsNewCredit() throws Exception {
@@ -622,8 +605,7 @@ class CommerceIntegrationTest {
         String later="\n2,合成客户,2020/1/1,,60,0,0,020,,,,,,,会员,70,70,已完成,已支付,2020/1/2";
         var a=Map.of("orderNo","010","memberProduct",true,"memberPaid","40");
         var b=Map.of("orderNo","020","memberProduct",true,"memberPaid","70");
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
-        try {
+        {
             var opening=importValue(200,admin,root,header+later+early,Map.of("completeHistory",true,"cutoffNote","初始完整历史","orders",List.of(b,a)),"opening");
             assertEquals("50.00",opening.path("balance").asText());
             var allocations=db.rows("""
@@ -639,7 +621,7 @@ class CommerceIntegrationTest {
             assertEquals(1,appended.path("applied").asInt());assertFalse(appended.path("openingCreated").asBoolean(true));
             assertEquals("65.00",appended.path("sourceUsed").asText());assertEquals("60.00",appended.path("used").asText());
             assertEquals("120.00",appended.path("balance").asText());
-        } finally {db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+        }
     }
     @Test void separateGroupsRequireCompleteOrdersAndAnAuditedSnapshotDecision() throws Exception {
         String first=createCustomer(admin),second=createCustomer(admin),root="/commerce/member-value/",adminId=userId(admin);
@@ -651,8 +633,7 @@ class CommerceIntegrationTest {
         var b=Map.of("orderNo","020","memberProduct",true,"memberPaid","10");
         var c=Map.of("orderNo","030","memberProduct",true,"memberPaid","10");
         var command=new java.util.HashMap<String,Object>(Map.of("completeHistory",true,"cutoffNote","合成原表","orders",List.of(a)));
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
-        try {
+        {
             importValue(400,admin,root+first,file,command,"incomplete-group");
             command.put("orders",List.of(a,b,c));importValue(400,admin,root+first,file,command,"mixed");
             command.put("orders",List.of(a,b));importValue(400,admin,root+first,file,command,"source-conflict");
@@ -669,7 +650,7 @@ class CommerceIntegrationTest {
             assertFalse(evidence.get("rows").toString().contains("仅乙地址"));assertEquals("已与来源凭据核实",evidence.get("basis"));
             command.remove("snapshot");command.put("orders",List.of(c));
             assertEquals("8.00",importValue(200,admin,root+second,file,command,"other-group").path("balance").asText());
-        } finally {db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+        }
     }
     private String userId(String token){return (String)db.one("SELECT user_id FROM sessions WHERE token_hash=?",Db.hash(token)).get("user_id");}
     @Test void externalUseNeedsLatestSourceUniqueEvidenceAndCurrentAmounts() throws Exception {
@@ -680,8 +661,7 @@ class CommerceIntegrationTest {
             List.of(Map.of("orderNo","010","memberProduct",true,"memberPaid","10")));
         var use=new java.util.HashMap<>(Map.of("expectedUsed","2","amount","2","evidenceRef","receipt-1",
             "reason","仅管理员可读的逐笔核对说明","businessAt",ORDERED));
-        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,adminId);
-        try{
+        {
             String opening=importValue(200,admin,root,file,confirmation,"initial").path("sourceId").asText();
             postExternal(409,root,opening,admin,use,"no-opening");
             String older=importValue(200,admin,root,file.replace(",,2,",",,5,"),confirmation,"older").path("sourceId").asText();
@@ -707,7 +687,7 @@ class CommerceIntegrationTest {
             assertEquals(latest,audit.get(0).path("reconciliationSource").asText());
             assertEquals("仅管理员可读的逐笔核对说明",audit.get(0).path("reason").asText());
             assertEquals(7,db.count("SELECT sum(amount)::bigint FROM member_value_allocations WHERE customer_id=?",customer));
-        }finally{db.update("UPDATE users SET account='commerce-'||id WHERE id=?",adminId);}
+        }
     }
     private JsonNode postExternal(int status,String root,String source,String token,Object body,String key)throws Exception{
         return decode(status,http.send(jsonCommand(root+"/imports/"+source+"/external-use",token,body,key),HttpResponse.BodyHandlers.ofString()));

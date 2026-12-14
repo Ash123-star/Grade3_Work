@@ -1,4 +1,4 @@
-> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 按本文线下业务章节执行独立审批，创始人不得免审或自审。非CRM申请优先当前有效直属上级，缺失时仅可采用指定管理账号显式配置的有业务资格后备，其他人员不可自行代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
+> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 按本文线下业务章节执行独立审批，创始人不得免审或自审。非CRM申请优先当前有效直属上级，缺失时仅可采用有效管理员显式配置的有业务资格后备，其他人员不可自行代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
 
 # 后端接口文档
 
@@ -8,7 +8,7 @@
 
 `GET /api/reviews/routing-incidents?cursor=0&limit=20` 仅向配置的本公司有效 Web 管理账号返回待配置摘要，不返回客户名称、申请内容、理由或联系方式。处理关系修复后重用原申请；重建审核步骤不表示批准，也不改变业务目标版本。
 
-指定管理账号可 `GET/PUT /api/admin/employees/{applicant}/review-fallback`。GET 未配置返回 `{reviewerId:"",version:0}`；PUT 提交 `{reviewerId,version,reason}`，空编号取消后备，旧版本409，跨公司404、自审/无业务管理资格400、非指定账号403。只在有效直属审核人缺失时采用显式后备，不改变客户服务团队、成员确认、交付专门审批或任务参与者确认；不会赋予候选人原本没有的业务写权限。配置变更同事务恢复原待分派申请，不自动批准。业务职位与系统角色分开：普通 ADMIN 身份本身不提供后备审核资格。
+有效管理员可 `GET/PUT /api/admin/employees/{applicant}/review-fallback`。GET 未配置返回 `{reviewerId:"",version:0}`；PUT 提交 `{reviewerId,version,reason}`，空编号取消后备，旧版本409，跨公司404、自审/无业务管理资格400、非有效管理员403。只在有效直属审核人缺失时采用显式后备，不改变客户服务团队、成员确认、交付专门审批或任务参与者确认；不会赋予候选人原本没有的业务写权限。配置变更同事务恢复原待分派申请，不自动批准。业务职位与系统角色分开：普通 ADMIN 身份本身不提供后备审核资格。
 
 客户参与登记沿用 `POST /api/customers/{customer}/participations`，必填 `Idempotency-Key`，body 为 `{participation,debit?}`。participation 含 kind/title/businessDate/ownerId/participants、可选 activityId、location（≤500字）、outcome（≤4000字）、attachmentIds（最多5份本人未占用的私有上传）。地点/结果/附件与可选扣款同事务保存；无效文件或不足余额不留下半条记录。附件回读必须仍有客户服务范围；普通员工另须为负责人或参与者，上传者不能绕过撤权，其他业务不得重用、清理不得误删。`GET /offline-deliveries/{id}` 返回这些字段和受保护附件元数据。
 
@@ -44,17 +44,17 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 ## 二期商城 `/api/commerce`
 
-`GET /api/commerce/imports/member-orders/template?format=xlsx|csv` 和 `POST /api/commerce/imports/member-orders/preview`（multipart `file`）仅允许指定 Web 管理员。二十列原表按表头读取，最多 1 MiB / 500 行；结果为 `sourceRows` 与 `orders`，包含来源行号、文本订单编号、商品、实付、来源累计已省及待核对项，不含收货资料。金额冲突或不可用为 `null`。预检不确认客户、会员身份或额度，不修改原七列导入或 JSON 接口。无权限 403，表头或数值编号不安全 400，文件超限 413。
+`GET /api/commerce/imports/member-orders/template?format=xlsx|csv` 和 `POST /api/commerce/imports/member-orders/preview`（multipart `file`）仅允许有效 Web 管理员。二十列原表按表头读取，最多 1 MiB / 500 行；结果为 `sourceRows` 与 `orders`，包含来源行号、文本订单编号、商品、实付、来源累计已省及待核对项，不含收货资料。金额冲突或不可用为 `null`。预检不确认客户、会员身份或额度，不修改原七列导入或 JSON 接口。无权限 403，表头或数值编号不安全 400，文件超限 413。
 
 `/api/commerce/member-value/{customer}` 面向已人工确认的单个客户，金额为人民币十进制字符串。以下写操作均要求 `Idempotency-Key`，同键不同内容或余额/归属冲突 409；权限 403、缺账户 404 或输入错误 400。无客户端余额与版本参数。
 
-- `POST /imports`：指定管理员；multipart `file` 与 JSON `confirmation={completeHistory,cutoffNote,orders:[{orderNo,memberProduct,memberPaid}]}`。以明确选择的订单集合定位一个完整来源用户名组，不以用户名绑定 CRM 客户。多组分次确认；跨组重号、漏选同组订单或空白用户名拒绝。重名异人须在来源侧核清，不能据姓名拆账。混合商品填写会员实付分摊。可选 `snapshot={openingUsed,expiresOn,reason}` 表示人工核实的累计已省、期限（未知传空串）及依据，与原始行同时归档；不会放行有问题的支付或订单字段。初次历史不全或累计已省大于有效实付拒绝整笔；后续快照不覆盖已用或自动更新到期日。回执含 `sourceId/applied/openingCreated/sourceUsed/total/used/balance/expiresOn`。
+- `POST /imports`：有效管理员；multipart `file` 与 JSON `confirmation={completeHistory,cutoffNote,orders:[{orderNo,memberProduct,memberPaid}]}`。以明确选择的订单集合定位一个完整来源用户名组，不以用户名绑定 CRM 客户。多组分次确认；跨组重号、漏选同组订单或空白用户名拒绝。重名异人须在来源侧核清，不能据姓名拆账。混合商品填写会员实付分摊。可选 `snapshot={openingUsed,expiresOn,reason}` 表示人工核实的累计已省、期限（未知传空串）及依据，与原始行同时归档；不会放行有问题的支付或订单字段。初次历史不全或累计已省大于有效实付拒绝整笔；后续快照不覆盖已用或自动更新到期日。回执含 `sourceId/applied/openingCreated/sourceUsed/total/used/balance/expiresOn`。
 - `GET` 根路径为金额摘要；`GET /entries?cursor=0&limit=50` 为独立明细授权，均不返回原始收货资料。新服务端在 CRM 详情返回 `memberValueEnabled`，已有账户按权限分别附 `memberValue` 和 `canReadMemberHistory`。仅有明细授权时流水不返回变动前后余额，手机也不显示摘要和扣减入口。
-- `POST /imports/{source}/external-use`：仅指定管理员可凭该客户最新非期初批次补记外部已兑现的单笔消费。传 `expectedUsed`（核对时的本地累计已用）、`amount`、`businessAt`、公司内唯一逐笔 `evidenceRef` 和 `reason`。过时的金额、来源、重复凭据或超过正差/可用余额均返回 409，不留流水；相同幂等请求返回原回执 `id/balance/used`。负差不自动冲正或退款。凭据、来源与核对依据仅在管理员流水和导出可见；误记复用原全额冲正入口。
-- `POST /debits`：有效客户消费授权（不是只读授权）；输入 `amount/businessAt/type/content/quantity/reason`，类型 `ACTIVITY/SERVICE/GOODS/OTHER`。事务校验余额，返回 `id/balance`。`POST /debits/{id}/reversal`：仅指定管理员，`{reason}` 全额冲正一次。两者均保留操作人、余额与原单分摊，非现金退款。
-- 客户详情 `memberValue.canDebit` 仅对当前直接扣减授权为真。金额类范围本身不授予跟进写入。指定管理员另可用 `GET /api/commerce/member-value-audit` 和 `GET /api/commerce/member-value-audit/export` 核查、导出；两口共用 `customerId/actorId/kind/from/to`（上海业务日期，含首末两日）。查询使用 `cursor/limit`，导出 `format=xlsx|csv`，超过 2000 行须缩小条件，不静默截断。
+- `POST /imports/{source}/external-use`：仅有效管理员可凭该客户最新非期初批次补记外部已兑现的单笔消费。传 `expectedUsed`（核对时的本地累计已用）、`amount`、`businessAt`、公司内唯一逐笔 `evidenceRef` 和 `reason`。过时的金额、来源、重复凭据或超过正差/可用余额均返回 409，不留流水；相同幂等请求返回原回执 `id/balance/used`。负差不自动冲正或退款。凭据、来源与核对依据仅在管理员流水和导出可见；误记复用原全额冲正入口。
+- `POST /debits`：有效客户消费授权（不是只读授权）；输入 `amount/businessAt/type/content/quantity/reason`，类型 `ACTIVITY/SERVICE/GOODS/OTHER`。事务校验余额，返回 `id/balance`。`POST /debits/{id}/reversal`：仅有效管理员，`{reason}` 全额冲正一次。两者均保留操作人、余额与原单分摊，非现金退款。
+- 客户详情 `memberValue.canDebit` 仅对当前直接扣减授权为真。金额类范围本身不授予跟进写入。有效管理员另可用 `GET /api/commerce/member-value-audit` 和 `GET /api/commerce/member-value-audit/export` 核查、导出；两口共用 `customerId/actorId/kind/from/to`（上海业务日期，含首末两日）。查询使用 `cursor/limit`，导出 `format=xlsx|csv`，超过 2000 行须缩小条件，不静默截断。
 
-`GET /api/commerce/member-value-audit/accounts` 为本公司指定、在职、已改密管理员提供补全，`search` 必填 1–100 字，按姓名、手机、客户或会员编号检索已绑定或已建账的在用客户。默认 `cursor=0,limit=8`，每页最多 20；非法参数 400，失权 403。返回 `{items,total,nextCursor}`，保留 `total/used/balance`，增加 `quota/returned/remaining/exceeded/fullyReturned` 等。未建账 `hasLedger=false`，不得显示为零。`GET .../accounts/{customerId}/detail` 返回 `customer,ledger,activities,totalActivities,nextCursor`，默认 50 条，跨公司或不存在 404。
+`GET /api/commerce/member-value-audit/accounts` 为本公司在职、已改密管理员提供补全，`search` 必填 1–100 字，按姓名、手机、客户或会员编号检索已绑定或已建账的在用客户。默认 `cursor=0,limit=8`，每页最多 20；非法参数 400，失权 403。返回 `{items,total,nextCursor}`，保留 `total/used/balance`，增加 `quota/returned/remaining/exceeded/fullyReturned` 等。未建账 `hasLedger=false`，不得显示为零。`GET .../accounts/{customerId}/detail` 返回 `customer,ledger,activities,totalActivities,nextCursor`，默认 50 条，跨公司或不存在 404。
 
 `POST /api/commerce/member-value-audit/accounts/{customerId}/activities` 必传 `Idempotency-Key`，正文 `{title,amount,businessAt,note?}`，无分类。正金额最多两位小数，非法输入 400；未建账或幂等冲突 409。允许超额，只分摊可用部分，201 返回最新台账与活动。移动端 `/debits` 仍禁止超余额。Web `/commerce` 仅有会员金额、文件导入；旧概览、会员、流水和二十列 API 保留，不作为新页面入口。
 
@@ -69,7 +69,7 @@ Web 管理后台的「商城经营」栏目对应 `/commerce`，也可用该地�
 | `GET /api/commerce/overview` | 订单共用筛选 | `orderCount,groups[]`，分组为 `status,currency,orderCount,amount` |
 | `GET /api/commerce/orders` | 订单共用筛选及分页 | `items,total,nextCursor`；每条含 `externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt,importId,sourceRow` |
 | `GET /api/commerce/orders/export` | 订单共用筛选及format=xlsx/csv，不分页 | 当前公司ACTIVE ADMIN且已改密；最多2000条，超限400 EXPORT_TOO_LARGE；文件no-store，无版本/幂等参数。原始订单金额按币种保留，不是退款/实收金额 |
-| `GET /api/commerce/imports/template` | `format=xlsx`（默认）或 `csv` | 指定管理员；返回《资料》七列表格及示例行 |
+| `GET /api/commerce/imports/template` | `format=xlsx`（默认）或 `csv` | 有效管理员；返回《资料》七列表格及示例行 |
 | `POST /api/commerce/imports/sheets/preview` | multipart `file`；XLSX/UTF-8 CSV，≤5 MiB、≤500 行 | 返回 `id,filename,rows,summary,skippedDetails,customerAccumulations`，不写正式订单 |
 | `POST /api/commerce/imports/sheets/{id}/confirm` | `{skipInvalid}`；必填 `Idempotency-Key`，限上传人本人 | 预检 30 分钟有效；事务内重验，未允许跳过问题行或全部无效 400，过期 409、不可见 404；返回 `importId,applied,unchanged,skipped` 及报告 |
 | `GET /api/commerce/imports/sheets/{id}/skipped-export` | `format=xlsx` 或 `csv` | 本人有效预检的问题行、原值、行号、列与原因 |
@@ -304,7 +304,7 @@ Web 仅展示公司重要事项、商城经营、申请与审核、员工管理�
 
 员工管理现以 `GET /api/admin/console/employees` 的 `manager_id` 建立汇报树，逐页完整读取后展示；原列表、员工编辑、组织关系和版本校验仍共用现有接口。Web 默认 `/items`；人员文件路由 `/employees/{employeeId}/files`，旧 `/employees/contracts` 与 `/hr` 入口保留。
 
-组织树、列表和文件深链均打开统一档案。`GET /api/admin/console/employees/{employeeId}/archive` 返回脱敏 `employee`、`duties`、`dutiesVersion`、`files`，来源为 BASIC、ARCHIVE、INTAKE 或 DRAFT。原件经 `GET /api/attachments/{id}` 鉴权下载，草稿编辑继续 PUT 原 draft 接口并携带 version。仅指定已改密在职管理员可读，跨公司不可见。
+组织树、列表和文件深链均打开统一档案。`GET /api/admin/console/employees/{employeeId}/archive` 返回脱敏 `employee`、`duties`、`dutiesVersion`、`files`，来源为 BASIC、ARCHIVE、INTAKE 或 DRAFT。原件经 `GET /api/attachments/{id}` 鉴权下载，草稿编辑继续 PUT 原 draft 接口并携带 version。仅已改密在职管理员可读，跨公司不可见。
 
 合同录入基址 `/api/admin/console/contracts/intake`，限上述管理员本人，未登录 401、无权 403、不可见或过期 404。`POST` multipart `files[]` 非幂等，1–20 份、单份 10 MiB、整批 50 MiB；PNG/JPEG/WebP/PDF/DOCX 分别识别，旧 `.doc` 415，超限 413，危险文档 422。202 返回队列；`GET /{batchId}/events` 订阅进度，断线用 `GET /{batchId}` 回读 `files,validItems,ignoredItems,failedItems`。解析失败不写员工。`POST /{batchId}/commit` 必传 `Idempotency-Key` 和 `items[]`，每项含 `itemId,version,contractTitle,startsOn,endsOn,matchAction`，可选 `duties,dutiesVersion`。CREATE_NEW 传手工开户同结构的 `employee`；ATTACH_EXISTING 只接受已匹配的 `employeeId,employeeVersion`。整批原子归档，成功返回员工/合同 ID；字段无效 400，版本或唯一性冲突 409。批次 24 小时过期。
 
@@ -343,14 +343,14 @@ Web 仅展示公司重要事项、商城经营、申请与审核、员工管理�
 活动字段约束：编码≤128字、标题1–120字、地点≤256字、说明≤2000字；日期为有效 `YYYY-MM-DD`。无会话401、角色/状态不符403、他人或跨公司预检404、过期409、字段/表头/零写入400、文件超限413；写接口幂等键异参复用409。预检的行统计描述当前校验结果，`replayed=true` 时原批次写入/跳过数量以 `applied/skipped` 为准。
 
 ## 二期人事接口
-`/api/hr` 保留。GET `/me`、`/employees?cursor=0&limit=100`、`/contracts?cursor=0&limit=20&employeeId=`（employeeId 可选、≤128字，计数和列表同步按该员工过滤；不传保持全公司分页）、`/contracts/{id}`、`/contracts/{id}/history`、`/reminders`，以及合同、职责写入和 POST `/reminders/run` 均只限同公司、在职、已完成首次改密且匹配 `ADMIN_ACCOUNT` 的管理员。无有效配置默认拒绝。`PUT /grants/{id}` 已停用，对有效请求返回 403，不写历史授权。
+`/api/hr` 保留。GET `/me`、`/employees?cursor=0&limit=100`、`/contracts?cursor=0&limit=20&employeeId=`（employeeId 可选、≤128字，计数和列表同步按该员工过滤；不传保持全公司分页）、`/contracts/{id}`、`/contracts/{id}/history`、`/reminders`，以及合同、职责写入和 POST `/reminders/run` 均只限同公司、在职、已完成首次改密的 `ADMIN`。`ADMIN_ACCOUNT` 仅用于初始化，不参与运行时鉴权。`PUT /grants/{id}` 已停用，对有效请求返回 403，不写历史授权。
 合同写入：employeeId/title/startsOn/endsOn/attachmentId/version；新建 version=0，更新须传当前版本。日期 YYYY-MM-DD；可省略 `recipients`，旧客户端只兼容单元素数组 `[当前管理账号ID]`，其他值 400。职责写入 duties/version。401 认证、403 无权、404 对象不可见/不存在、400 输入错误、409 版本冲突。附件沿用 `/api/attachments/{id}`，合同权限优先于原上传者权限。
 
-初始未签草稿：员工目录额外返回可空 `contract_draft_version/contract_status`。指定管理账号通过 `GET /api/hr/employees/{id}/contract-draft` 获取 `employee_id/status/version/template_version/fields` 及期限、签署日期、归档引用。`PUT` 传 `{version,fields}`，仅在DRAFT状态修改提供的字段（`employer/employee/term/work/hours/pay/benefits/protection/termination/additional`，每项最多4000字，拒绝非法控制字符）；同版同值不产生新版本，旧版409，待签须先退回草稿，已签不可覆盖。已有归档不因V58补建草稿。
+初始未签草稿：员工目录额外返回可空 `contract_draft_version/contract_status`。有效管理员通过 `GET /api/hr/employees/{id}/contract-draft` 获取 `employee_id/status/version/template_version/fields` 及期限、签署日期、归档引用。`PUT` 传 `{version,fields}`，仅在DRAFT状态修改提供的字段（`employer/employee/term/work/hours/pay/benefits/protection/termination/additional`，每项最多4000字，拒绝非法控制字符）；同版同值不产生新版本，旧版409，待签须先退回草稿，已签不可覆盖。已有归档不因V58补建草稿。
 
-`POST /api/hr/employees/{id}/contract-draft/status` 提交 `{version,status,reason,...}`，以版本防重，无独立幂等键：DRAFT→READY_TO_SIGN 要求除additional外的条款非空及 termType（FIXED/INDEFINITE/TASK）、startsOn，固定期限另填 endsOn；非固定期限不填结束日。READY_TO_SIGN→SIGNED 必须提供独立上传 attachmentId、非未来 signedOn 和 confirmSigned=true，才建立私有归档；生成PDF不改变签署状态。SIGNED→ENDED 保留归档版本历史并停止后续到期扫描；SIGNED/ENDED/VOID 新建DRAFT须显式 newAgreement=true，不覆盖旧版及签署附件。READY_TO_SIGN 可退回DRAFT，DRAFT/READY_TO_SIGN可VOID。非法输入400、越权403、非法转换/版本冲突409，所有操作限本公司指定管理账号。
+`POST /api/hr/employees/{id}/contract-draft/status` 提交 `{version,status,reason,...}`，以版本防重，无独立幂等键：DRAFT→READY_TO_SIGN 要求除additional外的条款非空及 termType（FIXED/INDEFINITE/TASK）、startsOn，固定期限另填 endsOn；非固定期限不填结束日。READY_TO_SIGN→SIGNED 必须提供独立上传 attachmentId、非未来 signedOn 和 confirmSigned=true，才建立私有归档；生成PDF不改变签署状态。SIGNED→ENDED 保留归档版本历史并停止后续到期扫描；SIGNED/ENDED/VOID 新建DRAFT须显式 newAgreement=true，不覆盖旧版及签署附件。READY_TO_SIGN 可退回DRAFT，DRAFT/READY_TO_SIGN可VOID。非法输入400、越权403、非法转换/版本冲突409，所有操作限本公司有效管理员。
 
-合同文件：`POST /api/hr/employees/{id}/contract-draft/generation` 传 `{version}`，将已保存的不可变版本入持久队列，同版本唯一，FAILED重试复用该任务；`GET .../generation?version=N` 返回 NOT_REQUESTED/QUEUED/RUNNING/READY/FAILED。后台10秒扫描，一批最多4项，运行租约15分钟后可恢复；DOCX/PDF同时成功才READY，失败不阻塞档案且不返回半成品。`GET .../generation/{version}/{docx|pdf}` 实时校验指定管理账号并禁止缓存，未就绪409；两种格式使用同一模板与字段快照，半填文本明确标草稿，旧版可回读。生成文件保存在现有私有OSS，原上传者失权同样拒绝，不能作为任务或头像重用。
+合同文件：`POST /api/hr/employees/{id}/contract-draft/generation` 传 `{version}`，将已保存的不可变版本入持久队列，同版本唯一，FAILED重试复用该任务；`GET .../generation?version=N` 返回 NOT_REQUESTED/QUEUED/RUNNING/READY/FAILED。后台10秒扫描，一批最多4项，运行租约15分钟后可恢复；DOCX/PDF同时成功才READY，失败不阻塞档案且不返回半成品。`GET .../generation/{version}/{docx|pdf}` 实时校验有效管理员并禁止缓存，未就绪409；两种格式使用同一模板与字段快照，半填文本明确标草稿，旧版可回读。生成文件保存在现有私有OSS，原上传者失权同样拒绝，不能作为任务或头像重用。
 
 员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；附件不可替换，续签附件须新建合同。提醒列表返回当前管理账号本人最新100条合同提醒，不按历史接收人分派。POST提醒扫描仅处理本公司当天30/7/0节点，重复调用去重，不补发错过的历史节点。写接口不自动重试。
 
@@ -376,4 +376,4 @@ Web 仅展示公司重要事项、商城经营、申请与审核、员工管理�
 
 当前有效且已改初始密码的 ADMIN 与 FOUNDER 默认读取本公司全部客户，不需逐项申请。`GET /api/customers` 的列表、总数、分页、关键词和字段筛选，及 `GET /api/customers/export` 共用此范围；`ownerId` 为可选负责人筛选，不代表客户分配。`GET /api/customers/{id}`、`/{id}/progress`、`/external/{externalId}` 和已绑定跟进附件读取采用同一公司隔离。其他公司目标返回 404；普通员工仍仅能读取有效授权的客户和字段，身份变更按服务端当前角色处理。
 
-详情的 `canEditProfile/canAppendProgress/canProposeEntry` 及 `editableFields/editableEntryIds/editableContactIds` 仍按原写权限返回；全量读取不自动赋予分配、授权、建档、直接修改或追加跟进权限。会员金额及流水仍按指定账号/专项授权处理。请求和响应结构不变，无新迁移、版本参数或幂等要求；写接口及 Android 界面不改。Web 管理员标题为“客户管理”，隐藏员工读取申请入口，默认不附加负责人条件。
+详情的 `canEditProfile/canAppendProgress/canProposeEntry` 及 `editableFields/editableEntryIds/editableContactIds` 仍按原写权限返回；全量读取不自动赋予分配、授权、建档、直接修改或追加跟进权限。会员金额及流水仍按有效管理员/专项授权处理。请求和响应结构不变，无新迁移、版本参数或幂等要求；写接口及 Android 界面不改。Web 管理员标题为“客户管理”，隐藏员工读取申请入口，默认不附加负责人条件。

@@ -41,7 +41,7 @@ public class NotificationQueryService {
         var review=ReviewRepository.readableScope(actor);
         var args=new ArrayList<Object>(task.args());
         args.add(actor.id()); args.addAll(log.args()); args.addAll(review.args());
-        args.add(actor.company()); args.add(actor.id()); args.add(hr.configuredAccount());
+        args.add(actor.company()); args.add(actor.id());
         String taskTypes="('TASK_DISPATCHED','TASK_ASSIGNED','TASK_EVENT','TASK_REVISED','TASK_REASSIGNED','TASK_RESCHEDULED','TASK_COMMENT','DEADLINE','DELIVERY_CHECKED')";
         String reviewTypes="('REVIEW_PENDING','REVIEW_APPROVED','REVIEW_REJECTED','REVIEW_UNASSIGNED','REVIEW_REASSIGNED')";
         String from=" FROM notifications n"
@@ -77,16 +77,16 @@ public class NotificationQueryService {
         long next=(long)cursor+items.size();
         var result=new LinkedHashMap<String,Object>();
         result.put("items",items);result.put("total",total);result.put("nextCursor",next<total?String.valueOf(next):null);
-        result.put("unread",db.count("SELECT count(*) FROM notifications n WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(),actor.company(),actor.id(),hr.configuredAccount()));
+        result.put("unread",db.count("SELECT count(*) FROM notifications n WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(),actor.company(),actor.id()));
         return result;
     }
 
     public Map<String,Object> readAll(Actor actor) {
-        db.update("UPDATE notifications n SET is_read=true WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(),actor.company(),actor.id(),hr.configuredAccount());
+        db.update("UPDATE notifications n SET is_read=true WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(),actor.company(),actor.id());
         return Map.of("ok",true);
     }
     public Map<String,Object> read(Actor actor,String id) {
-        Db.conflict(db.update("UPDATE notifications n SET is_read=true WHERE id=? AND company_id=? AND recipient_id=? AND "+hr.notificationPredicate(),id,actor.company(),actor.id(),hr.configuredAccount()));
+        Db.conflict(db.update("UPDATE notifications n SET is_read=true WHERE id=? AND company_id=? AND recipient_id=? AND "+hr.notificationPredicate(),id,actor.company(),actor.id()));
         return Map.of("ok",true);
     }
 }

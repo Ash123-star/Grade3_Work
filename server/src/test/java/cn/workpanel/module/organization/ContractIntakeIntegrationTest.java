@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026",
     "app.admin-phone=13900000001","app.jobs-enabled=false","app.ai-ocr-enabled=true","app.deepseek-key=fixture"})
-@Import({HrContractIntegrationTest.HrFixtureConfig.class,StorageTestConfiguration.class})
+@Import(StorageTestConfiguration.class)
 class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     private static final String ROOT="/admin/console/contracts/intake";
     private static final String[] NAMES={"合同甲","合同乙","合同丙","合同丁"};
@@ -66,10 +66,8 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     @AfterAll static void stop(){if(stub!=null)stub.stop(0);}
     @BeforeEach void select(){
         sources.clear();
-        db.update("UPDATE users SET account=? WHERE id=?",HrContractIntegrationTest.HR_ACCOUNT,admin);
         db.update("UPDATE users SET name=? WHERE id=?",NAMES[0],employee);
     }
-    @AfterEach void release(){db.update("UPDATE users SET account=id WHERE id=?",admin);}
     private byte[] image(int width)throws IOException{
         var out=new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(width,10,BufferedImage.TYPE_INT_RGB),"png",out);return out.toByteArray();
@@ -127,6 +125,7 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         files.put("d.docx",word());files.put("receipt.png",image(13));
         String path=ROOT+"/"+upload(202,admin,files).path("batchId").asText();
         call(403,"GET",path,employee,null);
+        call(404,"GET",path,reviewer,null);
         var report=done(path);
         assertEquals("REVIEW_READY",report.path("status").asText(),report.toString());
         assertEquals(4,report.path("validCount").asInt(),report.toString());
@@ -146,7 +145,7 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         fresh.put("employee",user);fresh.put("duties","负责研发");fresh.put("dutiesVersion",0);
         var body=Map.of("items",List.of(old,fresh));
         var endpoint=req(path+"/commit",admin).header("Content-Type","application/json").header("Idempotency-Key","intake-confirm");
-        user.put("account",HrContractIntegrationTest.HR_ACCOUNT);
+        user.put("account",Db.str(db.one("SELECT account FROM users WHERE id=?",admin),"account"));
         var conflict=send(409,endpoint.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build());
         assertEquals(fresh.get("itemId"),conflict.path("itemId").asText(),conflict.toString());
         assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));

@@ -4,14 +4,10 @@ import cn.workpanel.core.Db;
 import cn.workpanel.module.attachment.StorageTestConfiguration;
 import cn.workpanel.module.organization.application.ContractDocumentGenerator;
 import cn.workpanel.support.IntegrationTestSupport;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -30,19 +26,8 @@ import static org.mockito.Mockito.when;
 })
 @Import(StorageTestConfiguration.class)
 class ContractGenerationFailureIntegrationTest extends IntegrationTestSupport {
-    private static final String HR_ACCOUNT = "hr-generation-" + Db.id();
-
-    @org.springframework.boot.test.context.TestConfiguration
-    static class HrFixtureConfig {
-        @Bean @Primary
-        cn.workpanel.module.organization.infrastructure.HrAdministrator fixtureHr(Db db) {
-            return new cn.workpanel.module.organization.infrastructure.HrAdministrator(db, HR_ACCOUNT);
-        }
-    }
 
     @MockBean ContractDocumentGenerator generator;
-    @BeforeEach void selectAdmin() { db.update("UPDATE users SET account=? WHERE id=?", HR_ACCOUNT, admin); }
-    @AfterEach void releaseAdmin() { db.update("UPDATE users SET account=? WHERE id=?", "org-" + admin, admin); }
 
     @Test void failedGenerationKeepsDraftAndCanRetrySameVersion() throws Exception {
         String path = "/hr/employees/" + employee + "/contract-draft";

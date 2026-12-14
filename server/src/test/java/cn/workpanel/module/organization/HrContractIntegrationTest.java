@@ -10,18 +10,18 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
  static void isolateQueues(org.springframework.test.context.DynamicPropertyRegistry properties) {
   cn.workpanel.support.QueueTestSchema.register(properties);
  }
- static final String HR_ACCOUNT="hr-fixture-"+Db.id();
- @org.springframework.boot.test.context.TestConfiguration
- static class HrFixtureConfig {
-  @org.springframework.context.annotation.Bean @org.springframework.context.annotation.Primary
-  cn.workpanel.module.organization.infrastructure.HrAdministrator fixtureHr(Db db) {
-   return new cn.workpanel.module.organization.infrastructure.HrAdministrator(db, HR_ACCOUNT);
-  }
- }
- @org.junit.jupiter.api.BeforeEach void selectAdmin(){db.update("UPDATE users SET account=? WHERE id=?",HR_ACCOUNT,admin);}
- @org.junit.jupiter.api.AfterEach void releaseAdmin(){db.update("UPDATE users SET account=? WHERE id=?","org-"+admin,admin);}
  void oldGrant(String who,String level){db.update("INSERT INTO hr_grants(company_id,user_id,access) VALUES (?,?,?)",company,who,level);}
  @Autowired ContractReminders reminders;
+ @Test void bothCompanyAdminsCanAccessArchivesAndReceiveReminders() throws Exception {
+  String id=call(200,"POST","/hr/contracts",admin,command(attachment(admin))).get("id").asText();
+  assertTrue(call(200,"GET","/hr/me",reviewer,null).path("admin").asBoolean());
+  call(200,"GET","/hr/contracts/"+id,reviewer,null);
+  assertEquals(2,reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company));
+  messages.deliverNow();
+  for (String who : List.of(admin,reviewer)) {
+   assertEquals(1,call(200,"GET","/hr/reminders",who,null).size());
+  }
+ }
  @Test void configuredFallbackRestoresSameNonCrmRequestWithoutChangingItsCandidate()throws Exception {
   db.update("DELETE FROM reporting_relations WHERE company_id=? AND employee_id=?",company,admin);
   String request=call(200,"POST","/organization/users/"+employee+"/revisions",admin,
@@ -59,7 +59,7 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   String file=attachment(admin);var b=command(file);b.remove("recipients");var c=call(200,"POST","/hr/contracts",admin,b);
   assertEquals(admin,c.get("recipients").get(0).asText());
   String id=c.get("id").asText();oldGrant(employee,"READ");oldGrant(colleague,"MANAGE");
-  for(String who:List.of(employee,colleague,founder,reviewer,foreign)){
+  for(String who:List.of(employee,colleague,founder,leader,foreign)){
    call(403,"GET","/hr/contracts/"+id,who,null);call(403,"POST","/hr/contracts",who,b);
   }
   b.put("version",1);call(200,"PUT","/hr/contracts/"+id,admin,b);call(409,"PUT","/hr/contracts/"+id,admin,b);
@@ -72,7 +72,7 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   assertEquals("组织测试",initial.at("/fields/employer").asText());
   assertFalse(initial.path("fields").has("pay"));
   oldGrant(employee,"MANAGE");
-  for(var denied:List.of(employee,founder,reviewer,foreign))call(403,"GET",path,denied,null);
+  for(var denied:List.of(employee,founder,leader,foreign))call(403,"GET",path,denied,null);
   call(404,"GET","/hr/employees/"+foreign+"/contract-draft",admin,null);
   var body=Map.of("version",1,"fields",Map.of("work","运营"));
   call(403,"PUT",path,employee,body);
@@ -88,14 +88,14 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   assertEquals(0,call(200,"GET","/hr/contracts",admin,null).path("total").asInt());
   assertEquals(0,reminders.scan(LocalDate.now(),company));
  }
- @Test void remindersAreScopedAndDeduplicated() throws Exception {var b=command(attachment(admin));String id=call(200,"POST","/hr/contracts",admin,b).get("id").asText();LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));assertEquals(1,reminders.scan(today,company));assertEquals(0,reminders.scan(today,company));assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='CONTRACT_EXPIRY'",id));assertEquals(0,reminders.scan(today,"missing"));}
+ @Test void remindersAreScopedAndDeduplicated() throws Exception {var b=command(attachment(admin));String id=call(200,"POST","/hr/contracts",admin,b).get("id").asText();LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));assertEquals(2,reminders.scan(today,company));assertEquals(0,reminders.scan(today,company));assertEquals(2,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='CONTRACT_EXPIRY'",id));assertEquals(0,reminders.scan(today,"missing"));}
  @Test void invalidDataRollsBack() throws Exception {var b=command(attachment(admin));b.put("endsOn","2020-01-01");call(400,"POST","/hr/contracts",admin,b);b.put("endsOn",LocalDate.now().plusDays(30).toString());b.put("recipients",List.of(employee));call(400,"POST","/hr/contracts",admin,b);assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));call(403,"PUT","/hr/grants/"+employee,founder,Map.of("access","MANAGE","version",0));}
 
  @Test void uploaderLosesAccessAndCannotReuseContract() throws Exception {
   String file=attachment(admin);String id=call(200,"POST","/hr/contracts",admin,command(file)).get("id").asText();
   db.update("UPDATE attachments SET owner_id=? WHERE id=?",employee,file);oldGrant(employee,"MANAGE");
   call(404,"PUT","/profiles/me",employee,Map.of("version",1,"avatarAttachmentId",file));
-  call(403,"GET","/attachments/"+file,employee,null);assertEquals(1,reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company));assertEquals(0,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND recipient_id=?",id,employee));
+  call(403,"GET","/attachments/"+file,employee,null);assertEquals(2,reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company));assertEquals(0,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND recipient_id=?",id,employee));
  }
  @Test void grantAndDutiesRejectStaleVersion() throws Exception {
   call(200,"PUT","/hr/employees/"+employee+"/duties",admin,Map.of("duties","负责客户服务","version",0));call(409,"PUT","/hr/employees/"+employee+"/duties",admin,Map.of("duties","旧版本覆盖","version",0));
@@ -109,7 +109,7 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor()) {
    var write = transaction.execute(status -> {
     db.one("SELECT id FROM users WHERE id=? FOR UPDATE",admin);
-    db.update("UPDATE users SET account=? WHERE id=?","reassigned-"+admin,admin);
+    db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",admin);
     var pending = pool.submit(() -> rawStatus("PUT","/hr/employees/"+employee+"/duties",admin,Map.of("duties","不应保存","version",0)));
     long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
     while (!pending.isDone() && System.nanoTime() < deadline) {
@@ -132,11 +132,11 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
    var jobs=pool.invokeAll(List.of(()->reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company),()->reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company)));
    for(var job:jobs)job.get();
   }
-  assertEquals(1,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='CONTRACT_EXPIRY'",id));
+  assertEquals(2,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='CONTRACT_EXPIRY'",id));
  }
  @Test void pendingAndDisabledRecipientCannotReceive() throws Exception {
   call(200,"POST","/hr/contracts",admin,command(attachment(admin)));
-  db.update("UPDATE users SET must_change_password=true WHERE id=?",admin);assertEquals(0,reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company));
+  db.update("UPDATE users SET must_change_password=true WHERE id IN (?,?)",admin,reviewer);assertEquals(0,reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company));
   db.update("UPDATE users SET status='DISABLED' WHERE id=?",admin);assertEquals(0,reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company));call(401,"GET","/hr/me",admin,null);
  }
 
@@ -144,28 +144,28 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   var b=command(attachment(admin));String id=call(200,"POST","/hr/contracts",admin,b).get("id").asText();b.put("version",1);b.put("title","续期日期更正");call(200,"PUT","/hr/contracts/"+id,admin,b);
   var history=call(200,"GET","/hr/contracts/"+id+"/history",admin,null);assertEquals(2,history.size());assertEquals("劳动合同",history.get(1).get("snapshot").get("title").asText());
   var f=db.one("SELECT company_id,department_id FROM users WHERE id=?",foreign);String otherAdmin=user(Db.str(f,"company_id"),Db.str(f,"department_id"),"","ADMIN",true);
-  call(403,"GET","/hr/contracts/"+id,otherAdmin,null);call(403,"GET","/hr/contracts/"+id+"/history",otherAdmin,null);call(404,"GET","/attachments/"+b.get("attachmentId"),otherAdmin,null);
+  call(404,"GET","/hr/contracts/"+id,otherAdmin,null);call(404,"GET","/hr/contracts/"+id+"/history",otherAdmin,null);call(404,"GET","/attachments/"+b.get("attachmentId"),otherAdmin,null);
   assertEquals(3,call(200,"GET","/hr/employees?cursor=0&limit=3",admin,null).size());call(400,"GET","/hr/employees?cursor=-1",admin,null);
  }
  @Test void deliveryAndRevocationAreAtomic() throws Exception {
   String id=call(200,"POST","/hr/contracts",admin,command(attachment(admin))).get("id").asText();reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company);
   try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
    var delivery=pool.submit(()->{messages.deliverNow();return true;});
-   var revoke=pool.submit(()->db.update("UPDATE users SET account=? WHERE id=?","former-"+admin,admin));
+   var revoke=pool.submit(()->db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",admin));
    delivery.get(30,java.util.concurrent.TimeUnit.SECONDS);revoke.get(30,java.util.concurrent.TimeUnit.SECONDS);
   }
   assertEquals(0,call(200,"GET","/notifications?type=CONTRACT_EXPIRY",admin,null).get("total").asInt());call(403,"GET","/hr/reminders",admin,null);
  }
  @Test void removedRecipientDoesNotReceiveQueuedNotification() throws Exception {
   var b=command(attachment(admin));String id=call(200,"POST","/hr/contracts",admin,b).get("id").asText();
-  db.update("UPDATE contract_recipients SET user_id=? WHERE contract_id=?",reviewer,id);
-  String stale=Db.id();db.update("INSERT INTO outbox_events(id,company_id,recipient_id,type,object_id,body,dedup_key) VALUES (?,?,?,'CONTRACT_EXPIRY',?,'{}',?)",stale,company,reviewer,id,stale);
+  db.update("UPDATE contract_recipients SET user_id=? WHERE contract_id=?",leader,id);
+  String stale=Db.id();db.update("INSERT INTO outbox_events(id,company_id,recipient_id,type,object_id,body,dedup_key) VALUES (?,?,?,'CONTRACT_EXPIRY',?,'{}',?)",stale,company,leader,id,stale);
   reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company);messages.deliverNow();
   assertEquals(0,db.count("SELECT count(*) FROM notifications WHERE id=?",stale));assertEquals(1,call(200,"GET","/hr/reminders",admin,null).size());
-  String task=Db.id();db.update("INSERT INTO outbox_events(id,company_id,recipient_id,type,object_id,body,dedup_key,delivered_at) VALUES (?,?,?,'TASK_EVENT',?,'{}',?,now())",task,company,reviewer,task,task);
-  db.update("INSERT INTO notifications(id,company_id,recipient_id,type,object_id,body) VALUES (?,?,?,'CONTRACT_EXPIRY',?,'{}'),(?,?,?,'TASK_EVENT',?,'{}')",stale,company,reviewer,id,task,company,reviewer,task);
-  var list=call(200,"GET","/notifications",reviewer,null);assertEquals(1,list.get("total").asInt());assertEquals(1,list.get("unread").asInt());
-  call(409,"POST","/notifications/"+stale+"/read",reviewer,null);call(200,"POST","/notifications/read-all",reviewer,null);
+  String task=Db.id();db.update("INSERT INTO outbox_events(id,company_id,recipient_id,type,object_id,body,dedup_key,delivered_at) VALUES (?,?,?,'TASK_EVENT',?,'{}',?,now())",task,company,leader,task,task);
+  db.update("INSERT INTO notifications(id,company_id,recipient_id,type,object_id,body) VALUES (?,?,?,'CONTRACT_EXPIRY',?,'{}'),(?,?,?,'TASK_EVENT',?,'{}')",stale,company,leader,id,task,company,leader,task);
+  var list=call(200,"GET","/notifications",leader,null);assertEquals(1,list.get("total").asInt());assertEquals(1,list.get("unread").asInt());
+  call(409,"POST","/notifications/"+stale+"/read",leader,null);call(200,"POST","/notifications/read-all",leader,null);
   assertEquals(1,db.count("SELECT count(*) FROM notifications WHERE id=? AND NOT is_read",stale));
  }
  @Test void archiveAndAvatarCannotShareAttachmentConcurrently() throws Exception {
@@ -185,7 +185,7 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
  @Test void allReminderNodesAndNoOtherDays() throws Exception {
   for(int days:new int[]{30,7,0,1,31}) {
    var b=command(attachment(admin));b.put("endsOn",LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(days).toString());String id=call(200,"POST","/hr/contracts",admin,b).get("id").asText();
-   reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company);assertEquals(Set.of(30,7,0).contains(days)?1:0,db.count("SELECT count(*) FROM outbox_events WHERE object_id=?",id));
+   reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company);assertEquals(Set.of(30,7,0).contains(days)?2:0,db.count("SELECT count(*) FROM outbox_events WHERE object_id=?",id));
   }
   var b=command(attachment(admin));b.put("startsOn","0000-01-01");call(400,"POST","/hr/contracts",admin,b);
  }

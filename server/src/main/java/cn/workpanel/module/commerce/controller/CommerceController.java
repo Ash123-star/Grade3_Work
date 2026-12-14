@@ -55,11 +55,11 @@ public class CommerceController {
     public ResponseEntity<java.util.Map<String,Object>> previewOrders(HttpServletRequest r,@RequestPart("file") MultipartFile file)throws IOException{
         try(var stream=file.getInputStream()){return uncached(sheets.preview(Actor.current(r),file.getOriginalFilename(),stream.readNBytes(5*1024*1024+1)));}
     }
-    /** 指定原上传管理员在30分钟内确认；skipInvalid 与幂等键必填，无版本，返回回执，空批400、跨人404、过期/幂等冲突409。 */
+    /** 原上传管理员在30分钟内确认；skipInvalid 与幂等键必填，无版本，返回回执，空批400、跨人404、过期/幂等冲突409。 */
     @PostMapping({"/imports/sheets/{id}/confirm","/imports/orders/{id}/confirm"}) public ResponseEntity<java.util.Map<String,Object>> confirmOrders(HttpServletRequest r,@PathVariable String id,@RequestHeader("Idempotency-Key") String key,@RequestBody java.util.Map<String,Object> body){
         return uncached(sheets.confirm(Actor.current(r),id,key,body));
     }
-    /** 指定管理员按自己的预检编号导出问题行，format=xlsx/csv。只读无版本、无幂等键，400格式、403无权、404不可见。 */
+    /** 有效管理员按自己的预检编号导出问题行，format=xlsx/csv。只读无版本、无幂等键，400格式、403无权、404不可见。 */
     @GetMapping(value="/imports/sheets/{id}/skipped-export",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
     public ResponseEntity<byte[]> skippedOrders(HttpServletRequest r,@PathVariable String id,@RequestParam(defaultValue="xlsx") String format){
         var file=sheets.export(Actor.current(r),id,format);
