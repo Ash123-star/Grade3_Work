@@ -9,6 +9,7 @@ const emit=defineEmits<{close:[];committed:[number];denied:[string]}>();
 const base='/admin/console/contracts/intake',life=new AbortController(),key=commandKey();
 const dialog=ref<HTMLDialogElement>(),input=ref<HTMLInputElement>(),batch=ref<Row>(),error=ref('');
 const pending=ref(false),busy=ref(false),items=ref<Row[]>([]),current=ref(0),visible=ref(false);
+const recent=ref<Row[]>([]),edited=ref(false);
 const item=computed(()=>items.value[current.value]),f=computed<Row>(()=>item.value?.fields||{});
 const selected=computed(()=>items.value.filter(r=>r.selected));
 const teams=computed(()=>props.teams.filter(t=>t.department_id===f.value.departmentId));
@@ -24,25 +25,38 @@ function fail(e:unknown){
   if(life.signal.aborted)return;
   if(e instanceof RequestError){
     if(e.status===401){emit('denied',e.message);return}
-    if([403,404].includes(e.status)){items.value=[];batch.value=undefined;pending.value=false}
+    if([403,404].includes(e.status)){items.value=[];batch.value=undefined;pending.value=false;recent.value=[]}
     const i=items.value.findIndex(r=>r.itemId===e.details.itemId);
     if(i>=0){focus(i);item.value.errors=e.details.fieldErrors||{}}
   }
   error.value=e instanceof Error?e.message:'请求失败，请重试';
 }
-async function poll(){
-  if(!batch.value||life.signal.aborted)return;
+async function loadRecent(){
+  try{recent.value=await request<Row[]>(base,props.token,life.signal)}
+  catch(e){if(!batch.value&&!busy.value)fail(e)}
+}
+async function poll(id:string=batch.value?.batchId){
+  if(!id||life.signal.aborted)return;
   error.value='';
   try{
-    const next=await request(`${base}/${batch.value.batchId}`,props.token,life.signal);
+    const next=await request(`${base}/${id}`,props.token,life.signal);
+    if(next.status==='COMMITTED'){
+      pending.value=false;batch.value=undefined;error.value='该批次已录入';void loadRecent();return;
+    }
     batch.value=next;
     if(['QUEUED','PARSING'].includes(next.status)){
+      pending.value=true;
       timer=window.setTimeout(poll,1500);return;
     }
     pending.value=false;
     items.value=next.validItems.map((r:Row)=>({...r,selected:false,errors:{},writeDuties:false,
       fields:{account:'emp_'+r.itemId.slice(0,8),password:password(),managerId:'',gender:'',...r.fields}}));
   }catch(e){fail(e)}
+}
+async function resume(id:string){
+  if(busy.value||batch.value)return;
+  busy.value=true;
+  try{await poll(id)}finally{busy.value=false}
 }
 async function progress(){
   const stream=new AbortController();
@@ -116,10 +130,10 @@ async function commit(){
 }
 function close(){
   if(busy.value)return;
-  if((pending.value||items.value.length)&&!window.confirm('关闭后将放弃本次审核，确认关闭？'))return;
+  if(edited.value&&!window.confirm('关闭后不保留未提交的修改和勾选，确认关闭？'))return;
   emit('close');
 }
-onMounted(()=>dialog.value?.showModal());
+onMounted(()=>{dialog.value?.showModal();void loadRecent()});
 onBeforeUnmount(()=>{life.abort();clearTimeout(timer);dialog.value?.close()});
 </script>
 <template>
@@ -129,7 +143,7 @@ onBeforeUnmount(()=>{life.abort();clearTimeout(timer);dialog.value?.close()});
       <button v-if="items.length" class="primary" :disabled="!selected.length||busy" @click="commit">确认录入（{{selected.length}}）</button>
       <button :disabled="busy" title="关闭" aria-label="关闭" @click="close"><Close/></button>
     </header>
-    <p v-if="error" class="alert error" role="alert">{{error}} <button v-if="pending" @click="poll">重试</button></p>
+    <p v-if="error" class="alert error" role="alert">{{error}} <button v-if="pending" @click="poll()">重试</button></p>
     <section v-if="!batch" class="stage">
       <input ref="input" type="file" hidden multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.docx" @change="upload(input?.files)">
       <button class="dropzone" :disabled="busy" @dragover.prevent @drop.prevent="upload($event.dataTransfer?.files)" @click="input?.click()">
@@ -137,13 +151,20 @@ onBeforeUnmount(()=>{life.abort();clearTimeout(timer);dialog.value?.close()});
         <small>PNG / JPEG / WebP / PDF / DOCX · 每张图片独立识别，不拼接</small>
         <small>最多 20 份 · 单份 ≤ 10 MiB · 合计 ≤ 50 MiB</small>
       </button>
+      <section v-if="recent.length" class="recent">
+        <h3>未完成批次</h3>
+        <button v-for="r in recent" :key="r.batchId" :disabled="busy" @click="resume(r.batchId)">
+          <span>{{r.firstFilename}}<small>{{new Date(r.createdAt).toLocaleString('zh-CN')}} · 共 {{r.totalFiles}} 份</small></span>
+          <b>{{r.status==='REVIEW_READY'?`继续审核 · ${r.validCount} 份`:`查看进度 · ${r.processedFiles}/${r.totalFiles}`}}</b>
+        </button>
+      </section>
     </section>
     <section v-else-if="pending" class="stage" aria-live="polite">
       <div class="line"><h2>正在解析信息…</h2>{{processed}} / {{batch.files.length}}</div>
       <div class="meter"><i :style="{width:processed*100/batch.files.length+'%'}"/></div>
       <div v-for="r in batch.files" :key="r.itemId" class="record line">{{r.filename}}<b>{{labels[r.status]}}</b></div>
     </section>
-    <div v-else class="review" :class="{empty:!items.length}">
+    <div v-else class="review" :class="{empty:!items.length}" @input="edited=true">
       <aside>
         <h2 v-if="!items.length">未解析出有效信息</h2>
         <h2 v-else>待审核 · {{items.length}} 份</h2>
@@ -178,7 +199,7 @@ onBeforeUnmount(()=>{life.abort();clearTimeout(timer);dialog.value?.close()});
           <label>登录账号<input v-model.trim="f.account" autocomplete="off" :aria-invalid="!!item.errors.account"></label>
           <div><label>初始密码<input :type="visible?'text':'password'" v-model="f.password" autocomplete="new-password"></label>
             <button aria-label="显示或隐藏密码" title="显示或隐藏密码" @click="visible=!visible"><Hide v-if="visible"/><View v-else/></button>
-            <button @click="f.password=password();visible=true"><Refresh/>重新生成</button>
+            <button @click="f.password=password();visible=true;edited=true"><Refresh/>重新生成</button>
           </div>
         </div>
         <label>合同名称<input v-model.trim="f.contractTitle" maxlength="200"></label>
@@ -195,6 +216,10 @@ onBeforeUnmount(()=>{life.abort();clearTimeout(timer);dialog.value?.close()});
 .studio{width:1200px;max-height:92dvh;border-radius:var(--radius-card)}
 .toolbar{position:sticky;top:0;z-index:1}
 .stage,.empty{max-width:800px;margin:auto;padding:56px 22px}
+.recent{margin-top:24px}
+.recent button{width:100%;height:auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;text-align:left;border:none;border-top:1px solid var(--border,#ddd);border-radius:0;white-space:normal}
+.recent span{overflow-wrap:anywhere;min-width:0}.recent small{display:block;color:var(--text-secondary);margin-top:4px}
+.recent b{flex:none;color:var(--primary)}
 .review:not(.empty){display:grid;grid-template-columns:350px minmax(0,1fr)}
 .review aside,fieldset{min-width:0;border:none;padding:24px;margin:0}
 .review aside{background:var(--surface-subtle)}fieldset{background:white}

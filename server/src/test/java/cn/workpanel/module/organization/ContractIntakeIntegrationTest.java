@@ -144,6 +144,13 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         call(404,"GET",path,reviewer,null);
         var report=done(path);
         assertEquals("REVIEW_READY",report.path("status").asText(),report.toString());
+        call(403,"GET",ROOT,employee,null);
+        assertTrue(call(200,"GET",ROOT,reviewer,null).isEmpty());
+        var recent=call(200,"GET",ROOT,admin,null);
+        assertEquals(1,recent.size());
+        assertEquals(report.get("batchId"),recent.at("/0/batchId"));
+        assertEquals("a.png",recent.at("/0/firstFilename").asText());
+        assertFalse(recent.toString().contains(NAMES[0]));
         assertEquals(4,report.path("validCount").asInt(),report.toString());
         assertEquals(1,report.path("ignoredCount").asInt());
         assertEquals(4,sources.size());
@@ -168,6 +175,7 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         user.put("account","intake.test");
         var command=endpoint.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
         var result=send(200,command);assertEquals(result,send(200,command));
+        assertTrue(call(200,"GET",ROOT,admin,null).isEmpty());
         assertEquals(2,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
         String id=result.at("/items/1/employeeId").asText();
         var archive=call(200,"GET","/admin/console/employees/"+id+"/archive",admin,null);
@@ -192,6 +200,9 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         assertEquals(2,sources.size());
         assertEquals(3,db.count("SELECT count(*) FROM attachments WHERE company_id=? AND contract_intake",company));
         assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
+        db.update("UPDATE hr_contract_intake_batches SET expires_at=now() WHERE id=?",started.path("batchId").asText());
+        assertTrue(call(200,"GET",ROOT,admin,null).isEmpty());
+        call(404,"GET",ROOT+"/"+started.path("batchId").asText(),admin,null);
     }
     @Test void rejectsLegacyMacroAndEncryptedDocumentsAndHandlesEmptyBatch()throws Exception{
         upload(403,employee,Map.of("x.png",image(11)));

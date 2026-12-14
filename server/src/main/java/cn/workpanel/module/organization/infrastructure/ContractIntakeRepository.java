@@ -22,6 +22,17 @@ public class ContractIntakeRepository {
         db.audit(a,"CONTRACT_INTAKE_STARTED",batch,null,Map.of("files",seq),"合同预检");
         return batch;
     }
+    public List<Map<String,Object>> unfinished(Actor a){
+        return db.rows("""
+            SELECT b.id AS "batchId",b.status,b.total_files AS "totalFiles",b.processed_files AS "processedFiles",
+                b.valid_count AS "validCount",b.created_at AS "createdAt",i.filename AS "firstFilename"
+            FROM hr_contract_intake_batches b JOIN hr_contract_intake_items i
+                ON i.company_id=b.company_id AND i.batch_id=b.id AND i.seq_no=1
+            WHERE b.company_id=? AND b.actor_id=? AND b.expires_at>now()
+                AND b.status IN ('QUEUED','PARSING','REVIEW_READY')
+            ORDER BY b.created_at DESC,b.id DESC LIMIT 20
+            """,a.company(),a.id());
+    }
     public Map<String,Object> batch(Actor a,String batch,boolean lock){
         return db.one("""
             SELECT id AS "batchId",status,total_files AS "totalFiles",processed_files AS "processedFiles",

@@ -64,6 +64,7 @@ public class ContractIntakeService {
         worker.start();
         return report;
     }
+    public List<Map<String,Object>> unfinished(Actor a){return repo.unfinished(access.require(a));}
     public Map<String,Object> report(Actor a,String batch,boolean full){return repo.report(access.require(a),batch,full);}
     public Map<String,Object> archive(Actor a,String employee){return repo.archive(access.require(a),employee);}
 
