@@ -38,6 +38,15 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 每日事项与首页任务看板新增契约见 [personal-todos-interface.md](personal-todos-interface.md)（Issue #63）。事项仅本人可见，所有写请求必须有幂等键；该约束比下文通用创建规则更严格。二期客户/会员/权益、跟进附件与线下交付产品规则统一见 [产品需求文档](../方案.md#7-二期核心业务需求专属-crm商城订单导入导出线下交付与人事合同)，接口契约见本文下方对应章节。
 
+## 客户经营 `/api/customer-operations`（#105）
+
+仅本公司在职、已改密 ADMIN，服务端复核当前身份；无会话 401，失权 403。GET 无命令键，POST 必须带 `Idempotency-Key`，同人同命令同键同参重放；非法输入 400、客户不可见 404、同键异参或状态冲突 409。失败不部分生效。
+
+- `GET /api/customer-operations`：`counts`、`wallet`（上海日期 `today`，CNY 十进制字符串 `total/used/balance`，按实付、期初已用与扣减减冲正、账面差额）、`team`（未归档客户，按每位负责人统计总数、近 30 日覆盖数、近期到期和逾期）、`trend`（14 行，`added/vip` 为近 14 日新建及其中当前 VIP，前 7 行 `due` 为从今天起每日到期数）。
+- `GET /customers`：必填 `filter`，可选 `search` 客户名子串至多 100 字、`offset` 从 0 起、`limit` 1 至 100 默认 10，返回 `total/items`。统计明细用 `ALL/NEW`（全部/本月新增）、`VIP/NORMAL`、`INDIVIDUAL/ENTERPRISE`、`LEDGER`（有金额账户）、`LEAD/PROSPECT/ACTIVE_CUSTOMER/AT_RISK/ARCHIVED`。仅未归档：`OWNER` 另传 `owner`；`DUE/LATE` 当日至第六天/已过期；`SILENT15/SILENT30` 自最后跟进或建档超过 15/30 天；`BIRTHS` 七日内个人生日，闰日平年取 2 月 28 日。统计不因处理而扣减。
+- 提醒列表同上，`FOLLOW` 取最近正式跟进的逾期及七日内预约，`QUIET` 同 SILENT15，`BIRTHDAY` 同 BIRTHS，可传 `handled=true` 看已处理，默认待处理。`POST /reminder` 提交 `id,category,occurrence,version,handled`，事件与版本取列表的 `occurrence,revision`，返回 `handled,version`。按预约跟进 ID、沉默起点或生日日期隔离事件；仅标记或恢复，不对外发消息。
+- `GET /handoff` 返回合资格接收人 `people` 和最近 20 批 `history`。`POST /handoff` 提交 `source,recipient,reason,customers:[{id,version}]`，返回批次 `id,amount`。原负责人可已停用，接收人必须为不同的已改密在职成员，原因 1 至 200 字，1 至 500 个不重复未归档客户。按 ID 顺序锁定、替换原负责人并去重、保留其他人、同步首位和递增版本，独立授权及审核关系不变。
+
 ## Web 管理控制台 `/api/admin/console`
 
 仅当前 ACTIVE 管理员可用。`GET /employees` 支持 `search` 与 `departmentId` 服务端筛选，返回部门、组、直属上级、性别、身份证号录入标记和年龄；完整身份证号不会出现在目录响应。`GET /departments`、`GET /teams`、`GET /managers` 提供录入选项；上级限同部门在职团队长及以上。`POST /employees` 必须提交部门、组、直属上级、性别和有效身份证号，固定创建 EMPLOYEE/ACTIVE 并要求首次改密。`POST /employees/{id}/revisions` 携带 `version`、`reason`，支持资料、组织关系及身份证资料修改，身份证号不会写入审计明文。`GET /history` 分页返回管理员直接操作审计；`GET /reviews` 仅返回当前有效待审项，历史申请仍保存在数据库。Web 管理员的员工及公司事项修改直接生效并保留版本校验和审计；手机端与普通员工原有审核链保持不变。年龄依据身份证出生日期按 Asia/Shanghai 时区计算，无身份证号时使用既有 `users.age`。
@@ -299,7 +308,7 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 
 ### Web 页面接口对齐（前端修改建议）
 
-Web 仅展示公司重要事项、商城经营、申请与审核、员工管理、线下活动管理，`/crm*` 回到 `/items`。以下客户详情交互仅适用于保留的 API 和移动端。七列表格保留 `/imports/orders/` 下的 template、preview、confirm 别名。B 列依次按本公司 ACTIVE 客户的 `mall_member_id`、客户 ID、唯一 11 位手机号、唯一姓名匹配；访客、未匹配、同优先级歧义均跳过，不改变客户绑定。仅正额 CNY 已支付或已完成订单按单号入账；重复内容不累加，归属或金额冲突须核对。
+Web 展示客户经营、公司重要事项、商城经营、申请与审核、员工管理、线下活动管理，`/crm*` 回到 `/items`。以下客户详情交互仅适用于保留的 API 和移动端。七列表格保留 `/imports/orders/` 下的 template、preview、confirm 别名。B 列依次按本公司 ACTIVE 客户的 `mall_member_id`、客户 ID、唯一 11 位手机号、唯一姓名匹配；访客、未匹配、同优先级歧义均跳过，不改变客户绑定。仅正额 CNY 已支付或已完成订单按单号入账；重复内容不累加，归属或金额冲突须核对。
 
 - 活动名单沿用 `GET /api/offline-activities/{id}/participation`；点击客户/员工后组合 `activityId` 与 `customerId` / `employeeId` 请求线下业务列表，再用 `GET /api/offline-deliveries/{id}` 校验并读取正式详情。名单数量不代表正文读取授权；待审变更不提前展示为生效数据。
 - 客户 `source` 仍为获客渠道，Web 标签改为“获客渠道”，`externalId` 单列商城绑定信息；不改传输字段或枚举。

@@ -48,10 +48,10 @@ async function setup(page:Page){
   return state;
 }
 
-test('默认事项、五项菜单和底部账户入口',async({page})=>{
+test('默认事项、六项菜单和底部账户入口',async({page})=>{
   await setup(page);await page.goto('/');
   await expect(page).toHaveURL(/\/items$/);
-  await expect(page.getByRole('navigation',{name:'工作台导航'}).getByRole('link')).toHaveText(['公司重要事项','商城经营','申请与审核','员工管理','线下活动管理']);
+  await expect(page.getByRole('navigation',{name:'工作台导航'}).getByRole('link')).toHaveText(['客户经营','公司重要事项','商城经营','申请与审核','员工管理','线下活动管理']);
   await page.getByRole('button',{name:'打开账户菜单'}).click();
   await page.getByRole('button',{name:'个人信息',exact:true}).click();
   await expect(page.getByRole('dialog')).toContainText('13900000000');
