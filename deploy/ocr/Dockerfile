@@ -5,7 +5,7 @@ WORKDIR /app
 COPY requirements.lock .
 RUN pip install --no-cache-dir -r requirements.lock && pip check
 # Download official Paddle models while building; runtime is an internal-only network.
-COPY prepare_models.py .
+COPY prepare_models.py contract.py ./
 RUN python prepare_models.py
 COPY app.py .
 RUN useradd --uid 10001 --create-home worker && cp -a /root/.paddlex /home/worker/.paddlex && chown -R worker:worker /home/worker

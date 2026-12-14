@@ -76,6 +76,14 @@ public class HrService {
 
     @Transactional
     public Map<String, Object> save(Actor request, String id, Map<String, Object> body) {
+        return save(request,id,body,null);
+    }
+
+    Map<String,Object> archiveIntake(Actor actor,String item,Map<String,Object> body) {
+        return save(actor,null,body,Objects.requireNonNull(item));
+    }
+
+    private Map<String,Object> save(Actor request,String id,Map<String,Object> body,String item) {
         Actor actor = access.require(request);
         Db.fields(body, "employeeId", "title", "startsOn", "endsOn", "attachmentId", "recipients", "version");
         int version = Db.version(body);
@@ -100,7 +108,8 @@ public class HrService {
             if (version != 0) throw ApiError.conflict();
             id = Db.id();
             repo.lockEligibleAttachment(actor, attachment);
-            if (repo.attachmentInUse(attachment))
+            if(item!=null) repo.requireIntake(actor,item,attachment);
+            else if (repo.attachmentInUse(attachment))
                 throw ApiError.bad("ATTACHMENT_IN_USE", "附件已被使用，请重新上传合同专用附件");
             repo.createContract(actor, id, employee, title, start, end, attachment);
         } else {

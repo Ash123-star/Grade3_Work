@@ -1,0 +1,76 @@
+package cn.workpanel.module.organization.controller;
+
+import cn.workpanel.core.*;
+import cn.workpanel.module.organization.application.ContractIntakeService;
+import cn.workpanel.module.organization.application.ContractIntakeService.ItemError;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.util.*;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/** v1 本公司指定在职已改密管理员；批次仅发起者可见，未登录401、无权403、不可见或过期404。 */
+@RestController
+@RequestMapping("/api/admin/console")
+public class ContractIntakeController {
+    private static final String BASE="/contracts/intake";
+    private final ContractIntakeService service;
+    public ContractIntakeController(ContractIntakeService service){this.service=service;}
+    @ExceptionHandler(ItemError.class)
+    public ResponseEntity<?> error(ItemError e,HttpServletRequest r){
+        return ResponseEntity.status(e.status).body(Map.of("itemId",e.itemId,"fieldErrors",e.fieldErrors,"code",e.code,
+            "message",e.getMessage(),"traceId",String.valueOf(r.getAttribute("traceId"))));
+    }
+    /** 上传1至20个独立合同原件 files[]，限10MiB/份、50MiB/批；202返回批次与文件队列。无版本、非幂等；400/413/415/422。 */
+    @PostMapping(value=BASE,consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Map<String,Object> intake(HttpServletRequest r,@RequestParam("files[]") List<MultipartFile> files)throws IOException{
+        return service.upload(Actor.current(r),files);
+    }
+    /** 按batchId返回逐文件进度、审核字段、忽略及失败原因；只读幂等，无请求版本。 */
+    @GetMapping(BASE+"/{batchId}")
+    public Map<String,Object> progress(HttpServletRequest r,@PathVariable String batchId){
+        return service.report(Actor.current(r),batchId,true);
+    }
+    /** Bearer 鉴权，按batchId订阅已提交的文件/批次状态；只读无版本，可重连，断线可轮询。 */
+    @GetMapping(value=BASE+"/{batchId}/events",produces=MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter events(HttpServletRequest r,@PathVariable String batchId){
+        var a=Actor.current(r);service.report(a,batchId,false);
+        var stream=new SseEmitter(65000L);
+        var thread=Thread.startVirtualThread(()->{
+            var seen=new HashMap<Object,Object>();
+            try{
+                for(int i=0;i<120;i++){
+                    var report=service.report(a,batchId,false);
+                    for(Object raw:(List<?>)report.get("files"))if(raw instanceof Map<?,?> file){
+                        var status=file.get("status");
+                        if(!status.equals(seen.put(file.get("itemId"),status)))
+                            stream.send(SseEmitter.event().name(Set.of("QUEUED","PARSING").contains(status)?"item_progress":"item_done")
+                                .data(Map.of("itemId",file.get("itemId"),"status",status)));
+                    }
+                    if(!Set.of("QUEUED","PARSING").contains(report.get("status"))){
+                        stream.send(SseEmitter.event().name("batch_done").data(Map.of("status",report.get("status"))));break;
+                    }
+                    if(i%20==19)stream.send(SseEmitter.event().comment("progress"));
+                    Thread.sleep(500);
+                }
+                stream.complete();
+            }catch(Exception ignored){stream.complete();}
+        });
+        stream.onCompletion(thread::interrupt);
+        return stream;
+    }
+    /** 按batchId、items[].itemId/version及编辑字段原子开户或关联、归档，返回员工和合同ID。必传Idempotency-Key；400字段、409版本/重复字段冲突。 */
+    @PostMapping(BASE+"/{batchId}/commit")
+    public Map<String,Object> commit(HttpServletRequest r,@PathVariable String batchId,@RequestBody Map<String,Object> body,
+        @RequestHeader("Idempotency-Key") String key){
+        return service.commit(Actor.current(r),batchId,body,key);
+    }
+    /** employeeId 查询本司脱敏员工、职责及版本和文件元数据；只读幂等，无请求版本。 */
+    @GetMapping("/employees/{employeeId}/archive")
+    public Map<String,Object> archive(HttpServletRequest r,@PathVariable String employeeId){
+        return service.archive(Actor.current(r),employeeId);
+    }
+}

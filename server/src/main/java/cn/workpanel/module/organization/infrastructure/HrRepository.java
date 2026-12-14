@@ -126,11 +126,7 @@ public class HrRepository {
     }
 
     public boolean isContractAttachment(String id) {
-        return db.count("SELECT count(*) FROM employee_contracts WHERE attachment_id=?", id) > 0
-            || db.count("""
-                SELECT count(*) FROM employee_contract_drafts
-                WHERE docx_attachment_id=? OR pdf_attachment_id=? OR signed_attachment_id=?
-                """, id, id, id) > 0;
+        return db.count("SELECT count(*) FROM hr_reserved_attachments WHERE attachment_id=?",id)>0;
     }
 
     public void requireCompanyAttachment(String company, String id) {
@@ -141,6 +137,14 @@ public class HrRepository {
             WHERE company_id=? AND (docx_attachment_id=? OR pdf_attachment_id=? OR signed_attachment_id=?)
             LIMIT 1
             """, company, id, company, id, id, id);
+    }
+
+    public void requireIntake(Actor actor,String item,String attachment) {
+        db.one("""
+            SELECT i.id FROM hr_contract_intake_items i JOIN hr_contract_intake_batches b ON b.id=i.batch_id
+            WHERE b.company_id=? AND b.actor_id=? AND b.status='REVIEW_READY' AND b.expires_at>now()
+              AND i.id=? AND i.attachment_id=? AND i.status='VALID' FOR UPDATE
+            """,actor.company(),actor.id(),item,attachment);
     }
 
     public boolean attachmentInUse(String id) {

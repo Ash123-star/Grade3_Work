@@ -25,6 +25,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -79,6 +80,15 @@ public class CommerceRepository {
                 (rs, n) -> member(rs), company, externalId);
     }
 
+    public List<Map<String,Object>> matchCustomer(String company,String ref){
+        return db.rows("""
+            SELECT c.id,c.name,m.mall_member_id AS member,
+              CASE WHEN m.mall_member_id=? THEN 1 WHEN c.id=? THEN 2 WHEN c.phone=? THEN 3 ELSE 4 END AS priority
+            FROM customers c LEFT JOIN customer_memberships m ON (m.company_id,m.customer_id)=(c.company_id,c.id)
+            WHERE c.company_id=? AND c.status='ACTIVE' AND (m.mall_member_id=? OR c.id=? OR c.phone=? OR c.name=?)
+            ORDER BY priority,c.id LIMIT 2
+            """,ref,ref,ref.matches("\\d{11}")?ref:null,company,ref,ref,ref.matches("\\d{11}")?ref:null,ref);
+    }
     public void ensureMemberReference(String company,String batch,Row<Order> row){
         if(row.snapshot().externalMemberId()==null)return;
         db.update("""

@@ -10,7 +10,7 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
  static void isolateQueues(org.springframework.test.context.DynamicPropertyRegistry properties) {
   cn.workpanel.support.QueueTestSchema.register(properties);
  }
- private static final String HR_ACCOUNT="hr-fixture-"+Db.id();
+ static final String HR_ACCOUNT="hr-fixture-"+Db.id();
  @org.springframework.boot.test.context.TestConfiguration
  static class HrFixtureConfig {
   @org.springframework.context.annotation.Bean @org.springframework.context.annotation.Primary
@@ -27,19 +27,18 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   String request=call(200,"POST","/organization/users/"+employee+"/revisions",admin,
     Map.of("version",1,"reason","后备审核验收","name","等待后备审批")).path("id").asText();
   assertEquals(0,call(200,"GET","/reviews/"+request,admin,null).path("steps").size());
-  String path="/admin/employees/"+admin+"/review-fallback";
+  String path="/reviews/fallback-reviewer";
   call(403,"GET",path,employee,null);
-  call(400,"PUT",path,admin,Map.of("reviewerId",admin,"version",0,"reason","禁止自审"));
   call(400,"PUT",path,admin,Map.of("reviewerId",employee,"version",0,"reason","不能选择无管理资格员工"));
-  call(400,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","管理员身份本身不构成业务上级资格"));
-  db.update("UPDATE users SET business_position='GENERAL_MANAGER' WHERE id=?",reviewer);
-  call(404,"PUT",path,admin,Map.of("reviewerId",foreign,"version",0,"reason","不能跨公司"));
-  call(200,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","配置明确的后备负责人"));
-  call(409,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",0,"reason","旧版本不能覆盖"));
+  call(400,"PUT",path,admin,Map.of("reviewerId",foreign,"version",0,"reason","不能跨公司"));
+  call(200,"PUT",path,admin,Map.of("reviewerId",admin,"version",0,"reason","公司配置不能让本人自审"));
+  assertEquals(0,call(200,"GET","/reviews/"+request,admin,null).path("steps").size());
+  call(200,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",1,"reason","配置明确的后备负责人"));
+  call(409,"PUT",path,admin,Map.of("reviewerId",reviewer,"version",1,"reason","旧版本不能覆盖"));
   var current=call(200,"GET","/reviews/"+request,admin,null);
   assertEquals(reviewer,current.path("steps").get(0).path("reviewer_id").asText());
   assertNotEquals("等待后备审批",db.one("SELECT name FROM users WHERE id=?",employee).get("name"));
-  call(200,"POST","/reviews/"+request+"/decision",reviewer,Map.of("approve",true,"expectedVersion",1));
+  call(200,"POST","/reviews/"+request+"/decision",reviewer,Map.of("approve",true,"expectedVersion",current.get("expected_version").asInt()));
   assertEquals("等待后备审批",db.one("SELECT name FROM users WHERE id=?",employee).get("name"));
  }
  @Autowired cn.workpanel.module.message.application.MessageApplicationService messages;

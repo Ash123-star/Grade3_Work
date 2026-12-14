@@ -35,8 +35,22 @@ public class MemberValueAudit {
         var a=actors.fresh(request);
         if(!admin.allows(a.company(),a.id()))throw ApiError.forbidden();
         Business.page(cursor,limit);
-        if(search.length()>100)throw ApiError.bad("INVALID_FILTER","关键词最多100字");
+        if(search.isBlank()||search.length()>100||limit>20)throw ApiError.bad("INVALID_FILTER","关键词须为1至100字，每页最多20条");
         return ledger.accounts(a,search.trim(),cursor,limit);
+    }
+    public Map<String,Object> detail(Actor request,String customer,int cursor,int limit){
+        var a=actors.fresh(request);
+        if(!admin.allows(a.company(),a.id()))throw ApiError.forbidden();
+        Business.page(cursor,limit);
+        var account=ledger.account(a,customer);
+        var person=new LinkedHashMap<String,Object>();
+        for(String k:List.of("customerId","customerName","externalMemberId","phone","expiresOn"))person.put(k,account.remove(k));
+        var rows=ledger.activities(a,customer,null,cursor,limit);
+        long count=account.get("activityCount") instanceof Number n?n.longValue():0;
+        var result=new LinkedHashMap<String,Object>();
+        result.put("customer",person);result.put("ledger",account);result.put("activities",rows);
+        result.put("totalActivities",count);result.put("nextCursor",(long)cursor+rows.size()<count?cursor+rows.size():null);
+        return result;
     }
     public List<Map<String,Object>> page(Actor a,Filter filter,int cursor,int limit){
         if(cursor<0||limit<1||limit>100)throw ApiError.bad("INVALID_PAGE","分页参数无效");

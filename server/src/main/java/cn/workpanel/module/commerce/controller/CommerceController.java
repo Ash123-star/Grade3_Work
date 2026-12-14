@@ -45,19 +45,26 @@ public class CommerceController {
         this.exports = exports;
     }
     /** 在职已改密管理员下载标准订单模板；format=xlsx/csv，只读无版本号，权限不足403。 */
-    @GetMapping(value="/imports/orders/template",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    @GetMapping(value={"/imports/template","/imports/orders/template"},produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
     public ResponseEntity<byte[]> orderTemplate(HttpServletRequest r,@RequestParam(defaultValue="xlsx") String format){
         var file=sheets.template(Actor.current(r),format);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(file.contentType()))
             .header("Content-Disposition",org.springframework.http.ContentDisposition.attachment().filename(file.filename(),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body(file.bytes());
     }
     /** 管理员上传订单表预检，不写订单；返回行号、分类与计数。每次生成独立预览，格式400，超限413。 */
-    @PostMapping(value="/imports/orders/preview",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value={"/imports/sheets/preview","/imports/orders/preview"},consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<java.util.Map<String,Object>> previewOrders(HttpServletRequest r,@RequestPart("file") MultipartFile file)throws IOException{
-        try(var stream=file.getInputStream()){return uncached(sheets.preview(Actor.current(r),file.getOriginalFilename(),stream.readNBytes(1024*1024+1)));}
+        try(var stream=file.getInputStream()){return uncached(sheets.preview(Actor.current(r),file.getOriginalFilename(),stream.readNBytes(5*1024*1024+1)));}
     }
-    /** 原上传管理员在一小时内确认；skipInvalid 与幂等键必填，返回批次和分类计数，跨人404，过期/幂等冲突409。 */
-    @PostMapping("/imports/orders/{id}/confirm") public ResponseEntity<java.util.Map<String,Object>> confirmOrders(HttpServletRequest r,@PathVariable String id,@RequestHeader("Idempotency-Key") String key,@RequestBody java.util.Map<String,Object> body){
+    /** 指定原上传管理员在30分钟内确认；skipInvalid 与幂等键必填，无版本，返回回执，空批400、跨人404、过期/幂等冲突409。 */
+    @PostMapping({"/imports/sheets/{id}/confirm","/imports/orders/{id}/confirm"}) public ResponseEntity<java.util.Map<String,Object>> confirmOrders(HttpServletRequest r,@PathVariable String id,@RequestHeader("Idempotency-Key") String key,@RequestBody java.util.Map<String,Object> body){
         return uncached(sheets.confirm(Actor.current(r),id,key,body));
+    }
+    /** 指定管理员按自己的预检编号导出问题行，format=xlsx/csv。只读无版本、无幂等键，400格式、403无权、404不可见。 */
+    @GetMapping(value="/imports/sheets/{id}/skipped-export",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<byte[]> skippedOrders(HttpServletRequest r,@PathVariable String id,@RequestParam(defaultValue="xlsx") String format){
+        var file=sheets.export(Actor.current(r),id,format);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(file.contentType()))
+            .header("Content-Disposition",org.springframework.http.ContentDisposition.attachment().filename(file.filename(),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body(file.bytes());
     }
 
     /** 当前公司 ACTIVE ADMIN 上传 JSON。文件指纹幂等，sourceUpdatedAt 为源版本，错误定位到记录。 */

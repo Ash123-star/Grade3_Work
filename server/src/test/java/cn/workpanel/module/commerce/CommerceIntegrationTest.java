@@ -241,84 +241,106 @@ class CommerceIntegrationTest {
         get(403, "/commerce/orders", admin);
     }
 
-    @Test
-    void spreadsheetPreviewIsReadOnlyAndConfirmRechecksScopeAndProblems() throws Exception {
+    private static final String HEADER=String.join(",",cn.workpanel.module.commerce.application.CommerceSpreadsheetService.HEADERS)+"\n";
+    private String sheetRow(String order,String ref,String amount){
+        return order+","+ref+",已支付,CNY,"+amount+","+ORDERED+",\n";
+    }
+    @Test void spreadsheetPreviewIsReadOnlyAndConfirmRechecksScopeAndProblems() throws Exception {
+        get(403,"/commerce/imports/template",admin);
+        String customer=createCustomer(admin);
+        call(200,"PUT","/customers/"+customer+"/membership",admin,Map.of("mallMemberId","ref","version",0));
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,userId(admin));
+        try {
         for(String format:List.of("xlsx","csv")){
-            var template=http.send(request("/commerce/imports/orders/template?format="+format,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+            var template=http.send(request("/commerce/imports/template?format="+format,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(200,template.statusCode());
             assertTrue(template.headers().firstValue("Content-Disposition").orElse("").contains("."+format));
-            assertTrue(template.body().length>0);
+            assertEquals(HEADER.strip(),String.join(",",cn.workpanel.shared.application.SpreadsheetFiles.read("template."+format,template.body()).getFirst()));
         }
         get(403,"/commerce/imports/orders/template",employee);
-        for(String id:List.of("same","older","conflict"))
-            upload(200,admin,file(order(id,null,"PAID","CNY","20",ORDERED,UPDATED)));
-        String header="externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt\n";
-        String csv=header+
-            "new,,已支付,CNY,30,2026-11-24 00:00:00,"+UPDATED+"\n"+
-            "same,,PAID,CNY,20,"+ORDERED+","+UPDATED+"\n"+
-            "older,,PAID,CNY,20,"+ORDERED+","+ORDERED+"\n"+
-            "conflict,,PAID,CNY,21,"+ORDERED+","+UPDATED+"\n"+
-            "bad,,PAID,CNY,-1,"+ORDERED+","+UPDATED+"\n";
-        var preview=previewOrders(200,admin,csv);
-        for(String state:List.of("ready","unchanged","stale","conflict","invalid"))assertEquals(1,preview.path(state).asInt(),preview.toString());
+        previewOrders(400,admin,"单号,人\n1,甲");
+        String csv=HEADER+sheetRow("new","ref","30")+sheetRow("next",customer,"12.50")
+            +sheetRow("other","missing","12")+sheetRow("","ref","10")+sheetRow("bad","ref","-1");
+        var preview=previewSheet(200,admin,csv,"sheets");
+        assertEquals(2,preview.at("/summary/validRows").asInt(),preview.toString());
+        assertEquals(3,preview.at("/summary/skippedRows").asInt());
+        assertEquals(1,preview.at("/summary/affectedCustomers").asInt());
+        assertEquals("42.50",preview.at("/customerAccumulations/0/addedAmount").asText());
+        assertEquals("CUSTOMER_NOT_FOUND",preview.at("/skippedDetails/0/category").asText());
+        assertEquals("externalOrderId",preview.at("/skippedDetails/1/field").asText());
+        assertEquals("amount",preview.at("/skippedDetails/2/field").asText());
         assertEquals(0,get(200,"/commerce/orders?externalOrderId=new",admin).path("total").asInt());
         String id=preview.path("id").asText();
-        confirmOrders(404,id,otherAdmin,true,"foreign-company");
-        confirmOrders(404,id,user(company,"ADMIN","ACTIVE",false),true,"foreign-actor");
+        String export="/commerce/imports/sheets/"+id+"/skipped-export?format=csv";
+        get(403,export,employee);
+        var file=http.send(request(export,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,file.statusCode());assertEquals(4,cn.workpanel.shared.application.SpreadsheetFiles.read("errors.csv",file.body()).size());
+        confirmOrders(403,id,otherAdmin,true,"foreign-company");
+        confirmOrders(403,id,user(company,"ADMIN","ACTIVE",false),true,"foreign-actor");
         confirmOrders(400,id,admin,false,"reject-problems");
         var receipt=confirmOrders(200,id,admin,true,"skip-problems");
-        assertEquals(1,receipt.path("applied").asInt());
-        assertEquals(2,receipt.path("skipped").asInt());
+        assertEquals(2,receipt.path("applied").asInt());
+        assertEquals(3,receipt.path("skipped").asInt());
         assertEquals(receipt,confirmOrders(200,id,admin,true,"skip-problems"));
-        var row=get(200,"/commerce/orders?importId="+receipt.path("importId").asText(),admin).path("items").get(0);
-        assertEquals("new",row.path("externalOrderId").asText());
-        assertEquals(2,row.path("sourceRow").asInt());
+        assertEquals(2,previewOrders(200,admin,csv).path("unchanged").asInt());
+        assertEquals(2,db.count("SELECT count(*) FROM member_value_entries WHERE company_id=? AND commerce_import_id=?",company,receipt.path("importId").asText()));
+        assertEquals(1,previewOrders(200,admin,HEADER+sheetRow("new","ref","33")).path("conflict").asInt());
         String expired=previewOrders(200,admin,csv).path("id").asText();
         db.update("UPDATE commerce_import_previews SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour' WHERE id=?",expired);
         previewOrders(200,admin,csv);
         assertTrue(confirmOrders(409,expired,admin,true,"expired").toString().contains("IMPORT_EXPIRED"));
-        previewOrders(413,admin,header+"x".repeat(1024*1024));
+        previewOrders(413,admin,HEADER+"x".repeat(5*1024*1024));
+        } finally {db.update("UPDATE users SET account=id WHERE id=?",userId(admin));}
     }
 
-    @Test
-    void sheetReferenceLinksOrdersButDoesNotGrantMembershipAndCanBePromoted() throws Exception {
-        String header="externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt\n";
-        String csv=header+"one,ref,PAID,CNY,15,"+ORDERED+","+UPDATED+"\ntwo,ref,PAID,CNY,7,"+ORDERED+","+UPDATED;
-        var preview=previewOrders(200,admin,csv);
-        assertEquals(2,preview.path("ready").asInt());
-        assertEquals(0,db.count("SELECT count(*) FROM commerce_members WHERE company_id=?",company));
-        var receipt=confirmOrders(200,preview.path("id").asText(),admin,false,"references");
-        assertEquals(1,db.count("SELECT count(*) FROM commerce_members WHERE company_id=? AND reference_only",company));
-        assertEquals(0,get(200,"/commerce/members",admin).path("total").asInt());
-        String founder=user(company,"FOUNDER","ACTIVE",false),customer=createCustomer(admin);
-        call(200,"PUT","/customers/"+customer+"/membership",founder,Map.of("mallMemberId","ref","version",0));
-        var orders=get(200,"/commerce/orders?customerId="+customer,founder);
-        assertEquals(2,orders.path("total").asInt());
-        assertEquals(receipt.path("importId"),orders.at("/items/0/importId"));
-        upload(200,admin,json.writeValueAsString(Map.of("members",List.of(member("ref")))));
-        assertEquals("ACTIVE",get(200,"/commerce/members",admin).at("/items/0/status").asText());
-        assertEquals(0,db.count("SELECT count(*) FROM commerce_members WHERE company_id=? AND reference_only",company));
+    @Test void sheetResolvesPriorityWithoutBindingVisitorsOrAmbiguousNames()throws Exception{
+        String a=createCustomer(admin),b=createCustomer(admin),c=createCustomer(admin),foreign=createCustomer(otherAdmin);
+        String phone="13600001234";
+        db.update("UPDATE customers SET phone=?,name='唯一姓名' WHERE id=?",phone,c);
+        call(200,"PUT","/customers/"+a+"/membership",admin,Map.of("mallMemberId",b,"version",0));
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,userId(admin));
+        try{
+            String bad=HEADER+sheetRow("visitor","","1")+sheetRow("dup","商城联调客户","1")
+                +sheetRow("foreign",foreign,"1")+sheetRow("usd",a,"1").replace("CNY","USD");
+            var invalid=previewOrders(200,admin,bad);
+            assertEquals("AMBIGUOUS_CUSTOMER",invalid.at("/skippedDetails/1/category").asText());
+            assertEquals(4,invalid.path("skipped").asInt());
+            confirmOrders(400,invalid.path("id").asText(),admin,true,"no-valid");
+            String csv=HEADER+sheetRow("one",b,"2")+sheetRow("two",c,"3")+sheetRow("three",phone,"4")+sheetRow("four","唯一姓名","5");
+            var report=previewOrders(200,admin,csv);
+            assertEquals(a,report.at("/rows/0/customerId").asText());
+            for(int i=1;i<4;i++)assertEquals(c,report.at("/rows/"+i+"/customerId").asText());
+            db.update("UPDATE customers SET name='唯一姓名' WHERE id=?",b);
+            var result=confirmOrders(200,report.path("id").asText(),admin,true,"recheck");
+            assertEquals(3,result.path("applied").asInt());
+            assertEquals(1,db.count("SELECT count(*) FROM customer_memberships WHERE company_id=?",company));
+        }finally{db.update("UPDATE users SET account=id WHERE id=?",userId(admin));}
     }
 
-    @Test
-    void sheetReplaysOriginalDecisionsAndNeverReservesAnEmptyBatch()throws Exception{
-        String header=" externalOrderId ,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt,,\n";
-        String bad="invalid-order,,PAID,CNY,-1,2025-01-01 00:00:00,,\n";
-        String invalid=previewOrders(200,admin,header+bad).path("id").asText();
-        assertTrue(confirmOrders(400,invalid,admin,true,"no-valid").toString().contains("NO_IMPORTABLE_ORDERS"));
-        assertEquals(0,db.count("SELECT count(*) FROM commerce_imports WHERE company_id=?",company));
-        String csv=header+bad+"000000000000000000012345,,PAID,CNY,10,2025-01-01 00:00:00,,\n";
-        var first=previewOrders(200,admin,csv);
-        assertEquals(1,first.path("ready").asInt());
-        var applied=confirmOrders(200,first.path("id").asText(),admin,true,"apply");
-        var second=previewOrders(200,admin,csv);
-        assertTrue(second.path("replayed").asBoolean());
-        assertEquals(0,second.path("ready").asInt());assertEquals(1,second.path("unchanged").asInt());
-        assertEquals("INVALID",second.at("/rows/0/status").asText());assertEquals("UNCHANGED",second.at("/rows/1/status").asText());
-        confirmOrders(400,second.path("id").asText(),admin,false,"reject-replay");
-        var replay=confirmOrders(200,second.path("id").asText(),admin,true,"replay");
-        assertTrue(replay.path("replayed").asBoolean());assertEquals(applied.path("importId"),replay.path("importId"));
-        assertEquals(1,db.count("SELECT count(*) FROM commerce_imports WHERE company_id=?",company));
+    @Test void feedbackCanExceedQuotaButDoesNotDoubleCharge()throws Exception{
+        String root="/commerce/member-value-audit/accounts/",a=createCustomer(admin),b=createCustomer(admin),foreign=createCustomer(otherAdmin);
+        String path=root+a+"/activities";
+        var body=Map.of("title","服务反馈","amount","12.00","businessAt",ORDERED);
+        db.update("UPDATE users SET account=? WHERE id=?",SOURCE_ACCOUNT,userId(admin));
+        try{
+            decode(409,http.send(jsonCommand(root+b+"/activities",admin,body,"unbooked"),HttpResponse.BodyHandlers.ofString()));
+            decode(404,http.send(jsonCommand(root+foreign+"/activities",admin,body,"foreign"),HttpResponse.BodyHandlers.ofString()));
+            decode(403,http.send(jsonCommand(path,employee,body,"forbidden"),HttpResponse.BodyHandlers.ofString()));
+            get(404,root+foreign+"/detail",admin);
+            var p=previewOrders(200,admin,HEADER+sheetRow("000000000000000000012345",a,"10"));
+            confirmOrders(200,p.path("id").asText(),admin,true,"credit");
+            for(String amount:List.of("0","-1","1.001"))
+                decode(400,http.send(jsonCommand(path,admin,Map.of("title","异常","amount",amount,"businessAt",ORDERED),"bad"),HttpResponse.BodyHandlers.ofString()));
+            var cmd=jsonCommand(path,admin,body,"feedback");
+            var saved=decode(201,http.send(cmd,HttpResponse.BodyHandlers.ofString()));
+            assertEquals(saved,decode(201,http.send(cmd,HttpResponse.BodyHandlers.ofString())));
+            decode(201,http.send(jsonCommand(path,admin,body,"again"),HttpResponse.BodyHandlers.ofString()));
+            var detail=get(200,root+a+"/detail?limit=1",admin);
+            assertEquals("-14.00",detail.at("/ledger/balance").asText());
+            assertEquals("0.00",detail.at("/ledger/remaining").asText());
+            assertEquals(2,detail.path("totalActivities").asInt());
+            assertEquals(1,detail.path("nextCursor").asInt());
+        }finally{db.update("UPDATE users SET account=id WHERE id=?",userId(admin));}
     }
 
     private JsonNode previewOrders(int status,String token,String csv)throws Exception{
@@ -402,7 +424,8 @@ class CommerceIntegrationTest {
             String csv=String.join(",",cn.workpanel.module.commerce.domain.MemberOrderSheet.HEADERS)
                 +"\n1,合成客户,2020/1/1,,20.05,0,0,001,,,,,,,会员,100.10,100.10,已完成,已支付,2020/1/1";
             importValue(200,admin,"/commerce/member-value/"+first,csv,Map.of("completeHistory",true,"cutoffNote","完整历史","orders",List.of(Map.of("orderNo","001","memberProduct",true,"memberPaid","100.10"))),"amount-directory");
-            var page=get(200,path+"?limit=1",admin);var next=get(200,path+"?limit=1&cursor=1",admin);
+            get(400,path,admin);
+            var page=get(200,path+"?search=-&limit=1",admin);var next=get(200,path+"?search=-&limit=1&cursor=1",admin);
             assertEquals(2,page.path("total").asInt());assertEquals("1",page.path("nextCursor").asText());assertTrue(next.path("nextCursor").isNull());
             assertNotEquals(page.at("/items/0/customerId"),next.at("/items/0/customerId"));
             var funded=get(200,path+"?search=amount-first",admin).at("/items/0");
@@ -413,7 +436,7 @@ class CommerceIntegrationTest {
             assertEquals(0,get(200,path+"?search=foreign-only",admin).path("total").asInt());
             assertEquals(0,get(200,path+"?search=missing",admin).path("items").size());
             get(400,path+"?limit=0",admin);get(400,path+"?cursor=-1",admin);get(400,path+"?search="+"a".repeat(101),admin);
-            assertEquals("no-store",http.send(request(path,admin).GET().build(),HttpResponse.BodyHandlers.ofString()).headers().firstValue("Cache-Control").orElseThrow());
+            assertEquals("no-store",http.send(request(path+"?search=amount",admin).GET().build(),HttpResponse.BodyHandlers.ofString()).headers().firstValue("Cache-Control").orElseThrow());
             db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",adminId);get(403,path,admin);
         } finally {db.update("UPDATE users SET account=id,role='ADMIN' WHERE id=?",adminId);}
     }

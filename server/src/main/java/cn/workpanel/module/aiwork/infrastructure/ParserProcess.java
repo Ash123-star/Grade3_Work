@@ -18,16 +18,28 @@ public class ParserProcess {
     @org.springframework.beans.factory.annotation.Value("${app.ai-parser-sandbox-required:false}") private boolean sandboxRequired;
     public ParserProcess(Db db){this.db=db;}
     public Map<String,Object> parse(byte[] bytes,Function<byte[],Map<String,Object>> ocr){
+        return parse(bytes,ocr,"");
+    }
+    public void checkContract(byte[] bytes){
+        parse(bytes,b->{throw new IllegalStateException();},"check");
+    }
+    Map<String,Object> parse(byte[] bytes,Function<byte[],Map<String,Object>> ocr,String mode){
         Path folder=null;Process child=null;long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
         try{
             folder=Files.createTempDirectory("workpanel-parse-");Path input=folder.resolve("input"),output=folder.resolve("result.json");Files.write(input,bytes);
-            child=start(folder,DocumentParser.class,List.of(input.toString(),output.toString()));
+            var args=new ArrayList<>(List.of(input.toString(),output.toString()));
+            if(!mode.isEmpty())args.add(mode);
+            child=start(folder,DocumentParser.class,args);
             if(!child.waitFor(30,TimeUnit.SECONDS)){child.destroyForcibly();throw new ApiError(422,"FILE_TIMEOUT","这份材料处理时间过长，请拆分后重试");}
             if(!Files.isRegularFile(output)||Files.size(output)>8*1024*1024)throw cn.workpanel.shared.application.AiFilePolicy.error("FILE_UNREADABLE");
             var result=db.read(Files.readString(output));if(child.exitValue()!=0||result.containsKey("errorCode"))throw cn.workpanel.shared.application.AiFilePolicy.error(Db.str(result,"errorCode"));
             var parts=new ArrayList<>(cn.workpanel.module.aiwork.application.DeliveryService.maps(result,"parts"));boolean uncertain=Boolean.TRUE.equals(result.get("unverifiable"));
             if(result.get("scanned") instanceof List<?> pages)for(Object page:pages){if(System.nanoTime()>deadline)throw new ApiError(422,"FILE_TIMEOUT","这份材料处理时间过长，请拆分后重试");String name=page.toString();if(!name.matches("page-[0-9]+\\.png"))throw new IllegalArgumentException();var recognized=ocr.apply(Files.readAllBytes(folder.resolve(name)));if(System.nanoTime()>deadline)throw new ApiError(422,"FILE_TIMEOUT","这份材料处理时间过长，请拆分后重试");for(var p:cn.workpanel.module.aiwork.application.DeliveryService.maps(recognized,"parts")){var item=new LinkedHashMap<>(p);item.put("locator","第"+name.replaceAll("\\D","")+"页");parts.add(item);}uncertain|=Boolean.TRUE.equals(recognized.get("unverifiable"));}
             if(parts.size()>cn.workpanel.shared.application.AiFilePolicy.PARTS||parts.stream().mapToLong(p->Db.str(p,"text").length()).sum()>cn.workpanel.shared.application.AiFilePolicy.TEXT_CHARS)throw cn.workpanel.shared.application.AiFilePolicy.error("FILE_LIMIT");
+            if(!mode.isEmpty()&&"PDF".equals(result.get("type")))parts.sort(Comparator.comparingInt(p->{
+                String page=Db.str(p,"locator").replaceAll("\\D","");
+                return page.isEmpty()?Integer.MAX_VALUE:Integer.parseInt(page);
+            }));
             return Map.of("type",result.get("type"),"parts",parts,"unverifiable",uncertain);
         }catch(ApiError e){throw e;}catch(Exception e){if(e instanceof InterruptedException)Thread.currentThread().interrupt();throw new ApiError(422,"FILE_UNREADABLE","材料暂时无法读取，请换一份完整文件");}
         finally{terminate(child);if(folder!=null)try(var paths=Files.walk(folder)){for(var path:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(path);}catch(Exception ignored){}}
