@@ -13,6 +13,9 @@ import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.zip.*;
 import javax.imageio.ImageIO;
 import org.apache.pdfbox.pdmodel.*;
@@ -32,6 +35,8 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     private static final String ROOT="/admin/console/contracts/intake";
     private static final String[] NAMES={"合同甲","合同乙","合同丙","合同丁"};
     private static final Queue<String> sources=new ConcurrentLinkedQueue<>();
+    private static final AtomicInteger active=new AtomicInteger(),peak=new AtomicInteger();
+    private static final AtomicIntegerArray attempts=new AtomicIntegerArray(18);
     private static HttpServer stub;
     private static String text(String name){
         return "劳动合同 甲方：示例公司 乙方："+name+" 合同期限一年 工作岗位：工程师 部门：本部门 本团队 工作职责：研发";
@@ -39,15 +44,24 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     @DynamicPropertySource static void endpoints(DynamicPropertyRegistry props)throws IOException{
         QueueTestSchema.register(props);
         stub=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        stub.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         stub.createContext("/extract",x->{
+            peak.accumulateAndGet(active.incrementAndGet(),Math::max);
             try(x){
                 if(!"contract".equals(x.getRequestHeaders().getFirst("X-Document-Mode"))){x.sendResponseHeaders(400,-1);return;}
                 int w=ImageIO.read(x.getRequestBody()).getWidth();
+                if(w>=14&&w<=17){
+                    int count=attempts.incrementAndGet(w);
+                    try{Thread.sleep(150);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+                    if(w==15&&count==1){x.sendResponseHeaders(429,-1);return;}
+                    if(w==16){x.sendResponseHeaders(422,-1);return;}
+                    if(w==17&&count==1)return;
+                }
                 if(w==14){x.sendResponseHeaders(503,-1);return;}
                 String s=switch(w){case 11->text(NAMES[0]);case 12->text(NAMES[1]);case 13->"小票";default->text(NAMES[2]);};
                 byte[] data=JSON.writeValueAsBytes(Map.of("parts",List.of(Map.of("text",s,"confidence",.99))));
                 x.sendResponseHeaders(200,data.length);x.getResponseBody().write(data);
-            }
+            }finally{active.decrementAndGet();}
         });
         stub.createContext("/chat/completions",x->{
             try(x){
@@ -66,6 +80,8 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     @AfterAll static void stop(){if(stub!=null)stub.stop(0);}
     @BeforeEach void select(){
         sources.clear();
+        peak.set(0);
+        for(int i=14;i<=17;i++)attempts.set(i,0);
         db.update("UPDATE users SET name=? WHERE id=?",NAMES[0],employee);
     }
     private byte[] image(int width)throws IOException{
@@ -163,6 +179,20 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         call(403,"GET",attachment,employee,null);
         call(404,"GET","/admin/console/employees/"+foreign+"/archive",admin,null);
     }
+    @Test void serializesExtractionAndRetriesOnlyTransientOcrFailures()throws Exception{
+        var started=upload(202,admin,Map.of("busy.png",image(15),"invalid.png",image(16),"reset.png",image(17)));
+        var report=done(ROOT+"/"+started.path("batchId").asText());
+        assertEquals(1,peak.get());
+        assertEquals(2,attempts.get(15));
+        assertEquals(1,attempts.get(16));
+        assertEquals(2,attempts.get(17));
+        assertEquals(2,report.path("validCount").asInt(),report.toString());
+        assertEquals(1,report.path("failedCount").asInt());
+        assertEquals("invalid.png",report.at("/failedItems/0/filename").asText());
+        assertEquals(2,sources.size());
+        assertEquals(3,db.count("SELECT count(*) FROM attachments WHERE company_id=? AND contract_intake",company));
+        assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
+    }
     @Test void rejectsLegacyMacroAndEncryptedDocumentsAndHandlesEmptyBatch()throws Exception{
         upload(403,employee,Map.of("x.png",image(11)));
         upload(415,admin,Map.of("x.doc",word()));
@@ -178,6 +208,7 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         assertEquals("EMPTY",end.path("status").asText());
         assertEquals(1,end.path("ignoredCount").asInt());
         assertTrue(end.at("/failedItems/0/rejectReason").asText().contains("不可用"));
+        assertEquals(2,attempts.get(14));
         assertTrue(sources.isEmpty());
     }
 }

@@ -64,6 +64,8 @@ public class ParserProcess {
         if(sandbox!=null&&Files.isExecutable(Path.of(sandbox)))command.add(sandbox);
         else if(sandboxRequired)throw new ApiError(503,"PARSER_UNAVAILABLE","文件处理暂时不可用，材料已保留");
         command.addAll(List.of(executable,"-Xmx256m","-Xss512k","-XX:ReservedCodeCacheSize=64m","-XX:CompressedClassSpaceSize=64m","-XX:MaxMetaspaceSize=128m","-XX:+UseSerialGC","-XX:ActiveProcessorCount=1","-Djava.awt.headless=true","-Djava.io.tmpdir="+folder));
+        // Contract checks and extracts run in short-lived, single-core JVMs.
+        if(entry==DocumentParser.class&&Set.of("check","contract").contains(args.getLast()))command.add("-XX:TieredStopAtLevel=1");
         if(classpath.endsWith(".jar")&&!classpath.contains(java.io.File.pathSeparator)){command.add("-Dloader.main="+entry.getName());command.addAll(List.of("-cp",classpath,"org.springframework.boot.loader.launch.PropertiesLauncher"));}
         else command.addAll(List.of("-cp",classpath,entry.getName()));command.addAll(args);
         var builder=new ProcessBuilder(command);builder.environment().entrySet().removeIf(e->!Set.of("SystemRoot","WINDIR","TEMP","TMP","PATH","Path").contains(e.getKey()));
