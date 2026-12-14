@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {session,capture} from './workspace';
 
-test('资料模板下载，问题行导出、按客户累加和确认',async({page})=>{
+test('商城订单模板下载，问题行导出、按客户累加和确认',async({page})=>{
   await session(page);
   let valid=2,confirmed=0;
   await page.route('**/api/commerce/imports/**',route=>{
@@ -29,7 +29,9 @@ test('资料模板下载，问题行导出、按客户累加和确认',async({pa
     await page.getByRole('button',{name}).click();
     expect((await wait).suggestedFilename()).toBe(filename);
   };
-  await download('下载《资料》模板','资料.xlsx');
+  await download('下载商城订单导入模板','商城订单导入模板.xlsx');
+  await expect(page.getByText(/会员编号留空的订单/)).toBeVisible();
+  await capture(page,'order-template');
   const upload=(name:string)=>page.locator('input[type=file]').setInputFiles({name,mimeType:'text/csv',buffer:Buffer.from('资料')});
   await upload('资料.doc');
   await expect(page.getByRole('alert')).toContainText('XLSX 或 CSV');

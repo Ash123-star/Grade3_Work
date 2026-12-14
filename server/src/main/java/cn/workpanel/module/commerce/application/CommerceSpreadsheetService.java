@@ -38,7 +38,7 @@ public class CommerceSpreadsheetService {
     }
     public SpreadsheetFiles.File template(Actor request,String format){
         admin(request);
-        return SpreadsheetFiles.write("资料",format,HEADERS,List.of(List.of("ORDER-0001","VIP-88012","已支付","CNY","10000.00","2026-01-01 10:00:00","")));
+        return SpreadsheetFiles.write("商城订单导入模板",format,HEADERS,List.of(List.of("ORDER-0001","","已支付","CNY","100.00","2026-01-01 10:00:00","")));
     }
     record Input(int row,Map<String,String> raw,boolean extra){}
     @Transactional public Map<String,Object> preview(Actor request,String name,byte[] bytes){
@@ -46,7 +46,7 @@ public class CommerceSpreadsheetService {
         if(bytes.length>5*1024*1024)throw new ApiError(413,"COMMERCE_FILE_TOO_LARGE","文件上限为5 MiB");
         if(name==null||name.isBlank()||name.length()>255)throw ApiError.bad("INVALID_IMPORT_FILE","文件名无效");
         var sheet=SpreadsheetFiles.read(name,bytes,Map.of(HEADERS.get(4),SpreadsheetFiles.NumericColumn.DECIMAL),5,"资料");
-        if(sheet.isEmpty()||!HEADERS.equals(sheet.getFirst()))throw ApiError.bad("INVALID_IMPORT_FILE","请使用《资料》七列标准表头");
+        if(sheet.isEmpty()||!HEADERS.equals(sheet.getFirst()))throw ApiError.bad("INVALID_IMPORT_FILE","请下载商城订单导入模板，保留首行表头和列顺序");
         var inputs=new ArrayList<Input>();
         for(int i=1;i<sheet.size();i++){
             var row=sheet.get(i);if(row.stream().allMatch(String::isBlank))continue;
@@ -68,8 +68,10 @@ public class CommerceSpreadsheetService {
     private Order parse(Input input,String now){
         int n=input.row();var values=new LinkedHashMap<>(input.raw());
         if(input.extra())throw CommerceImportRejected.invalid("orders",n,"","列数超过模板");
-        for(var k:KEYS.subList(0,6))if(values.get(k).isBlank())
+        for(var k:KEYS.subList(0,6))if(!k.equals("externalMemberId")&&values.get(k).isBlank())
             throw new CommerceImportRejected(400,"MISSING_FIELD","缺少"+LABELS.get(KEYS.indexOf(k)),"orders",n,k);
+        if(values.get("externalMemberId").isBlank())
+            throw new CommerceImportRejected(400,"GUEST_ORDER","访客订单不计入会员额度","orders",n,"externalMemberId");
         for(String k:KEYS.subList(0,2))if(values.get(k).matches("(?i)[+-]?\\d+(?:\\.\\d+)?e[+-]?\\d+"))
             throw CommerceImportRejected.invalid("orders",n,k,"编号不能使用科学计数法，请按文本填写");
         values.compute("status",(k,v)->STATES.getOrDefault(v,v));

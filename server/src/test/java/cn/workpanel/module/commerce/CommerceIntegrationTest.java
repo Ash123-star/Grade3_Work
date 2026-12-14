@@ -245,8 +245,16 @@ class CommerceIntegrationTest {
         for(String format:List.of("xlsx","csv")){
             var template=http.send(request("/commerce/imports/template?format="+format,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(200,template.statusCode());
-            assertTrue(template.headers().firstValue("Content-Disposition").orElse("").contains("."+format));
-            assertEquals(HEADER.strip(),String.join(",",cn.workpanel.shared.application.SpreadsheetFiles.read("template."+format,template.body()).getFirst()));
+            var filename=org.springframework.http.ContentDisposition.parse(template.headers().firstValue("Content-Disposition").orElseThrow()).getFilename();
+            assertEquals("商城订单导入模板."+format,filename);
+            var rows=cn.workpanel.shared.application.SpreadsheetFiles.read(filename,template.body());
+            assertEquals(List.of(
+                List.of("外部订单编号","外部会员编号（选填，留空为访客）","订单状态（PENDING_PAYMENT/PAID/COMPLETED/CANCELLED/REFUNDED/PARTIALLY_REFUNDED 或中文）",
+                    "币种（如 CNY/USD）","原始订单金额","下单时间（YYYY-MM-DD HH:mm:ss 或 ISO-8601）","源更新时间（选填，留空默认当前导入时间）"),
+                List.of("ORDER-0001","","已支付","CNY","100.00","2026-01-01 10:00:00","")),rows);
+            var guest=previewSheet(200,admin,template.body(),format,"sheets");
+            assertEquals("GUEST_ORDER",guest.at("/skippedDetails/0/category").asText());
+            assertEquals(0,guest.at("/summary/validRows").asInt(-1));
         }
         get(403,"/commerce/imports/orders/template",employee);
         previewOrders(400,admin,"单号,人\n1,甲");
@@ -368,9 +376,14 @@ class CommerceIntegrationTest {
     }
 
     private JsonNode previewSheet(int status,String token,String csv,String kind)throws Exception{
+        return previewSheet(status,token,csv.getBytes(java.nio.charset.StandardCharsets.UTF_8),"csv",kind);
+    }
+    private JsonNode previewSheet(int status,String token,byte[] file,String format,String kind)throws Exception{
         String boundary="orders-"+Db.id();
-        String body="--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"input.csv\"\r\nContent-Type: text/csv\r\n\r\n"+csv+"\r\n--"+boundary+"--\r\n";
-        return decode(status,http.send(request("/commerce/imports/"+kind+"/preview",token).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString()));
+        var body=HttpRequest.BodyPublishers.concat(
+            HttpRequest.BodyPublishers.ofString("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"input."+format+"\"\r\nContent-Type: application/octet-stream\r\n\r\n"),
+            HttpRequest.BodyPublishers.ofByteArray(file),HttpRequest.BodyPublishers.ofString("\r\n--"+boundary+"--\r\n"));
+        return decode(status,http.send(request("/commerce/imports/"+kind+"/preview",token).header("Content-Type","multipart/form-data; boundary="+boundary).POST(body).build(),HttpResponse.BodyHandlers.ofString()));
     }
 
     @Test void nonMemberParticipationRequiresCurrentServiceScopeEvenOnReplay() throws Exception {
