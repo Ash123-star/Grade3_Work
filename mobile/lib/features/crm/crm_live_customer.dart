@@ -6,15 +6,6 @@ const _benefitKinds = {
   'MALL_MEMBER': '会员权益',
   'OTHER': '其他权益',
 };
-const _orderStates = {
-  'PENDING_PAYMENT': '待支付',
-  'PAID': '已支付',
-  'COMPLETED': '已完成',
-  'CANCELLED': '已取消',
-  'REFUNDED': '已退款',
-  'PARTIALLY_REFUNDED': '部分退款',
-};
-
 String _shown(CrmRow row, String key, [String fallback = '未填写']) {
   final value = crmValue(row, key);
   return value.isEmpty ? fallback : value;
@@ -53,6 +44,28 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
   Object? failure;
   int request = 0;
   bool background = false;
+  bool choosingAttachment = false;
+  Completer<bool>? pickerCheck;
+
+  // Android pauses the app while DocumentsUI owns the screen. Keep only this
+  // round trip mounted, and gate uploads and visibility on fresh permissions.
+  Future<List<SelectedAttachment>?> chooseAttachment(
+    Future<List<SelectedAttachment>?> Function() open,
+  ) async {
+    choosingAttachment = true;
+    try {
+      final files = await open();
+      if (pickerCheck != null && !await pickerCheck!.future) return null;
+      return mounted && projection.value != null ? files : null;
+    } finally {
+      choosingAttachment = false;
+    }
+  }
+
+  void finishPickerCheck(bool allowed) {
+    pickerCheck?.complete(allowed);
+    pickerCheck = null;
+  }
 
   @override
   void initState() {
@@ -62,6 +75,7 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
   }
 
   void invalidate([Object? error]) {
+    finishPickerCheck(false);
     request++;
     boundary?.cancel();
     setState(() {
@@ -78,7 +92,12 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
         state == AppLifecycleState.paused) {
       if (!background) {
         background = true;
-        invalidate();
+        if (choosingAttachment) {
+          request++;
+          setState(() => pickerCheck ??= Completer<bool>());
+        } else {
+          invalidate();
+        }
       }
     } else if (state == AppLifecycleState.resumed && background) {
       background = false;
@@ -110,7 +129,14 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
           refresh();
         });
       }
+      if (pickerCheck != null &&
+          (value['customer']['status'] == 'ARCHIVED' ||
+              (!widget.scope.founder && value['canAppendProgress'] != true))) {
+        invalidate(const ApiFailure(FailureKind.forbidden, '已无法为此客户写跟进'));
+        return null;
+      }
       setState(() {
+        finishPickerCheck(true);
         failure = null;
         projection.value = value;
       });
@@ -123,6 +149,7 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    finishPickerCheck(false);
     WidgetsBinding.instance.removeObserver(this);
     boundary?.cancel();
     projection.dispose();
@@ -143,23 +170,26 @@ class _CustomerState extends State<_Customer> with WidgetsBindingObserver {
       );
     }
     // Replacing this navigator also destroys drafts and previews for this customer.
-    return NavigatorPopHandler<Object?>(
-      onPopWithResult: (_) => navigation.currentState?.maybePop(),
-      child: Navigator(
-        key: navigation,
-        onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) => ValueListenableBuilder<CrmRow?>(
-            valueListenable: projection,
-            builder: (_, data, _) => data == null
-                ? const SizedBox.shrink()
-                : _CustomerContent(
-                    widget.scope,
-                    widget.id,
-                    data,
-                    refresh,
-                    widget.profileChanged,
-                    back,
-                  ),
+    return Offstage(
+      offstage: pickerCheck != null,
+      child: NavigatorPopHandler<Object?>(
+        onPopWithResult: (_) => navigation.currentState?.maybePop(),
+        child: Navigator(
+          key: navigation,
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => ValueListenableBuilder<CrmRow?>(
+              valueListenable: projection,
+              builder: (_, data, _) => data == null
+                  ? const SizedBox.shrink()
+                  : _CustomerContent(
+                      widget.scope,
+                      widget.id,
+                      data,
+                      refresh,
+                      widget.profileChanged,
+                      back,
+                    ),
+            ),
           ),
         ),
       ),
@@ -187,7 +217,6 @@ class _CustomerContent extends StatefulWidget {
 
 class _CustomerContentState extends State<_CustomerContent> {
   int tab = 0;
-  int businessTab = 0;
   final scroll = ScrollController();
   String get id => widget.id;
 
@@ -235,11 +264,19 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 
   Future<void> progress() async {
-    final saved = await widget.scope.open<bool>(
+    final saved = await widget.scope.open<CrmRow>(
       context,
       _FollowupForm(widget.scope, id),
     );
-    if (mounted && saved == true) refresh();
+    if (!mounted || saved == null) return;
+    if (saved['status'] == 'PENDING_REVIEW') {
+      showAppNotice(
+        context,
+        '跟进已提交，${saved['reviewerName'] == null ? '等待分配审核人' : '等待${saved['reviewerName']}审核'}。',
+        NoticeTone.success,
+      );
+    }
+    refresh();
   }
 
   Future<void> entryForm([CrmRow? entry]) async {
@@ -545,7 +582,7 @@ class _CustomerContentState extends State<_CustomerContent> {
         ]),
       if (row.containsKey('ownerName')) ...[
         crmSection('我方跟进信息'),
-        crmFields([('我方跟进负责人', _shown(row, 'ownerName', '未分配'))]),
+        crmFields([('我方跟进负责人', _ownerNames(_owners(row), positions: true))]),
       ],
       crmSection(
         '补充资料',
@@ -760,43 +797,26 @@ class _CustomerContentState extends State<_CustomerContent> {
     );
   }
 
-  Widget business(CrmRow profile, bool hasMember) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      CrmSegments(
-        [
-          '线下业务',
-          if (widget.scope.administrator || widget.scope.founder) '商城订单',
-        ],
-        widget.scope.administrator || widget.scope.founder ? businessTab : 0,
-        (next) => setState(() => businessTab = next),
-      ),
-      crmGap,
-      if (businessTab == 0 ||
-          !(widget.scope.administrator || widget.scope.founder))
-        _Records(
-          widget.scope,
-          profile,
-          employee: false,
-          embedded: true,
-          allowCreate: widget.data['canRegisterParticipation'] == true,
-        )
-      else
-        _Orders(widget.scope, id, hasMember),
-    ],
-  );
-
   Widget followups(CrmRow data, bool active) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (active && data['canRegisterParticipation'] == true)
-        CrmButton('登记客户参与', () async {
-          final saved = await widget.scope.open<String>(
-            context,
-            _Change(widget.scope, customerId: id),
-          );
-          if (mounted && saved != null) await widget.refresh();
-        }),
+      if (data['customer']['ownerName'] != null ||
+          data['customer']['owners'] != null)
+        crmFields([
+          ('我方跟进负责人', _ownerNames(_owners(data['customer']), positions: true)),
+        ]),
+      if (crmRows(data['pendingProgress']).isNotEmpty) crmSection('待审与近期驳回'),
+      for (final p in crmRows(data['pendingProgress']))
+        _tile(
+          '${p['status'] == 'REJECTED' ? '已驳回' : '待审核'} · ${p['stage']}',
+          '${_actor(p)} · ${_crmTime(p['createdAt'])}\n${p['status'] == 'REJECTED' ? '驳回原因：${p['rejectReason']}' : '审核人：${p['reviewerName'] ?? '待分配'}'}',
+          () async {
+            await context.push(
+              '/me/reviews/${Uri.encodeComponent(crmValue(p, 'reviewId'))}',
+            );
+            if (mounted) refresh();
+          },
+        ),
       crmSection(
         '跟进记录',
         action:
@@ -812,14 +832,17 @@ class _CustomerContentState extends State<_CustomerContent> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               crmText(crmValue(stage, 'stage'), 16, bold: true),
-              crmSmall(_businessDay(stage['createdAt'])),
+              crmSmall('跟进人：${_actor(stage)}'),
+              if (stage['approvedByName'] != null)
+                crmSmall('审核人：${stage['approvedByName']}'),
+              crmSmall(_crmTime(stage['createdAt'])),
               if (stage['followUpType'] != null)
                 crmSmall(
                   _FollowupFormState.methods[stage['followUpType']] ?? '其他',
                 ),
               if (DateTime.tryParse('${stage['nextFollowUpAt']}')
                   case final next?)
-                crmSmall('下次跟进：${_followupTime(next.toLocal())}'),
+                crmSmall('下次跟进：${_followupTime(_shanghaiWall(next))}'),
               if (crmValue(stage, 'note').isNotEmpty) ...[
                 crmGap,
                 SelectableText(crmValue(stage, 'note'), style: crmStyle(14)),
@@ -846,12 +869,7 @@ class _CustomerContentState extends State<_CustomerContent> {
           (data['memberValueEnabled'] != true &&
               data.containsKey('membership')))
         '会员',
-      if (widget.scope.administrator ||
-          widget.scope.founder ||
-          data['canReadParticipations'] == true)
-        '业务',
       '跟进',
-      '任务',
     ];
     final section = sections[tab.clamp(0, sections.length - 1)];
     return CrmFrame(
@@ -876,21 +894,7 @@ class _CustomerContentState extends State<_CustomerContent> {
           key: ValueKey(section),
           child: switch (section) {
             '会员' => membership(data, active),
-            '业务' => business(profile, data['membership'] != null),
             '跟进' => followups(data, active),
-            '任务' => _Paged(
-              query: data,
-              load: (cursor) => widget.scope.api.linkedTasks(id, cursor),
-              empty: '暂无可见的关联任务',
-              row: (row) => _tile(
-                crmValue(row, 'title'),
-                '${taskCompletionLabel(row)} · ${_shown(row, 'ownerName')} · ${_dateTimeText(row['deadline'])}',
-                () => widget.scope.open<void>(
-                  context,
-                  _LinkedTask(widget.scope.api, crmValue(row, 'id')),
-                ),
-              ),
-            ),
             _ => archive(profile, data),
           },
         ),
@@ -994,119 +998,6 @@ class _BenefitState extends State<_Benefit> {
               ),
       );
     },
-  );
-}
-
-String _orderStatus(CrmRow row) => _orderStates[row['status']] ?? '状态待核对';
-
-String _dateTimeText(Object? raw) {
-  final value = DateTime.tryParse('$raw');
-  return value == null
-      ? '未记录'
-      : _followupTime(value.toUtc().add(const Duration(hours: 8)));
-}
-
-class _LinkedTask extends StatefulWidget {
-  const _LinkedTask(this.api, this.id);
-  final LiveCrmApi api;
-  final String id;
-  @override
-  State<_LinkedTask> createState() => _LinkedTaskState();
-}
-
-class _LinkedTaskState extends State<_LinkedTask> {
-  late Future<CrmRow> task = widget.api.readTask(widget.id);
-  void refresh() => setState(() => task = widget.api.readTask(widget.id));
-  @override
-  Widget build(BuildContext context) => CrmFrame(
-    title: '任务详情',
-    subtitle: '关联任务',
-    back: () => Navigator.of(context).pop(),
-    body: FutureBuilder(
-      key: ObjectKey(task),
-      future: task,
-      builder: (_, snapshot) {
-        if (snapshot.hasError) return _failure(snapshot.error, refresh);
-        final value = snapshot.data;
-        if (value == null) return const LinearProgressIndicator();
-        return crmFields([
-          ('任务名称', crmValue(value, 'title')),
-          ('截止时间', _dateTimeText(value['deadline'])),
-          (
-            '参与人',
-            crmRows(
-              value['participants'],
-            ).map((p) => crmValue(p, 'name')).join('、'),
-          ),
-          if (value['fields'] is CrmRow && value['fields']['content'] != null)
-            ('任务内容', '${value['fields']['content']}'),
-        ]);
-      },
-    ),
-  );
-}
-
-class _Orders extends StatelessWidget {
-  const _Orders(this.scope, this.customerId, this.hasMember);
-  final _Scope scope;
-  final String customerId;
-  final bool hasMember;
-
-  @override
-  Widget build(BuildContext context) => _Paged(
-    load: (cursor) => scope.api.orders(customerId, cursor),
-    empty: hasMember ? '暂无已导入的商城订单' : '尚未绑定商城会员',
-    row: (row) => _tile(
-      '订单 ${crmValue(row, 'externalOrderId')}',
-      '${_businessDay(row['orderedAt'])} · ${_orderStatus(row)}\n'
-          '原始金额 ${crmValue(row, 'currency')} ${crmValue(row, 'amount')}',
-      () => scope.open<void>(
-        context,
-        _Order(scope, customerId, crmValue(row, 'externalOrderId')),
-      ),
-    ),
-  );
-}
-
-class _Order extends StatefulWidget {
-  const _Order(this.scope, this.customerId, this.id);
-  final _Scope scope;
-  final String customerId, id;
-  @override
-  State<_Order> createState() => _OrderState();
-}
-
-class _OrderState extends State<_Order> {
-  Future<CrmRow> load() => widget.scope.api.order(widget.customerId, widget.id);
-  late Future<CrmRow> order = load();
-  @override
-  Widget build(BuildContext context) => CrmFrame(
-    title: '订单详情',
-    subtitle: '商城订单',
-    back: () => Navigator.of(context).pop(),
-    body: FutureBuilder(
-      key: ObjectKey(order),
-      future: order,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _failure(snapshot.error, () {
-            setState(() {
-              order = load();
-            });
-          });
-        }
-        final row = snapshot.data;
-        if (row == null) return const LinearProgressIndicator();
-        return crmFields([
-          ('订单号', crmValue(row, 'externalOrderId')),
-          ('订单状态', _orderStatus(row)),
-          ('下单日期', _businessDay(row['orderedAt'])),
-          ('原始订单金额', '${crmValue(row, 'currency')} ${crmValue(row, 'amount')}'),
-          ('导入批次', _shown(row, 'importId', '未记录')),
-          if (row['sourceRow'] != null) ('来源行号', _shown(row, 'sourceRow')),
-        ]);
-      },
-    ),
   );
 }
 

@@ -3138,7 +3138,7 @@
       "get" : {
         "tags" : [ "customer-controller" ],
         "summary" : "读取客户详情",
-        "description" : "ADMIN/FOUNDER读取本公司完整customer/membership/benefits/entries/progress；修改权限与会员金额专项授权保持独立；其他有效人员只获授权customer字段、entries及本人/获授权progress，不返回会员权益。无授权或跨公司404。",
+        "description" : "ADMIN/FOUNDER读取本公司完整customer/membership/benefits/entries/progress；修改权限与会员金额专项授权保持独立；其他人员按负责人或授权范围投影字段、owners和正式progress；pendingProgress仅申请人及创始人可见。无授权或跨公司404。",
         "operationId" : "customerDetail",
         "parameters" : [ {
           "name" : "id",
@@ -3247,7 +3247,7 @@
       "put" : {
         "tags" : [ "customer-controller" ],
         "summary" : "更新客户档案",
-        "description" : "仅FOUNDER；带当前version，省略ownerId/contacts及扩展资料字段保留原值；联系人id用于维持既有授权。版本、外部ID或有效企业信用代码冲突409。",
+        "description" : "仅FOUNDER；带当前version，tier仅NORMAL或VIP；ownerIds最多20人、空数组清空，省略时兼容ownerId，两者均省略保留原负责人；省略contacts及扩展资料字段保留原值；联系人id用于维持既有授权。版本、外部ID或有效企业信用代码冲突409。",
         "operationId" : "updateCustomer",
         "parameters" : [ {
           "name" : "id",
@@ -6161,6 +6161,13 @@
           "name" : "id",
           "in" : "path",
           "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "Idempotency-Key",
+          "in" : "header",
+          "required" : false,
           "schema" : {
             "type" : "string"
           }
@@ -10224,7 +10231,7 @@
       "get" : {
         "tags" : [ "hr-controller" ],
         "summary" : "分页查询员工合同",
-        "description" : "仅指定人事管理账号；employeeId 可选，计数及列表均按同公司员工过滤；无写入版本或幂等键；400 参数错误，403 无权限。",
+        "description" : "仅有效管理员；employeeId 可选，计数及列表均按同公司员工过滤；无写入版本或幂等键；400 参数错误，403 无权限。",
         "operationId" : "hr_list",
         "parameters" : [ {
           "name" : "employeeId",
@@ -10807,13 +10814,14 @@
       "get" : {
         "tags" : [ "customer-controller" ],
         "summary" : "分页查询客户",
-        "description" : "ACTIVE且已改密；ADMIN/FOUNDER查看本公司全部客户，其他人员仅显式授权客户及字段。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
+        "description" : "ACTIVE且已改密；ADMIN/FOUNDER查看本公司全部客户，其他人员仅看派发或授权范围；ownerId匹配任一负责人。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
         "operationId" : "listCustomers",
         "parameters" : [ {
           "name" : "tier",
           "in" : "query",
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "enum" : [ "NORMAL", "VIP" ]
           }
         }, {
           "name" : "lifecycleStage",
@@ -10997,7 +11005,7 @@
       "post" : {
         "tags" : [ "customer-controller" ],
         "summary" : "新建客户档案",
-        "description" : "仅FOUNDER；kind/name必填。可选联系方式、商业分层、来源、生命周期、标签和企业字段及联系人；externalId及有效企业信用代码公司内唯一。支持Idempotency-Key；疑似重复409，核对后以confirmDuplicate=true提交。",
+        "description" : "仅FOUNDER；kind/name必填，tier为NORMAL（默认）或VIP；ownerIds最多20名同公司在职员工，优先于旧ownerId。可选联系方式、商业分层、来源、生命周期、标签和企业字段及联系人；externalId及有效企业信用代码公司内唯一。支持Idempotency-Key；疑似重复409，核对后以confirmDuplicate=true提交。",
         "operationId" : "createCustomer",
         "parameters" : [ {
           "name" : "Idempotency-Key",
@@ -11120,8 +11128,8 @@
     "/api/customers/{id}/progress" : {
       "get" : {
         "tags" : [ "customer-controller" ],
-        "summary" : "读取会员服务进度",
-        "description" : "ADMIN/FOUNDER读取本公司全部；获授权人员读取本人或单独分享的记录。无客户授权404；按创建时间倒序。",
+        "summary" : "读取正式客户跟进",
+        "description" : "ADMIN/FOUNDER读取本公司全部；负责人读取正式跟进，其他获授权人员按本人、单条或集合授权读取。无客户授权404；按创建时间倒序。",
         "operationId" : "listCustomerProgress",
         "parameters" : [ {
           "name" : "id",
@@ -11232,8 +11240,8 @@
       },
       "post" : {
         "tags" : [ "customer-controller" ],
-        "summary" : "追加客户跟进",
-        "description" : "FOUNDER或获客户条目授权的人员；stage 1–100字，note最多1000字，followUpType默认OTHER，nextFollowUpAt可选ISO-8601；attachmentIds最多5个本人私有未占用附件。Idempotency-Key必填；同键同内容重放，异内容409。不改档案版本；下载继承当前权限。",
+        "summary" : "提交客户跟进",
+        "description" : "FOUNDER 201 APPROVED；负责人或获授权人员 202 PENDING_REVIEW，返回reviewId和审核人；stage 1–100字，note最多1000字，followUpType默认OTHER，nextFollowUpAt可选ISO-8601；attachmentIds最多5个本人私有未占用附件。Idempotency-Key必填；同键同内容重放，异内容409。不改档案版本。",
         "operationId" : "addCustomerProgress",
         "parameters" : [ {
           "name" : "id",
@@ -11265,7 +11273,20 @@
         },
         "responses" : {
           "201" : {
-            "description" : "Created",
+            "description" : "已写入正式跟进",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "object"
+                  }
+                }
+              }
+            }
+          },
+          "202" : {
+            "description" : "已提交直属审核",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -34614,7 +34635,7 @@
       "get" : {
         "tags" : [ "member-value-audit-controller" ],
         "summary" : "会员客户金额目录",
-        "description" : "指定有效管理员查询本公司已绑定会员或已建金额账的客户。total为购卡实付累计，used为期初加消费减冲正，balance为待兑现余额，均为十进制字符串；未建账hasLedger=false且金额为null。search匹配姓名/会员编号/客户编号，最多100字；分页items/total/nextCursor。只读，无版本和幂等键。",
+        "description" : "有效管理员查询本公司已绑定会员或已建金额账的客户。total为购卡实付累计，used为期初加消费减冲正，balance为待兑现余额，均为十进制字符串；未建账hasLedger=false且金额为null。search匹配姓名/会员编号/客户编号，最多100字；分页items/total/nextCursor。只读，无版本和幂等键。",
         "operationId" : "listMemberValueAccounts",
         "parameters" : [ {
           "name" : "search",
@@ -36362,6 +36383,108 @@
       }
     },
     "/api/admin/console/contracts/intake" : {
+      "get" : {
+        "tags" : [ "contract-intake-controller" ],
+        "operationId" : "unfinished",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "object",
+                    "additionalProperties" : {
+                      "type" : "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "post" : {
         "tags" : [ "contract-intake-controller" ],
         "operationId" : "intake",

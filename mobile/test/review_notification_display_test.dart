@@ -22,11 +22,23 @@ void main() {
       },
     }, null);
     expect(result, contains('微信号：new-wx'));
-    expect(result, contains('客户等级：金卡'));
+    expect(result, contains('客户等级：VIP客户（历史：金卡）'));
     expect(result, contains('决策角色：财务'));
     for (final hidden in ['internal-contact', 'hidden', 'ACTIVE', '隐藏客户名称']) {
       expect(result, isNot(contains(hidden)));
     }
+  });
+
+  test('跟进快照按上海时区显示，不回显附件标识', () {
+    final text = reviewSnapshotText({
+      'stage': '到访',
+      'followUpType': 'PHONE',
+      'nextFollowUpAt': '2026-12-13T17:00:00Z',
+      'attachmentIds': ['hidden-id'],
+    }, null);
+    expect(text, contains('电话'));
+    expect(text, contains('2026-12-14 01:00'));
+    expect(text, isNot(contains('hidden-id')));
   });
 
   test('通知保留业务标题，只本地化空白和协议代码', () {

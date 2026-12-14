@@ -22,7 +22,7 @@ public class ProfileRepository {
     public void requireOwnAvatar(Actor actor,String id) {
         db.one("SELECT id FROM attachments WHERE id=? AND owner_id=? AND company_id=? AND storage_state='READY' AND NOT contract_intake AND (expires_at IS NULL OR expires_at>now()) AND NOT EXISTS(SELECT 1 FROM generated_files g WHERE g.attachment_id=attachments.id) FOR UPDATE",id,actor.id(),actor.company());
         if(db.count("SELECT count(*) FROM hr_reserved_attachments WHERE attachment_id=?",id)>0
-            ||db.count("SELECT count(*) FROM (SELECT attachment_id FROM customer_progress_attachments UNION ALL SELECT attachment_id FROM customer_participation_attachments) customer_files WHERE attachment_id=?",id)>0) throw ApiError.notFound();
+            ||db.count("SELECT count(*) FROM customer_bound_files WHERE attachment_id=?",id)>0) throw ApiError.notFound();
     }
     public Map<String,Object> unit(String table,String company,Object id) {
         if(id==null) return Map.of();

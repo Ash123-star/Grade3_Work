@@ -17,7 +17,7 @@ public class CustomerTransferService {
     private static final List<String> FIELDS=List.of("kind","name","phone","email","wechat","address","source","tier","lifecycleStage","tags","industry","creditCode","externalId","note","companyScale");
     private static final Map<String,Map<String,String>> IMPORT_LABELS=Map.of(
         "source",Map.of("商城","MALL","线上商城","MALL","赛演","PERFORMANCE","私宴","PRIVATE_BANQUET","参访","COMPANY_VISIT","企业参访","COMPANY_VISIT","沙龙","SALON","伙伴推荐","PARTNER_REFERRAL","其他","OTHER"),
-        "tier",Map.of("标准","STANDARD","银卡","SILVER","金卡","GOLD","黑卡","BLACK_VIP","战略","STRATEGIC"),
+        "tier",Map.of("普通客户","NORMAL","普通","NORMAL","VIP客户","VIP","VIP","VIP"),
         "lifecycleStage",Map.of("线索","LEAD","潜客","PROSPECT","活跃","ACTIVE_CUSTOMER","流失风险","AT_RISK","归档","ARCHIVED"),
         "companyScale",Map.of("微型","MICRO","小型","SMALL","中型","MEDIUM","大型","LARGE"));
     private final CustomerRepository customers;private final CustomerTransferRepository transfers;
@@ -27,7 +27,7 @@ public class CustomerTransferService {
     }
     private Actor founder(Actor a){Actor current=actors.fresh(a);CustomerSharing.requireFounder(current);return current;}
     public SpreadsheetFiles.File template(Actor request){founder(request);return SpreadsheetFiles.write("客户导入模板","xlsx",HEADERS,List.of(
-        List.of("企业","示例企业（请替换）","","","","","线上商城","金卡","线索","","","","","","中型")));}
+        List.of("企业","示例企业（请替换）","","","","","线上商城","VIP客户","线索","","","","","","中型")));}
 
     @Transactional public Map<String,Object> preview(Actor request,String filename,byte[] bytes) {
         Actor a=founder(request);var table=SpreadsheetFiles.read(filename,bytes);
@@ -49,6 +49,7 @@ public class CustomerTransferService {
                 if(cells.size()>mapping.size()&&cells.subList(mapping.size(),cells.size()).stream().anyMatch(v->!v.isBlank()))throw ApiError.bad("INVALID_ROW","数据列多于表头");
                 for(int c=0;c<mapping.size();c++)body.put(mapping.get(c),c<cells.size()?cells.get(c).trim():"");
                 String kind=Db.str(body,"kind");body.put("kind",switch(kind){case "企业","企业客户","ENTERPRISE"->"ENTERPRISE";case "","个人","个人客户","INDIVIDUAL"->"INDIVIDUAL";default->kind;});
+                body.computeIfPresent("tier",(k,v)->v.toString().strip().toUpperCase(Locale.ROOT));
                 IMPORT_LABELS.forEach((key,labels)->body.computeIfPresent(key,(k,v)->labels.getOrDefault(v.toString(),v.toString())));
                 if(body.containsKey("tags"))body.put("tags",Arrays.stream(Db.str(body,"tags").split("[,，]")).map(String::strip).filter(s->!s.isEmpty()).toList());
                 var draft=CustomerDraft.parse(body,false);
@@ -103,7 +104,13 @@ public class CustomerTransferService {
             if(((Number)page.get("total")).longValue()>2000)throw ApiError.bad("EXPORT_TOO_LARGE","超过2000条，请缩小筛选范围");
             for(Object item:(List<?>)page.get("items")) {
                 var customer=cast((Map<?,?>)item);var values=new ArrayList<String>();
-                for(String field:FIELDS){String value=Db.str(customer,field);if(field.equals("kind"))value=value.equals("ENTERPRISE")?"企业客户":value.isEmpty()?"":"个人客户";if(field.equals("tags")&&customer.get(field) instanceof List<?> tags)value=String.join(",",tags.stream().map(Object::toString).toList());values.add(value);}
+                for(String field:FIELDS){
+                    String value=Db.str(customer,field);
+                    if(field.equals("kind"))value=value.equals("ENTERPRISE")?"企业客户":value.isEmpty()?"":"个人客户";
+                    if(field.equals("tier"))value=switch(value){case "VIP"->"VIP客户";case "NORMAL"->"普通客户";default->"";};
+                    if(field.equals("tags")&&customer.get(field) instanceof List<?> tags)value=String.join(",",tags.stream().map(Object::toString).toList());
+                    values.add(value);
+                }
                 rows.add(values);
             }
             if(page.get("nextCursor")==null)break;

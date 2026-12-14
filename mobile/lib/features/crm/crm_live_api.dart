@@ -166,12 +166,6 @@ class LiveCrmApi {
   Future<CrmRow> requestAccess(String id, CrmRow body, String key) =>
       _request('${_customer(id)}/access-requests', body: body, key: key);
 
-  Future<CrmPage> activities(int cursor, String search, String kind) => _page(
-    '/offline-activities',
-    cursor,
-    {'status': 'ACTIVE', 'search': search, 'kind': kind},
-  );
-
   Future<CrmPage> customersFiltered(
     int cursor,
     String search,
@@ -321,27 +315,36 @@ class LiveCrmApi {
   Future<CrmRow> share(String id, CrmRow body, String key) =>
       _request('${_customer(id)}/sharing', body: body, key: key);
 
-  Future<CrmPage> people(int cursor, String search) =>
-      _page('/organization/people', cursor, {'search': search});
+  Future<List<CrmRow>> allPeople() => _allStaff('/organization/people', {});
 
-  Future<CrmPage> orders(String customerId, int cursor) =>
-      _page('/commerce/orders', cursor, {'customerId': customerId});
+  Future<List<CrmRow>> allEmployees({bool activeOnly = true}) =>
+      _allStaff('$_base/employees', {'activeOnly': activeOnly});
 
-  Future<CrmPage> linkedTasks(String customerId, int cursor) =>
-      _page('${_customer(customerId)}/tasks', cursor, {});
-
-  Future<CrmRow> readTask(String id) =>
-      _request('/tasks/${Uri.encodeComponent(id)}');
-
-  Future<CrmRow> order(String customerId, String externalOrderId) async {
-    final page = await _page('/commerce/orders', 0, {
-      'customerId': customerId,
-      'externalOrderId': externalOrderId,
-    });
-    return page.rows.firstWhere(
-      (row) => row['externalOrderId'] == externalOrderId,
-      orElse: () => throw const ApiFailure(FailureKind.notFound, '订单已不可见'),
-    );
+  Future<List<CrmRow>> _allStaff(String path, Map<String, Object> query) async {
+    final staff = <String, CrmRow>{};
+    var cursor = 0;
+    for (var page = 0; page < 20; page++) {
+      final data = await _request(
+        path,
+        query: {...query, 'search': '', 'cursor': cursor, 'limit': 100},
+      );
+      final rows = crmRows(data['items']);
+      for (final row in rows) {
+        final id = crmValue(row, 'id');
+        if (id.isNotEmpty) staff[id] = row;
+      }
+      final next = int.tryParse('${data['nextCursor']}');
+      final total = int.tryParse('${data['total']}');
+      if (data['nextCursor'] == null ||
+          (total != null && cursor + rows.length >= total)) {
+        return staff.values.toList();
+      }
+      if (next == null || next <= cursor || rows.isEmpty) {
+        throw const ApiFailure(FailureKind.server, '员工列表分页异常，请重试');
+      }
+      cursor = next;
+    }
+    throw const ApiFailure(FailureKind.server, '员工列表超过2000人，请联系管理员');
   }
 
   Future<CrmPage> employees(
@@ -356,29 +359,11 @@ class LiveCrmApi {
   Future<CrmPage> records(
     int cursor, {
     required String id,
-    required bool byEmployee,
     required bool pendingOnly,
-  }) => _page(_base, cursor, {
-    (byEmployee ? 'employeeId' : 'customerId'): id,
-    'pendingOnly': pendingOnly,
-  });
+  }) => _page(_base, cursor, {'employeeId': id, 'pendingOnly': pendingOnly});
 
   Future<CrmRow> detail(String id) =>
       _request('$_base/${Uri.encodeComponent(id)}');
-
-  Future<CrmRow> create(CrmRow body, String key) =>
-      _request(_base, body: body, key: key);
-
-  Future<CrmRow> registerParticipation(
-    String customerId,
-    CrmRow participation,
-    CrmRow? debit,
-    String key,
-  ) => _request(
-    '${_customer(customerId)}/participations',
-    body: {'participation': participation, 'debit': ?debit},
-    key: key,
-  );
 
   Future<CrmRow> submit(String id, CrmRow body, String key) => _request(
     '$_base/${Uri.encodeComponent(id)}/changes',

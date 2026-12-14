@@ -15,7 +15,7 @@ public interface CustomerRepository {
     Map<String,Object> byExternal(Actor actor,String externalId);
     void lockProfileWrites(Actor actor);
     boolean hasSimilarActiveProfile(Actor actor,CustomerDraft draft);
-    void requireActiveOwner(Actor actor,String ownerId);
+    void requireActiveOwners(Actor actor,List<String> ownerIds);
     Map<String,Object> create(Actor actor,CustomerDraft draft,List<CustomerDraft.Contact> contacts);
     Map<String,Object> update(Actor actor,String id,CustomerDraft draft,List<CustomerDraft.Contact> contacts);
     Map<String,Object> membership(Actor actor,String customerId);
@@ -29,6 +29,7 @@ public interface CustomerRepository {
     long redemptionCount(Actor actor,String benefitId);
     List<Map<String,Object>> progress(Actor actor,String customerId);
     Map<String,Object> progressEntry(Actor actor,String customerId,String progressId);
-    Map<String,Object> addProgress(Actor actor,String customerId,String stage,String note,String type,java.time.OffsetDateTime next);
+    List<Map<String,Object>> pendingProgress(Actor actor,String customerId);
+    Map<String,Object> addProgress(Actor actor,String customerId,String stage,String note,String type,java.time.OffsetDateTime next,String review,String approver);
     void audit(Actor actor,String type,String id,Object before,Object after,String reason);
 }

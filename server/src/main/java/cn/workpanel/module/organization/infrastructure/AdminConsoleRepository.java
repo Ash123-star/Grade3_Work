@@ -21,7 +21,8 @@ public class AdminConsoleRepository {
     public Map<String,Object> employees(Actor actor,String search,String department,int cursor,int limit) {
         String from=" FROM users u LEFT JOIN departments d ON d.id=u.department_id AND d.company_id=u.company_id LEFT JOIN teams t ON t.id=u.team_id AND t.company_id=u.company_id LEFT JOIN reporting_relations rr ON rr.employee_id=u.id AND rr.company_id=u.company_id LEFT JOIN users m ON m.id=rr.manager_id AND m.company_id=u.company_id WHERE u.company_id=? AND (?='' OR u.department_id=?) AND (u.name ILIKE ? OR u.account ILIKE ? OR u.phone ILIKE ?)";
         String like="%"+search+"%";
-        var items=db.rows("SELECT u.id,u.account,u.phone,u.name,u.gender,u.age,u.id_card_number,u.business_position,u.department_id,u.team_id,rr.manager_id,m.name AS manager_name,m.role AS manager_role,m.business_position AS manager_business_position,t.name AS team_name,u.role,u.status,u.version,u.must_change_password,d.name AS department"+from+" ORDER BY d.name,u.name,u.id LIMIT ? OFFSET ?",actor.company(),department,department,like,like,like,limit,cursor);
+        var items=db.rows("SELECT u.id,u.account,u.phone,u.name,u.gender,u.age,u.id_card_number,u.job_title,u.business_position,u.department_id,u.team_id,rr.manager_id,m.name AS manager_name,m.role AS manager_role,m.business_position AS manager_business_position,t.name AS team_name,u.role,u.status,u.version,u.must_change_password,d.name AS department"+from+" ORDER BY d.name,u.name,u.id LIMIT ? OFFSET ?",actor.company(),department,department,like,like,like,limit,cursor);
+        items.forEach(EmployeePosition::enrich);
         for(var item:items) { Object card=item.remove("id_card_number");item.put("has_id_card",card!=null);Integer age=EmployeeIdentity.age(card);item.put("age",age); }
         return Map.of("items",items,"total",db.count("SELECT count(*)"+from,actor.company(),department,department,like,like,like),"nextCursor",String.valueOf((long)cursor+items.size()));
     }
@@ -33,11 +34,11 @@ public class AdminConsoleRepository {
         db.one("SELECT id FROM teams WHERE id=? AND company_id=? AND department_id=?",c.team(),actor.company(),c.department());
         eligibleManager(actor,c.manager(),c.department(),"EMPLOYEE",c.businessPosition());
         String id=Db.id();
-        db.update("INSERT INTO users(id,company_id,account,password_hash,phone,name,department_id,team_id,gender,id_card_number,business_position,role,status,must_change_password,dispatch_enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,'EMPLOYEE','ACTIVE',true,false)",id,actor.company(),c.account(),hash,c.phone(),c.name(),c.department(),c.team(),c.gender(),c.idCardNumber(),c.businessPosition());
+        db.update("INSERT INTO users(id,company_id,account,password_hash,phone,name,department_id,team_id,gender,id_card_number,business_position,job_title,role,status,must_change_password,dispatch_enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'EMPLOYEE','ACTIVE',true,false)",id,actor.company(),c.account(),hash,c.phone(),c.name(),c.department(),c.team(),c.gender(),c.idCardNumber(),c.businessPosition(),c.jobTitle());
         db.update("INSERT INTO reporting_relations(employee_id,manager_id,company_id) VALUES (?,?,?)",id,c.manager(),actor.company());
         db.update("INSERT INTO user_roles(user_id,role_id) VALUES (?,'EMPLOYEE')",id);
         var result=Map.<String,Object>of("id",id,"account",c.account(),"name",c.name(),"department_id",c.department(),"team_id",c.team(),"manager_id",c.manager(),"role","EMPLOYEE","status","ACTIVE","must_change_password",true,"version",1);
-        db.audit(actor,"EMPLOYEE_PROVISIONED",id,Map.of(),Map.of("role","EMPLOYEE","status","ACTIVE","departmentId",c.department(),"teamId",c.team(),"managerId",c.manager(),"businessPosition",c.businessPosition()),"管理员直接开通员工账号");
+        db.audit(actor,"EMPLOYEE_PROVISIONED",id,Map.of(),Map.of("role","EMPLOYEE","status","ACTIVE","departmentId",c.department(),"teamId",c.team(),"managerId",c.manager(),"businessPosition",c.businessPosition(),"jobTitle",java.util.Objects.toString(c.jobTitle(),"")),"管理员直接开通员工账号");
         return result;
     }
     public Map<String,Object> priorities(Actor actor,int cursor,int limit) {
@@ -74,7 +75,7 @@ public class AdminConsoleRepository {
         }
         return error;
     }
-    public void position(Actor actor,String id,String position) { db.update("UPDATE users SET business_position=? WHERE id=? AND company_id=?",position,id,actor.company()); }
+    public void position(Actor actor,String id,String position,String title) { db.update("UPDATE users SET business_position=?,job_title=? WHERE id=? AND company_id=?",position,title,id,actor.company()); }
 
     public void updateIdentity(Actor actor,String id,String gender,String idCardNumber) {
         db.update("UPDATE users SET gender=COALESCE(?,gender),id_card_number=COALESCE(?,id_card_number) WHERE id=? AND company_id=?",gender,idCardNumber,id,actor.company());

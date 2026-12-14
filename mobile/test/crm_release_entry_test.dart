@@ -144,7 +144,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextFormField, '职务'), '采购');
     await tap('保存');
     await tap('保存档案');
-    expect(find.text('这条记录已更新，请返回详情查看最新版本。'), findsOneWidget);
+    expect(find.text('档案版本已变化，请读取新版并核对修改。'), findsOneWidget);
     expect(find.text('未保存的名称'), findsOneWidget);
     await tap('读取新版');
     expect(find.textContaining('新版：新版工作室'), findsOneWidget);
@@ -171,11 +171,9 @@ void main() {
     expect(fixture.redemptions, hasLength(1));
     await tap('‹');
 
-    await tap('业务');
-    expect(find.text('线下业务'), findsOneWidget);
-    await tap('商城订单');
-    expect(find.textContaining('CNY 50.00'), findsOneWidget);
-    expect(fixture.orderScopes.last['customerId'], isNotEmpty);
+    for (final label in ['业务', '任务', '登记客户参与', '商城订单', '登记线下业务']) {
+      expect(find.text(label), findsNothing);
+    }
     await tap('档案');
     await tap('编辑档案');
     await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '拒绝保存');
@@ -194,67 +192,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: AppConfig.mock);
 
-  testWidgets('客户业务可先登记，无需预建活动', (tester) async {
-    final repository = HttpRepository('https://fixture.invalid/api', 'token');
-    final fixture = _DeliveryFixture();
-    repository.dio.interceptors.add(
-      InterceptorsWrapper(onRequest: fixture.handle),
-    );
-    final container = ProviderContainer(
-      overrides: [httpRepositoryProvider.overrideWithValue(repository)],
-    );
-    addTearDown(container.dispose);
-    container.read(sessionProvider.notifier).state = const Session(
-      id: 'applicant',
-      role: UserRole.admin,
-      token: 'token',
-    );
-    final router = container.read(routerProvider)..go('/crm/customers');
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(theme: appTheme(), routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-    Future<void> tap(String label) async {
-      final finder = find.text(label).last;
-      await tester.ensureVisible(finder);
-      await tester.tap(finder);
-      await tester.pumpAndSettle();
-    }
-
-    await tap('雁山客户');
-    await tap('业务');
-    await tap('线下业务');
-    await tap('登记线下业务');
-    await tap('登记');
-    expect(fixture.create, isNull);
-    await tester.enterText(find.widgetWithText(TextFormField, '业务标题'), '独立回访');
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
-    await tester.pumpAndSettle();
-    await tap('沙龙');
-    await tap('选择业务日期');
-    await tap('确定');
-    await tap('选择业务负责人');
-    await tap('运营部');
-    await tap('业务组');
-    await tap('王负责人');
-    await tap('登记');
-    expect(fixture.create, containsPair('title', '独立回访'));
-    expect(fixture.create, containsPair('kind', 'SALON'));
-    expect(
-      fixture.create?['businessDate'],
-      matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')),
-    );
-    expect(fixture.create?.containsKey('activityId'), isFalse);
-    expect(find.text('独立回访'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  }, skip: AppConfig.mock);
-
-  testWidgets('正式管理员在小屏登记、申请、查看审批及从员工入口打开同一记录', (tester) async {
+  testWidgets('正式管理员从员工入口查看既有记录、申请、撤回及确认交付', (tester) async {
     const evidence = String.fromEnvironment('DELIVERY_SCREENSHOTS');
     const width = int.fromEnvironment('DELIVERY_TEST_WIDTH', defaultValue: 320);
     await tester.binding.setSurfaceSize(
@@ -348,21 +286,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap('雁山客户');
-    await tap('业务');
-    await tap('线下业务');
-    await tap('登记线下业务');
-    await tap('选择活动');
-    await tap('现场参访');
-    await tap('选择业务负责人');
-    await tap('运营部');
-    await tap('业务组');
+    await tap('员工视角');
     await tap('王负责人');
-    await tap('登记');
-    expect(fixture.create?['customerId'], 'customer');
-    expect(fixture.create?['ownerId'], 'employee');
-    expect(fixture.create?['activityId'], 'activity');
-    expect(fixture.create?.containsKey('kind'), isFalse);
+    await tap('现场参访');
     expect(find.text('确认交付'), findsNothing);
     expect(find.text('活动待结束'), findsOneWidget);
     expect(find.text('服务待交付'), findsOneWidget);
@@ -439,12 +365,10 @@ void main() {
     await back();
     await tap('待交付');
     expect(fixture.filters.last['pendingOnly'], true);
-    await back();
-    await tap('员工视角');
-    await tap('王负责人');
-    await tap('现场参访');
     expect(fixture.filters.last['employeeId'], 'employee');
     expect(fixture.details.toSet(), {'/offline-deliveries/delivery'});
+    expect(find.text('现场参访'), findsNothing);
+    await tap('全部记录');
     expect(find.text('现场参访'), findsOneWidget);
     session.state = const Session(
       id: 'replacement',
@@ -480,7 +404,7 @@ void main() {
                             'id': 'c1',
                             'name': '星澜新能源',
                             'kind': 'ENTERPRISE',
-                            'tier': 'BLACK_VIP',
+                            'tier': 'VIP',
                             'lifecycleStage': 'ACTIVE_CUSTOMER',
                             'industry': '新能源装备',
                             'ownerName': '林致远',
@@ -532,7 +456,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('星澜新能源'), findsOneWidget);
-    expect(find.text('黑卡'), findsOneWidget);
+    expect(find.text('VIP客户'), findsOneWidget);
     expect(find.text('活跃客户'), findsOneWidget);
     expect(find.text('企业客户 · 新能源装备'), findsOneWidget);
     expect(find.text('#重点客户'), findsOneWidget);
@@ -572,7 +496,6 @@ void main() {
 class _CustomerFixture {
   final creates = <String>[];
   final versions = <int>[];
-  final orderScopes = <Map<String, dynamic>>[];
   final redemptions = <Map<String, dynamic>>[];
   Map<String, dynamic>? customer;
   bool denied = false;
@@ -683,24 +606,6 @@ class _CustomerFixture {
           redemptions.add(row);
           answer(row, 201);
         }
-      case ('GET', '/commerce/orders'):
-        orderScopes.add(req.queryParameters);
-        if (denied) {
-          fail(403, 'FORBIDDEN');
-        } else {
-          answer({
-            'total': 1,
-            'items': [
-              {
-                'externalOrderId': 'O-12',
-                'currency': 'CNY',
-                'amount': '50.00',
-                'status': 'PAID',
-                'orderedAt': '2026-11-26T03:00:00Z',
-              },
-            ],
-          });
-        }
       default:
         fail(500, 'UNEXPECTED_FIXTURE_REQUEST');
     }
@@ -708,7 +613,7 @@ class _CustomerFixture {
 }
 
 class _DeliveryFixture {
-  Map? create, lastChange;
+  Map? lastChange;
   bool endApproved = false;
   bool stale = false, versionBumped = false, delivered = false;
   int reviewReads = 0, withdrawals = 0;
@@ -727,10 +632,10 @@ class _DeliveryFixture {
     'id': 'delivery',
     'customerId': 'customer',
     'customerName': '雁山客户',
-    'title': create?['title'] ?? '现场参访',
-    'kind': create?['kind'] ?? 'COMPANY_VISIT',
-    'businessDate': create?['businessDate'] ?? '2026-11-26',
-    if (create?['activityId'] != null) 'activityId': create!['activityId'],
+    'title': '现场参访',
+    'kind': 'COMPANY_VISIT',
+    'businessDate': '2026-11-26',
+    'activityId': 'activity',
     'ownerId': 'employee',
     'ownerName': '王负责人',
     'participants': [],
@@ -762,16 +667,6 @@ class _DeliveryFixture {
     void page(List<Map<String, dynamic>> items) =>
         answer({'items': items, 'total': items.length, 'nextCursor': null});
     switch (req.path) {
-      case '/offline-activities':
-        page([
-          {
-            'id': 'activity',
-            'title': '现场参访',
-            'kind': 'COMPANY_VISIT',
-            'businessDate': '2026-11-26',
-            'status': 'ACTIVE',
-          },
-        ]);
       case '/customers':
         page([
           {
@@ -797,17 +692,12 @@ class _DeliveryFixture {
           'progress': [],
         });
       case '/offline-deliveries':
-        if (req.method == 'POST') {
-          create = req.data as Map;
-          answer({'id': 'delivery', 'version': 1}, 201);
-        } else {
-          filters.add(req.queryParameters);
-          page([
-            if (create != null &&
-                !(delivered && req.queryParameters['pendingOnly'] == true))
-              record,
-          ]);
-        }
+        expect(req.method, 'GET');
+        filters.add(req.queryParameters);
+        page([
+          if (!(delivered && req.queryParameters['pendingOnly'] == true))
+            record,
+        ]);
       case '/offline-deliveries/delivery':
         details.add(req.path);
         answer(record);

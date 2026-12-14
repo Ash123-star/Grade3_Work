@@ -158,13 +158,10 @@ void main() {
     expect(find.text('余 2 次'), findsOneWidget);
     await tap(t, '权益使用记录 · 4 条');
     expect(find.text('秋日音乐现场 · 入场核销 1 次'), findsOneWidget);
-    await tap(t, '业务');
-    await tap(t, '订单');
-    await tap(t, '下一页 ›');
-    await tap(t, '夏日会员礼包');
-    expect(find.text('原实付金额'), findsOneWidget);
-    await tap(t, '‹ 返回客户详情');
-    expect(find.text('2 / 2'), findsOneWidget);
+    expect(find.text('业务'), findsNothing);
+    expect(find.text('任务'), findsNothing);
+    await tap(t, '跟进');
+    expect(find.text('暂无跟进记录'), findsOneWidget);
     await tap(t, '‹');
     expect(t.widget<TextField>(find.byType(TextField)).controller?.text, '林小满');
   });
@@ -272,7 +269,6 @@ void main() {
     final store = CrmDemoStore(
       canManage: false,
       contactAllowed: false,
-      amountAllowed: false,
       readState: CrmReadState.failed,
     );
     await show(t, store);
@@ -282,9 +278,7 @@ void main() {
     await tap(t, '林小满');
     expect(find.text('138 **** 0268'), findsNothing);
     expect(find.text('编辑资料'), findsNothing);
-    await tap(t, '业务');
-    await tap(t, '订单');
-    expect(find.textContaining('金额未授权'), findsWidgets);
+    expect(find.text('订单'), findsNothing);
     await tap(t, '‹');
     store.readState = CrmReadState.forbidden;
     await tap(t, '搜索');
@@ -306,7 +300,7 @@ void main() {
       await tap(t, '放弃修改');
       await tap(t, '林小满');
       await tap(t, '会员');
-      await tap(t, '业务');
+      await tap(t, '跟进');
       expect(find.bySemanticsLabel('返回客户目录').hitTestable(), findsOneWidget);
       expect(find.text('‹ 返回客户目录'), findsNothing);
       expect(t.takeException(), isNull);

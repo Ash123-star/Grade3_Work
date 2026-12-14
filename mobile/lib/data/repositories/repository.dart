@@ -692,6 +692,8 @@ class HttpRepository implements Repository {
     final taskReview = '${raw['kind'] ?? ''}'.startsWith('TASK');
     final title = raw.containsKey('recipient_id')
         ? notificationDisplayTitle(raw['title'], raw['type'])
+        : raw['kind']=='CUSTOMER_FOLLOWUP'
+        ? '${raw['title']??raw['candidate']?['title']??'客户跟进审核'}'
         : raw.containsKey('business_date') || raw.containsKey('businessDate')
         ? workLogTitle(fields, explicitTitle: raw['title'])
         : '${raw['title'] ?? raw['name'] ?? (taskReview ? '任务审核申请' : null) ?? (raw.containsKey('actor_id') ? raw['type'] : null) ?? (raw.containsKey('recipient_id') ? fields['type'] : null) ?? '记录'}';
@@ -1424,6 +1426,10 @@ class HttpRepository implements Repository {
         );
       }
       if (resource == 'reviews') {
+        if(command.action=='withdraw-followup'){
+          return await _postRecord('/reviews/${Uri.encodeComponent(_commandId(command))}/withdraw-customer',
+            {},idempotencyKey:command.idempotencyKey);
+        }
         if (command.action == 'reroute') {
           return await _postRecord(
             '/reviews/${Uri.encodeComponent(_commandId(command))}/reroute',

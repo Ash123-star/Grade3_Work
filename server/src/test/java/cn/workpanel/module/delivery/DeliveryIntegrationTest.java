@@ -132,7 +132,12 @@ class DeliveryIntegrationTest {
         assertEquals("order-a", rowsForCustomer.path("items").get(0).path("externalOrderId").asText());
         assertEquals(0, call(200, "GET", orderQuery + customer("applicant"), "applicant", null, null).path("total").asInt());
         call(404, "GET", orderQuery + customerId, "outsider", null, null);
-        call(404, "GET", customerPath, "owner", null, null);
+        var assigned = call(200, "GET", customerPath, "owner", null, null);
+        assertEquals("Foundry", assigned.path("customer").path("name").asText());
+        assertTrue(assigned.path("canAppendProgress").asBoolean());
+        assertFalse(assigned.path("canReadParticipations").asBoolean(true));
+        assertFalse(assigned.path("canRegisterParticipation").asBoolean(true));
+        assertFalse(assigned.path("customer").has("phone"));
         var body = record(customerId);
         var created = call(201, "POST", DELIVERIES, "applicant", body, "new");
         assertEquals(created, call(201, "POST", DELIVERIES, "applicant", body, "new"));

@@ -88,6 +88,30 @@ const _enums = <String, String>{
 
 String reviewSnapshotText(Object? snapshot, Object? references) {
   if (snapshot is Map &&
+      snapshot.containsKey('stage') &&
+      snapshot.containsKey('followUpType')) {
+    const methods = {
+      'PHONE': '电话',
+      'WECHAT': '微信',
+      'VISIT': '拜访',
+      'BANQUET': '私宴',
+      'EVENT': '活动',
+      'CALLBACK': '回访',
+      'OTHER': '其他',
+    };
+    final next = DateTime.tryParse(
+      '${snapshot['nextFollowUpAt']}',
+    )?.toUtc().add(const Duration(hours: 8));
+    return [
+      '客户：${snapshot['customerName'] ?? '已授权客户'}',
+      '跟进阶段：${snapshot['stage']}',
+      '跟进方式：${methods[snapshot['followUpType']] ?? '其他'}',
+      '下次跟进（上海时间）：${next == null ? '未设置' : next.toIso8601String().substring(0, 16).replaceFirst('T', ' ')}',
+      '跟进说明：${snapshot['note'] ?? ''}',
+      '附件：${(snapshot['attachments'] as List?)?.length ?? 0} 份',
+    ].join('\n');
+  }
+  if (snapshot is Map &&
       const {
         'PROFILE',
         'ENTRY_CREATE',
@@ -234,11 +258,13 @@ String _customerChangeValue(Object? key, Object? value) {
     'MALL': '商城',
     'PARTNER_REFERRAL': '伙伴推荐',
     'OTHER': '其他',
-    'STANDARD': '标准',
-    'SILVER': '银卡',
-    'GOLD': '金卡',
-    'BLACK_VIP': '黑卡',
-    'STRATEGIC': '战略',
+    'NORMAL': '普通客户',
+    'VIP': 'VIP客户',
+    'STANDARD': '普通客户（历史：标准）',
+    'SILVER': 'VIP客户（历史：银卡）',
+    'GOLD': 'VIP客户（历史：金卡）',
+    'BLACK_VIP': 'VIP客户（历史：黑卡）',
+    'STRATEGIC': 'VIP客户（历史：战略）',
     'LEAD': '线索',
     'PROSPECT': '潜在客户',
     'ACTIVE_CUSTOMER': '活跃客户',

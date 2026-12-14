@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:pandora_mobile/data/models/task_display.dart';
 import 'package:pandora_mobile/data/models/record_display.dart';
 import 'package:pandora_mobile/data/models/review_display.dart';
+import 'package:pandora_mobile/features/crm/crm_live_workspace.dart' show followupFileView;
 import 'package:pandora_mobile/shared/widgets/public_comments.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/theme/sunshine_palette.dart';
@@ -1384,6 +1385,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               final self = item.ownerId == user.id;
               final pending = f['reviewState'] == '待审';
               final offline = f['reviewKind'] == 'OFFLINE_DELIVERY';
+              final followup = f['reviewKind'] == 'CUSTOMER_FOLLOWUP';
               final unassigned =
                   f['reviewerConfigured'] == false || f['reviewerId'] == null;
               final creating =
@@ -1430,7 +1432,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     ],
                   ),
                 ),
-                SectionHeader(creating ? '创建内容' : '修改内容'),
+                SectionHeader(followup ? '客户跟进' : creating ? '创建内容' : '修改内容'),
                 if (!creating) ...[
                   PaperSurface(
                     outlined: true,
@@ -1461,7 +1463,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        creating ? '申请创建的内容' : '申请修改后的内容',
+                        followup ? '跟进详情' : creating ? '申请创建的内容' : '申请修改后的内容',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 12),
@@ -1469,6 +1471,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                         reviewSnapshotText(f['after'], f['displayReferences']),
                         style: const TextStyle(height: 1.7),
                       ),
+                      if(followup && pending)
+                        for(final file in (f['after']?['attachments'] as List? ?? []).whereType<Map<String,dynamic>>())
+                          followupFileView(file,onUnavailable:()=>ref.invalidate(provider)),
                       const SizedBox(height: 12),
                       Text(
                         switch (f['reviewState']) {
@@ -1501,6 +1506,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     '审核人 ${displayPersonName(f['reviewerName'])}',
                     style: const TextStyle(color: CuteTokens.muted),
                   ),
+                if(followup && self && pending)
+                  TextButton(onPressed:busy?null:()=>action(item,'withdraw-followup'),child:const Text('撤回跟进申请')),
                 if (offline && self && pending && unassigned)
                   Align(
                     alignment: Alignment.centerLeft,

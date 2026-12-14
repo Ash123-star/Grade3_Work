@@ -22,6 +22,10 @@ public class CustomerProgressAttachmentAccess implements CustomerProgressFileAcc
     public boolean bound(String company,String id) { return files.bound(company,id); }
     public void requireRead(Actor request,String attachment) {
         Actor a=actors.fresh(request);
+        if(files.pending(a.company(),attachment)){
+            if(!CustomerSharing.canReadAll(a)&&!files.mayReadPending(a,attachment))throw ApiError.notFound();
+            return;
+        }
         if(files.participationBound(a.company(),attachment)) {
             var participation=files.participation(a,attachment);
             if(CustomerSharing.founder(a))return;
@@ -32,7 +36,7 @@ public class CustomerProgressAttachmentAccess implements CustomerProgressFileAcc
         }
         var progress=files.progress(a,attachment);
         if(CustomerSharing.canReadAll(a)) return;
-        var grants=sharing.grants(a,Db.str(progress,"customer_id"));
+        var grants=sharing.readable(a,Db.str(progress,"customer_id"));
         if(!grants.contains("collection:progress")&&!grants.contains("progress:"+progress.get("id"))
                 &&!(a.id().equals(progress.get("actor_id"))&&sharing.legacyAccess(a,Db.str(progress,"customer_id"))))
             throw ApiError.notFound();

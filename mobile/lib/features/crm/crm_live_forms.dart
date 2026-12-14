@@ -18,6 +18,8 @@ class _ValueField {
   final int? maximum;
 }
 
+const _tierLabels = {'NORMAL': '普通客户', 'VIP': 'VIP客户'};
+
 const _profileFields = [
   _ValueField('name', '客户名称', 200, required: true),
   _ValueField('phone', '联系电话', 32),
@@ -42,18 +44,7 @@ const _profileFields = [
       'OTHER': '其他',
     },
   ),
-  _ValueField(
-    'tier',
-    '客户等级',
-    32,
-    choices: {
-      'STANDARD': '标准',
-      'SILVER': '银卡',
-      'GOLD': '金卡',
-      'BLACK_VIP': '黑卡',
-      'STRATEGIC': '战略',
-    },
-  ),
+  _ValueField('tier', '客户等级', 32, choices: _tierLabels),
   _ValueField(
     'lifecycleStage',
     '生命周期',
@@ -158,7 +149,8 @@ Widget _field(
               ? controller.text
               : '',
           items: [
-            const DropdownMenuItem(value: '', child: Text('未选择')),
+            if (field.key != 'tier')
+              const DropdownMenuItem(value: '', child: Text('未选择')),
             for (final e in field.choices.entries)
               DropdownMenuItem(value: e.key, child: Text(e.value)),
           ],
@@ -392,6 +384,28 @@ List<CrmRow> _reconcileContacts(
   return result;
 }
 
+List<CrmRow> _owners(CrmRow? row) {
+  if (row == null) return [];
+  if (row['owners'] is List) return [...crmRows(row['owners'])];
+  if (row['ownerId'] == null && row['ownerName'] == null) return [];
+  return [
+    {'id': row['ownerId'], 'name': row['ownerName']},
+  ];
+}
+
+String _ownerNames(List<CrmRow> owners, {bool positions = false}) =>
+    owners.isEmpty
+    ? '未分配'
+    : owners
+          .map(
+            (o) =>
+                '${_shown(o, 'name', '未知员工')}${positions && o['positionLabel'] != null ? '（${o['positionLabel']}）' : ''}',
+          )
+          .join('、');
+
+List<String> _ownerIds(List<CrmRow> owners) =>
+    owners.map((o) => crmValue(o, 'id')).toList();
+
 class _ProfileForm extends StatefulWidget {
   const _ProfileForm(this.scope, {this.profile, this.refreshDetail});
   final _Scope scope;
@@ -403,13 +417,15 @@ class _ProfileForm extends StatefulWidget {
 
 class _ProfileFormState extends State<_ProfileForm> {
   final form = GlobalKey<FormState>();
+  final scroll = ScrollController();
   final text = {
     for (final field in _profileFields) field.key: TextEditingController(),
   };
   final keys = <String, String>{};
   String? confirmedDuplicate;
   bool busy = false, conflict = false, passThrough = false;
-  String? error, ownerId, ownerName;
+  String? error;
+  late List<CrmRow> owners;
   late String kind, initial;
   late List<CrmRow> contacts;
   late CrmRow? source;
@@ -424,17 +440,18 @@ class _ProfileFormState extends State<_ProfileForm> {
   void restore(CrmRow? row) {
     source = row;
     kind = row?['kind'] == 'ENTERPRISE' ? 'ENTERPRISE' : 'INDIVIDUAL';
-    ownerId = row?['ownerId'] as String?;
-    ownerName = row?['ownerName'] as String?;
+    owners = _owners(row);
     contacts = [...crmRows(row?['contacts'])];
     for (final entry in text.entries) {
       entry.value.text = _formText(row?[entry.key]);
     }
+    if (text['tier']!.text.isEmpty) text['tier']!.text = 'NORMAL';
     initial = jsonEncode(payload());
   }
 
   @override
   void dispose() {
+    scroll.dispose();
     for (final controller in text.values) {
       controller.dispose();
     }
@@ -448,7 +465,8 @@ class _ProfileFormState extends State<_ProfileForm> {
         entry.key: entry.key == 'tags'
             ? _tags(entry.value.text)
             : entry.value.text.trim(),
-    'ownerId': ownerId,
+    'ownerId': owners.firstOrNull?['id'],
+    'ownerIds': _ownerIds(owners),
     'contacts': contacts,
     if (source != null) ...{
       'status': source!['status'],
@@ -467,15 +485,17 @@ class _ProfileFormState extends State<_ProfileForm> {
   }
 
   Future<void> pickOwner() async {
-    final row = await widget.scope.open<CrmRow>(
+    final rows = await widget.scope.open<List<CrmRow>>(
       context,
-      _EmployeePicker(widget.scope, const {}, organization: true),
+      _EmployeePicker(
+        widget.scope,
+        const {},
+        organization: true,
+        maximum: 20,
+        initial: owners,
+      ),
     );
-    if (!mounted || row == null) return;
-    setState(() {
-      ownerId = crmValue(row, 'id');
-      ownerName = crmValue(row, 'name');
-    });
+    if (mounted && rows != null) setState(() => owners = rows);
   }
 
   Future<void> contact([int? index]) async {
@@ -550,7 +570,7 @@ class _ProfileFormState extends State<_ProfileForm> {
         }
       }
       final mine = {for (final e in text.entries) e.key: e.value.text};
-      final mineOwner = ownerId, mineOwnerName = ownerName;
+      final mineOwners = owners;
       final mineContacts = contacts;
       setState(() {
         restore(latest);
@@ -567,13 +587,14 @@ class _ProfileFormState extends State<_ProfileForm> {
           }
           text[field.key]!.text = mine[field.key]!;
         }
-        if (mineOwner != old['ownerId']) {
+        if (!listEquals(_ownerIds(mineOwners), _ownerIds(owners))) {
           differences.add((
             '我方跟进负责人',
-            '新版：${ownerName ?? "无"}\n我的：${mineOwnerName ?? "无"}',
+            '新版：${_ownerNames(owners)}\n我的：${_ownerNames(mineOwners)}',
           ));
-          ownerId = mineOwner;
-          ownerName = mineOwnerName;
+          if (!listEquals(_ownerIds(mineOwners), _ownerIds(_owners(old)))) {
+            owners = mineOwners;
+          }
         }
         contacts = _reconcileContacts(
           crmRows(old['contacts']),
@@ -642,9 +663,10 @@ class _ProfileFormState extends State<_ProfileForm> {
         }
       } else {
         setState(() {
-          error = _error(e);
           conflict = e.code == 'VERSION_CONFLICT';
+          error = conflict ? '档案版本已变化，请读取新版并核对修改。' : _error(e);
         });
+        if (conflict && scroll.hasClients) scroll.jumpTo(0);
       }
     } catch (e) {
       if (mounted) setState(() => error = _error(e));
@@ -663,6 +685,7 @@ class _ProfileFormState extends State<_ProfileForm> {
       title: source == null ? '新增客户' : '编辑客户档案',
       subtitle: '客户手帐',
       back: close,
+      scroll: scroll,
       dock: SizedBox(
         width: double.infinity,
         child: CrmButton(
@@ -725,16 +748,26 @@ class _ProfileFormState extends State<_ProfileForm> {
               _field(field, text[field.key]!, !busy),
             ],
             crmSection('我方跟进负责人'),
-            CrmButton(ownerName ?? '选择我方跟进负责人', busy ? null : pickOwner),
-            if (ownerId != null)
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final owner in owners)
+                  InputChip(
+                    label: Text(crmValue(owner, 'name')),
+                    onDeleted: busy
+                        ? null
+                        : () => setState(() => owners.remove(owner)),
+                  ),
+              ],
+            ),
+            CrmButton(
+              owners.isEmpty ? '选择我方跟进负责人' : '调整负责人（${owners.length}/20）',
+              busy ? null : pickOwner,
+            ),
+            if (owners.isNotEmpty)
               CrmButton(
                 '清除负责人',
-                busy
-                    ? null
-                    : () => setState(() {
-                        ownerId = null;
-                        ownerName = null;
-                      }),
+                busy ? null : () => setState(owners.clear),
                 plain: true,
               ),
             if (kind == 'ENTERPRISE') ...[

@@ -2,6 +2,17 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 客户派发与跟进审批（2026-12-14，#105 / #130）
+
+对照[客户管理设计 §7](crm-refinement-technical-design.md)，基线 `6e11b2dd29118b34cf722867d160df9127c4bcd4`。Windows 本地隔离 PostgreSQL 16、Redis、Neo4j、Java 21 Spring API（18567）、Vite（5187），合成账号与数据；Android `CRM_Local` API 37 x64 通过 adb reverse 访问同一 API，`USE_MOCK=false`。附件实际上传、下载到本机目录，存储适配器替换 OSS。Git 忽略的 `output/crm-device/index.html` 索引 38 张原图，`overview.png` 为总览。
+
+- AC-01 至 05：Chrome 员工管理为周晨设置「资深顾问」，Android 选择器显示该职务及唐宁回退的「团队负责人」，分组展开 107 人。核验两档建档、分块分享、申请仅见字段名、独立线下活动；客户详情无业务、任务或参与登记。旧 `GOLD` 和委派分别返回 400 `INVALID_CUSTOMER_FIELD`、`DELEGATION_DISABLED`。迁移、导出及跨公司隔离见后端集成测试。
+- AC-06 至 08：创始人派发 NovaCRM 给两人，未分享的电话不可见、不可搜。周晨通过 Android 文件选择器选两份图片，提交后待审与正式记录分列；唐宁在审批中心分别预览并通过，正式跟进从 1 条变为 2 条，保留周晨、职务、审核人和时间。撤权后刷新清空，读写均 404。修复系统选择器切后台丢草稿，返回时复核权限，失权不上传。
+- AC-09 至 10：何欣另一笔跟进经 API 提交，Chrome 管理员预览、下载核对原图、验证空原因拦截后填写驳回。接口另验自审 403、空原因 400、无关同事取待审附件 404、驳回/撤回后可重新绑定、归档后批准 409。第二创始人经 API 先保存，模拟器长表单底部提交旧版返回 409 `VERSION_CONFLICT`，已修复并复测自动定位提示，读取新版展示唐宁与本地周晨的差异。
+- `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1`：V66 升级、打包通过，710 项中 707 通过，0 失败，跳过真实 OSS 2 项及节假日 1 项（`output/crm-merged-backend.log`）。Web 在 `web/` 执行 `npm.cmd run build`、`npm.cmd run test:e2e:crm -- --workers=1`，构建成功、5/5 通过；现行 Web 无独立客户路由，旧深链跳转、独立表单以 Playwright 夹具验证，不能算作上线入口。
+- WSL Ubuntu Flutter 3.38.7 按 CI 分组 `flutter test --dart-define=USE_MOCK=false/true`，实操修复前 HTTP 114 通过、Mock 488 通过 4 跳过（`output/crm-ci.log`）。修复后 `dart analyze lib test` 无问题，HTTP 模式复跑 `test/crm_sharing_test.dart test/crm_release_entry_test.dart` 26 项通过。另以 `_staffMatches` 原函数预热 10 次、各测 100 次，100/500 人本地过滤 P95 分别 0.625/0.405 ms，最大 2.037/0.631 ms，不含网络、渲染和防抖（`output/crm-accept-verified.log`）。
+- Windows Dart 工具阻塞后，最后两次装机使用同版本 WSL Android kernel 与 Windows Gradle 离线增量打包，核对最终 APK 内 kernel SHA256 一致。未验 USB 实体手机、真实云服务、共享或生产环境。上线前须备份数据库，VIP 不能反推历史等级。
+
 ## Web 方案 C（2026-12-14，#130 / #107 / #116）
 
 从 `98c4cbdeddd324c5d70fb536809fb9a1db647330` 开发，仅新增 V65，未改移动端或历史迁移。Windows 本地使用隔离 PostgreSQL 16、Redis、Neo4j 和合成账号，不操作原展示库。证据位于 Git 忽略的 `output/web-redesign-*.log` 和 `output/web-redesign/`，不上传凭据与运行数据。

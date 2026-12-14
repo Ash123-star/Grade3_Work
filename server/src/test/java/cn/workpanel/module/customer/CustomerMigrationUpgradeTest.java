@@ -16,6 +16,17 @@ class CustomerMigrationUpgradeTest {
         System.getenv("DB_URL"),System.getenv("DB_USER"),System.getenv("DB_PASSWORD"));
     private final JdbcTemplate sql=new JdbcTemplate(source);
 
+    @Test void upgradeMapsEveryLegacyTierAndRejectsOldWrites(){
+        flyway("65").migrate();
+        for(String tier:java.util.List.of("STANDARD","SILVER","GOLD","BLACK_VIP","STRATEGIC"))
+            sql.update("INSERT INTO "+schema+".customers(id,company_id,kind,name,tier) VALUES (?,'default','INDIVIDUAL',?,?)",tier,tier,tier);
+        assertEquals(1,flyway("66").migrate().migrationsExecuted);
+        assertEquals(4,sql.queryForObject("SELECT count(*) FROM "+schema+".customers WHERE tier='VIP'",Integer.class));
+        assertEquals("NORMAL",sql.queryForObject("SELECT tier FROM "+schema+".customers WHERE id='STANDARD'",String.class));
+        assertThrows(DataIntegrityViolationException.class,()->sql.update("UPDATE "+schema+".customers SET tier='GOLD'"));
+        assertEquals(0,flyway("66").migrate().migrationsExecuted);
+    }
+
     private Flyway flyway(String target) {
         return Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target(target).load();
     }

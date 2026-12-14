@@ -1,5 +1,8 @@
 # Tasks
 
+## 7. 客户派发及跟进（#105、#130）
+- [x] 7.1 验证 V66 等级、职务、多负责人派发与撤回、禁止委派、跟进审核、附件隔离、重放与事务落库。隔离 PostgreSQL 16 集成测试及本地联验见 [验收记录](../../../docs/backend-validation.md)。
+
 ## 1. 契约与数据
 - [x] 1.1 新增 `V37__customer_membership.sql`：客户、商城会员、权益、核销、服务进度表及公司/外部 ID/幂等唯一约束；已在隔离 PostgreSQL 16 空库执行到 v37。
 - [x] 1.2 实现 `/api/customers` 客户 CRUD、搜索、外部商城 ID 反查和详情聚合；验证为 `CustomerDraftTest` 与 `CustomerIntegrationTest`。

@@ -45,9 +45,9 @@ public class ReviewController {
     public Map<String, Object> withdrawOffline(HttpServletRequest request, @PathVariable String id) {
         return service.withdrawOffline(Actor.current(request), id);
     }
-    /** 仅原申请人撤回待审客户变更；返回状态，不修改档案。非本人403，终态409，无额外版本/幂等键。 */
-    @PostMapping("/{id}/withdraw-customer") public Map<String,Object> withdrawCustomer(HttpServletRequest request,@PathVariable String id){
-        return service.withdrawCustomer(Actor.current(request),id);
+    /** 仅原申请人撤回待审客户申请；非本人403，终态409。跟进撤回必须带幂等键，释放预留附件；不修改档案版本。 */
+    @PostMapping("/{id}/withdraw-customer") public Map<String,Object> withdrawCustomer(HttpServletRequest request,@PathVariable String id,@RequestHeader(value="Idempotency-Key",required=false) String key){
+        return service.withdrawCustomer(Actor.current(request),id,key);
     }
     /** 已停用的候选接口，保留旧客户端兼容：验证登录及申请归属后返回409；越权403，不产生写入。 */
     @GetMapping("/{id}/reviewer-candidates") public Map<String, Object> reviewerCandidates(HttpServletRequest request, @PathVariable String id) { return service.reviewerCandidates(Actor.current(request), id); }

@@ -22,6 +22,23 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         String team=Db.id();db.update("INSERT INTO teams(id,company_id,department_id,name) VALUES (?,?,?,'测试组')",team,company,department);
         var command=new LinkedHashMap<String,Object>(Map.of("account","console-"+Db.id(),"password","Initial-password-2026","phone","138"+String.format("%08d",java.util.concurrent.ThreadLocalRandom.current().nextInt(100000000)),"name","新同事","departmentId",department,"teamId",team,"managerId",admin));command.put("gender","女");command.put("idCardNumber",card());return command;
     }
+    @Test void jobTitleIsValidatedAuditedAndIndependentOfRole() throws Exception {
+        var command=employeeCommand();
+        command.put("jobTitle","长".repeat(65));
+        call(400,"POST","/admin/console/employees",admin,command);
+        command.put("jobTitle"," 资深顾问 ");
+        String id=call(200,"POST","/admin/console/employees",admin,command).path("id").asText();
+        String url="/admin/console/employees?search="+command.get("account");
+        var row=call(200,"GET",url,admin,null).path("items").get(0);
+        assertEquals("资深顾问",row.path("job_title").asText());
+        assertEquals("资深顾问",row.path("positionLabel").asText());
+        String revisions="/admin/console/employees/"+id+"/revisions";
+        call(200,"POST",revisions,admin,Map.of("version",1,"reason","清空职务","jobTitle",""));
+        row=call(200,"GET",url,admin,null).path("items").get(0);
+        assertEquals("员工",row.path("positionLabel").asText());
+        assertEquals("EMPLOYEE",row.path("role").asText());
+        assertEquals("资深顾问",db.one("SELECT before_value->>'jobTitle' AS title FROM audit_records WHERE object_id=? AND type='ADMIN_EMPLOYEE_UPDATED'",id).get("title"));
+    }
     @Test void createsEmployeeAndEnforcesPasswordChangeAcrossBusinessEntry() throws Exception {
         var command=employeeCommand();var created=call(200,"POST","/admin/console/employees",admin,command);String id=created.get("id").asText();
         assertEquals("EMPLOYEE",created.get("role").asText());assertEquals("ACTIVE",created.get("status").asText());assertTrue(created.get("must_change_password").asBoolean());assertFalse(created.has("password_hash"));assertFalse(created.has("password"));
