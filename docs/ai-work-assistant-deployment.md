@@ -32,6 +32,16 @@ DeepSeek仅由服务端配置；客户端、OCR和文档子进程不持有模型
 
 ## 本地OCR
 
+### 小内存主机（独立轻量部署）
+
+关联 #116。2 核 4 GB 的 systemd 主机可选 `deploy/ocr/compose.lite.yml`，与下方完整版二选一。使用 [RapidOCR](https://github.com/RapidAI/RapidOCR) 的 `rapidocr-onnxruntime` 1.4.4 内置中文 PP-OCRv4 ONNX 模型，图片、合同共用单线程引擎。长边限制 960 像素，返回原图方向校正后的行坐标、文字和置信度。小字、复杂版面需人工核对，不提供 PP-StructureV3 表格重建。保留 10 MiB、2000 万像素和超时保护。普通文件缓存键不区分引擎，切换后可能复用最多 7 天的结果；复验使用新附件。
+
+1. 执行 `docker build -f deploy/ocr/Dockerfile.lite -t workpanel-ocr:lite-116 deploy/ocr`。镜像包含模型，构建最后在无网络环境加载。传输同一份 `docker save` 产物并核验 SHA-256。
+2. 确认 `172.29.116.0/29` 不与现有网段重叠。主机 `/opt/workpanel-ocr-lite` 放置 `compose.lite.yml` 和 `ocr-lite.conf`，导入镜像后在该目录执行 `docker compose -p workpanel-ocr-lite -f compose.lite.yml up -d --no-build --pull never --wait`。限 1 核、512 MiB、只读根、无公网映射。检查 `curl -fsS http://172.29.116.2:8000/health`。在能访问该内网、已安装 Pillow 和中文字体的测试端运行 `python deploy/ocr/smoke_lite.py http://172.29.116.2:8000 字体文件路径`。
+3. 确认既有环境文件无冲突，把 `ocr-lite.conf` 安装为 `/etc/systemd/system/collaboration-server.service.d/ocr-lite.conf`，执行 `systemctl daemon-reload`、`systemctl restart collaboration-server`，确认 `/api/health` 为 UP、OCR 容器 healthy。常规 Web/JAR CD 不会发布此镜像。回退时先移出本次 drop-in，重新加载并重启后端，健康后 `docker compose -p workpanel-ocr-lite -f compose.lite.yml stop`，不删除业务数据。
+
+### 完整版
+
 来源为PaddlePaddle官方GitHub及Apache官网/GitHub，不使用百炼。PaddleOCR3.0.3、PaddlePaddle3.0.0、PDFBox3.0.6、POI5.4.1均Apache-2.0；Pillow11.3.0为HPND，FastAPI为MIT，Uvicorn为BSD-3-Clause。官方模型在构建期预置，运行期不下载。OCR Dockerfile直接从 `requirements.lock` 安装完整固定版本，并运行 `pip check`；`requirements.txt` 和 `compatibility.txt` 保留为依赖来源/兼容约束记录。
 
 来源登记：[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)、[PaddlePaddle](https://github.com/PaddlePaddle/Paddle)、[PDFBox](https://pdfbox.apache.org/)、[POI](https://poi.apache.org/)。普通识别预置 `PP-OCRv5_server_det` 与 `PP-OCRv5_server_rec`；合同请求通过 `X-Document-Mode: contract` 使用 PP-StructureV3 和 `PP-OCRv4_mobile_det`、`PP-OCRv4_mobile_rec`，两类模型均随镜像分发。生产使用已验收镜像摘要，重新构建后须重跑两类识别验收，不能仅因模型名相同就假定权重相同。

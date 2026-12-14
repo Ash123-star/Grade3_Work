@@ -4,6 +4,8 @@
 
 ## Web 方案 C（2026-12-14，#130 / #107 / #116）
 
+- 轻量 OCR：见[部署与回退](ai-work-assistant-deployment.md)。生产保留 2 核 4 GB，Docker 镜像 ID `sha256:d34ce7c6620c5cf0e4689c5f04af3d05e7b5d49a117da6cb7ee71e6f70e695c9`。本机 `smoke_lite.py` 连续三轮通过，完整版禁网回归通过。生产内网两轮合成样本通过，后端启用后 PNG/JPEG/WebP 并发 5.47/15.35/10.42 秒，普通图片 6.43 秒，Java 21 本地 JAR 将扫描 PDF 转页后线上识别 3.20 秒。姓名独立、坐标和置信度正常，2000 万像素空白页不可核验、损坏数据 422。容器峰值约 321 MiB，未发生 OOM，未映射公网端口。后端运行环境开关及地址核对通过，公网 IP 首页和健康接口 200；域名 HTTP 403 提示备案问题，HTTPS 连接被重置，待处理。以上仅为识别服务与接入配置验证，非真实业务上传、私有 OSS、DeepSeek 和归档联验。
+
 从 `98c4cbdeddd324c5d70fb536809fb9a1db647330` 开发，仅新增 V65，未改移动端或历史迁移。Windows 本地使用隔离 PostgreSQL 16、Redis、Neo4j 和合成账号，不操作原展示库。证据位于 Git 忽略的 `output/web-redesign-*.log` 和 `output/web-redesign/`，不上传凭据与运行数据。
 
 - 后端：Java 21，`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1` 最终退出 0，705 项中 702 通过、0 失败、0 错误、3 跳过（真实 OSS 2、节假日 1），迁移至 V65 并成功打包，见 `web-redesign-backend-last.log`。修复了回归中发现的客户参与附件清理误判、无直属上级时已指派后备审核人无法处理的问题；补验已失权或已恢复直属上级时拒绝后备审核。另用打包 JAR 的 `PropertiesLauncher` 在受限 JVM 对合成 DOCX 独立执行预检与解析，段落、表格、后续段落顺序正确。

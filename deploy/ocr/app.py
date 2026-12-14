@@ -6,15 +6,19 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from fastapi import FastAPI, Request, HTTPException
 from PIL import Image
-from paddleocr import PaddleOCR
-import contract
 
 Image.MAX_IMAGE_PIXELS = 20_000_000
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-engine = PaddleOCR(lang="ch", cpu_threads=2, use_doc_orientation_classify=False,
-                   use_doc_unwarping=False, use_textline_orientation=False)
+lightweight = os.getenv("OCR_PROFILE") == "lite"
+if lightweight:
+    import lite
+else:
+    from paddleocr import PaddleOCR
+    import contract
+    engine = PaddleOCR(lang="ch", cpu_threads=2, use_doc_orientation_classify=False,
+                       use_doc_unwarping=False, use_textline_orientation=False)
+    contracts = contract.engine()
 pool = ThreadPoolExecutor(max_workers=1)
-contracts = contract.engine()
 gate = asyncio.Semaphore(3)
 inference = asyncio.Lock()
 
@@ -24,6 +28,9 @@ def recognize(data: bytes, is_contract=False):
         if image.format not in ("PNG", "JPEG", "WEBP") or image.width * image.height > 20_000_000 or getattr(image, "is_animated", False):
             raise ValueError("unsupported")
         image.verify()
+    if lightweight:
+        with Image.open(io.BytesIO(data)) as image:
+            return lite.recognize(image)
     if is_contract:
         with Image.open(io.BytesIO(data)) as image:
             parts = [p for result in contracts.predict(contract.prepare(image)) for p in contract.layout(result)]
