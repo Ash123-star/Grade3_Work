@@ -29,6 +29,11 @@ public class ContractIntakeController {
     public Map<String,Object> intake(HttpServletRequest r,@RequestParam("files[]") List<MultipartFile> files)throws IOException{
         return service.upload(Actor.current(r),files);
     }
+    /** v1 继续录入：本公司有效管理员本人最近20个未过期排队、解析或待审核批次摘要。无参、只读幂等、无需版本，401/403。 */
+    @GetMapping(BASE)
+    public ResponseEntity<List<Map<String,Object>>> unfinished(HttpServletRequest r){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.unfinished(Actor.current(r)));
+    }
     /** 按batchId返回逐文件进度、审核字段、忽略及失败原因；只读幂等，无请求版本。 */
     @GetMapping(BASE+"/{batchId}")
     public Map<String,Object> progress(HttpServletRequest r,@PathVariable String batchId){

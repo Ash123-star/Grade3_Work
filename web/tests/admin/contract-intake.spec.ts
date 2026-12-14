@@ -14,10 +14,14 @@ async function openStudio(page:Page, empty=false){
   }));
   const ignoredItems=files.slice(validItems.length).map(file=>({...file,status:'IGNORED',rejectReason:'未发现合同信息'}));
   const submitted:string[]=[];
+  let uploads=0;
   await page.route('**/api/admin/console/contracts/**',route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     expect(req.headers().authorization).toBe('Bearer fixture');
     if(path.endsWith('/intake')){
+      if(req.method()==='GET')return route.fulfill({json:uploads?[{batchId:'b',status:'REVIEW_READY',
+        createdAt:'2026-12-14T02:00:00Z',totalFiles:3,validCount:2,firstFilename:'第一份.png'}]:[]});
+      uploads++;
       expect(req.postDataBuffer()?.toString().match(/name="files\[\]"/g)).toHaveLength(files.length);
       return route.fulfill({status:202,json:{batchId:'b',status:'QUEUED',files}});
     }
@@ -39,8 +43,25 @@ async function openStudio(page:Page, empty=false){
   const dialog=page.getByRole('dialog',{name:'录入合同'});
   const upload=(names:string[])=>dialog.locator('input[type=file]').setInputFiles(
     names.map(name=>({name,mimeType:'image/png',buffer:Buffer.from('fixture')})));
-  return {dialog,submitted,upload,names:files.map(file=>file.filename)};
+  return {dialog,submitted,upload,names:files.map(file=>file.filename),uploads:()=>uploads};
 }
+
+test('刷新后继续审核同一批，不重复上传或保留勾选及修改',async({page})=>{
+  const {dialog,upload,names,uploads,submitted}=await openStudio(page);
+  await upload(names);
+  await dialog.getByLabel('勾选 第一份.png').check();
+  await dialog.getByLabel('姓名').fill('临时编辑');
+  await page.reload();
+  await page.getByRole('button',{name:'录入合同'}).click();
+  const resume=dialog.getByRole('button',{name:/继续审核/});
+  await expect(resume).toContainText('第一份.png');
+  await capture(page,'intake-resume');
+  await resume.click();
+  await expect(dialog.getByLabel('姓名')).toHaveValue('陈小雨');
+  await expect(dialog.getByRole('button',{name:/确认录入/})).toBeDisabled();
+  expect(uploads()).toBe(1);
+  expect(submitted).toHaveLength(0);
+});
 
 test('独立审核每份合同，校验身份证并仅提交勾选的修改',async({page})=>{
   const {dialog,submitted,upload,names}=await openStudio(page);
