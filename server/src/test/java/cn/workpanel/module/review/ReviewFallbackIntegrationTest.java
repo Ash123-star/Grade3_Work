@@ -74,7 +74,18 @@ class ReviewFallbackIntegrationTest extends IntegrationTestSupport {
         String id = create();
         assertEquals(leader, reviewerOf(id));
         db.update("INSERT INTO reporting_relations(employee_id,manager_id,company_id) VALUES (?,?,?)", admin, director, company);
+        call(403, "POST", "/reviews/" + id + "/decision", leader, Map.of("approve",true,"expectedVersion",1));
         call(200, "POST", "/reviews/" + id + "/reroute", admin, Map.of());
         assertEquals(director, reviewerOf(id));
+    }
+
+    @Test void fallbackMustRemainEligibleWhenDeciding() throws Exception {
+        noManager();
+        configure(leader, 0);
+        String id = create();
+        assertEquals(leader, reviewerOf(id));
+        db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?", leader);
+        call(403, "POST", "/reviews/" + id + "/decision", leader, Map.of("approve",true,"expectedVersion",1));
+        assertEquals("PENDING", db.one("SELECT status FROM review_requests WHERE id=?",id).get("status"));
     }
 }

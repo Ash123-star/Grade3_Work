@@ -62,15 +62,17 @@ public class ReviewFallbackRepository {
             """, company, applicant);
     }
 
-    public Map<String,Object> requireEligible(String company, String reviewer) {
-        var rows = db.rows("""
-            SELECT id,name,role,business_position FROM users
+    public boolean eligible(String company, String reviewer) {
+        return db.count("""
+            SELECT count(*) FROM users
             WHERE company_id=? AND id=? AND status='ACTIVE' AND NOT must_change_password
               AND (role IN ('ADMIN','FOUNDER','DIRECTOR','LEADER')
                 OR business_position IN ('GENERAL_MANAGER','DEPUTY_GENERAL_MANAGER'))
-            """, company, reviewer);
-        if (rows.isEmpty()) throw ApiError.bad("INVALID_REVIEWER", "请选择本公司具有审核资格的在职账号");
-        return rows.getFirst();
+            """, company, reviewer) > 0;
+    }
+
+    public void requireEligible(String company, String reviewer) {
+        if (!eligible(company, reviewer)) throw ApiError.bad("INVALID_REVIEWER", "请选择本公司具有审核资格的在职账号");
     }
 
     public void audit(Actor actor, Map<String,Object> before, Map<String,Object> after, String reason) {
