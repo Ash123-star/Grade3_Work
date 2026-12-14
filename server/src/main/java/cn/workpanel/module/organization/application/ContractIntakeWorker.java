@@ -20,6 +20,7 @@ public class ContractIntakeWorker {
     private final FileExtractor extractor;
     private final ContractModel model;
     private final HrAccess access;
+    private final Semaphore extraction=new Semaphore(1,true);
     private final ThreadPoolExecutor pool=new ThreadPoolExecutor(3,3,0L,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(3),Thread.ofPlatform().name("contract-intake-",0).factory(),new ThreadPoolExecutor.DiscardPolicy());
     @Value("${app.jobs-enabled:true}") private boolean jobs;
@@ -32,19 +33,30 @@ public class ContractIntakeWorker {
     public void start(){
         for(int i=0;i<3;i++)pool.execute(()->{
             while(!pool.isShutdown()){
-                var job=repo.claim();
-                if(job.isEmpty())return;
-                try{process(job.get());}
+                Job job=null;
+                try{
+                    // Wait before claiming a lease. Only the CPU-heavy stage is serial.
+                    extraction.acquire();
+                    Map<String,Object> parsed;
+                    try{
+                        if(pool.isShutdown())return;
+                        job=repo.claim().orElse(null);
+                        if(job==null)return;
+                        access.require(job.actor());
+                        parsed=extractor.contract(files.bytes(job.file()),job.type());
+                    }finally{extraction.release();}
+                    process(job,parsed);
+                }catch(InterruptedException e){Thread.currentThread().interrupt();return;}
                 catch(RuntimeException e){
+                    if(job==null)throw e;
                     String reason=e instanceof ApiError error&&error.status!=403?error.getMessage():"解析失败，请检查文件或稍后重试";
-                    repo.finish(job.get(),"FAILED",reason,null,null,null);
+                    repo.finish(job,"FAILED",reason,null,null,null);
                 }
             }
         });
     }
-    private void process(Job job){
-        var actor=access.require(job.actor());
-        var parsed=extractor.contract(files.bytes(job.file()),job.type());
+    private void process(Job job,Map<String,Object> parsed){
+        var actor=job.actor();
         var text=new StringJoiner("\n");var stats=new DoubleSummaryStatistics();
         for(Object item:(List<?>)parsed.get("parts"))if(item instanceof Map<?,?> part){
             if(!Boolean.TRUE.equals(part.get("unverifiable"))||part.containsKey("confidence"))
