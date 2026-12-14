@@ -74,6 +74,115 @@ class CustomerIntegrationTest {
     JsonNode call(int status,String method,String path,String who,Object body,String key)throws Exception{
         var r=send(method,path,who,body,key);assertEquals(status,r.statusCode(),r.body());return json.readTree(r.body());
     }
+    @Test void operationsUseLiveAdminScopeAndReminderOccurrence() throws Exception {
+        String root="/customer-operations",list=root+"/customers?filter=",admin="actualAdmin";
+        String id=create().path("id").asText();
+        call(201,"POST","/customers","otherAdmin",customerBody(),null);
+        for(String who:List.of("admin","employee")){
+            for(String path:List.of(root,list+"ALL",root+"/handoff"))call(403,"GET",path,who,null,null);
+        }
+        for(String filter:List.of("OWNER","ALL&handled=true","ALL&limit=101","ALL&offset=-1","BAD"))
+            call(400,"GET",list+filter,admin,null,null);
+        db.update("""
+            UPDATE customers SET tier='VIP',created_at=now()-interval '16 days',
+              birth_date=(now() AT TIME ZONE 'Asia/Shanghai')::date-interval '24 years' WHERE id=?
+            """,id);
+        var overview=call(200,"GET",root,admin,null,null);
+        for(String key:List.of("ALL","VIP","BIRTHS","SILENT15")){
+            assertEquals(1,overview.at("/counts/"+key).asInt(),key);
+            assertEquals(1,call(200,"GET",list+key,admin,null,null).path("total").asInt());
+        }
+        assertEquals(0,overview.at("/counts/SILENT30").asInt());
+        assertEquals(14,overview.path("trend").size());
+        assertEquals(0,call(200,"GET",list+"BIRTHDAY",admin,null,null).at("/items/0/birthDays").asInt(-1));
+        String path=root+"/reminder",event=Db.id();
+        db.update("INSERT INTO customer_progress(id,company_id,customer_id,stage,actor_id,next_follow_up_at) VALUES(?,?,?,'visit',?,now()-interval '1 day')",
+            event,company,id,uid("admin"));
+        var row=call(200,"GET",list+"FOLLOW",admin,null,null).at("/items/0");
+        assertEquals(event,row.path("occurrence").asText());
+        assertEquals(-1,row.path("dueDays").asInt());
+        var mark=Map.of("id",id,"category","FOLLOW","occurrence",event,"version",0,"handled",true);
+        call(403,"POST",path,"employee",mark,"blocked");
+        var done=call(200,"POST",path,admin,mark,"mark");
+        assertEquals(done,call(200,"POST",path,admin,mark,"mark"));
+        call(409,"POST",path,admin,mark,"stale");
+        assertEquals(0,call(200,"GET",list+"FOLLOW",admin,null,null).path("total").asInt());
+        assertEquals(1,call(200,"GET",list+"FOLLOW&handled=true",admin,null,null).at("/items/0/revision").asInt());
+        var restore=Map.of("id",id,"category","FOLLOW","occurrence",event,"version",1,"handled",false);
+        call(409,"POST",path,admin,restore,"mark");
+        call(200,"POST",path,admin,restore,"restore");
+        call(200,"POST",path,admin,Map.of("id",id,"category","FOLLOW","occurrence",event,"version",2,"handled",true),"again");
+        db.update("INSERT INTO customer_progress(id,company_id,customer_id,stage,actor_id,next_follow_up_at) VALUES(?,?,?,'new',?,now())",
+            Db.id(),company,id,uid("admin"));
+        assertEquals(0,call(200,"GET",list+"FOLLOW",admin,null,null).at("/items/0/revision").asInt(-1));
+        call(409,"POST",path,admin,mark,"replaced");
+        db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",uid(admin));
+        try{
+            call(403,"GET",root,admin,null,null);
+            call(403,"POST",path,admin,mark,"mark");
+        }finally{db.update("UPDATE users SET role='ADMIN' WHERE id=?",uid(admin));}
+    }
+
+    @Test void operationsSerializeSimultaneousAdmins() throws Exception {
+        String id=create().path("id").asText(),path="/customer-operations/reminder";
+        db.update("UPDATE customers SET created_at=now()-interval '31 days' WHERE id=?",id);
+        var row=call(200,"GET","/customer-operations/customers?filter=QUIET","actualAdmin",null,null).at("/items/0");
+        var body=Map.of("id",id,"category","QUIET","occurrence",row.path("occurrence").asText(),"version",0,"handled",true);
+        db.update("UPDATE users SET role='ADMIN' WHERE id=?",uid("colleague"));
+        try(var executor=Executors.newVirtualThreadPerTaskExecutor()){
+            var start=new CountDownLatch(1);
+            var calls=List.of("actualAdmin","colleague").stream().map(who->executor.submit(()->{
+                start.await();
+                return send("POST",path,who,body,"simultaneous").statusCode();
+            })).toList();
+            start.countDown();
+            var results=new ArrayList<Integer>();
+            for(var call:calls)results.add(call.get(25,TimeUnit.SECONDS));
+            assertEquals(List.of(200,409),results.stream().sorted().toList());
+            assertEquals(1,db.count("SELECT count(*) FROM audit_records WHERE type='CUSTOMER_REMINDER' AND object_id=?",id));
+        }finally{db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",uid("colleague"));}
+    }
+
+    @Test void operationsHandoffIsAtomicCompanyBoundAndReplayable() throws Exception {
+        String root="/customer-operations",path=root+"/handoff",admin="actualAdmin";
+        String from=uid("employee"),to=uid("colleague");
+        var ids=new ArrayList<String>();
+        for(int i=0;i<2;i++){
+            var owners=i==0?List.of(from,to,uid("admin")):List.of(from);
+            var c=call(201,"POST","/customers","admin",Map.of("name","Transfer "+i,"kind","INDIVIDUAL","ownerIds",owners),null);
+            ids.add(c.path("id").asText());
+        }
+        String foreign=call(201,"POST","/customers","otherAdmin",customerBody(),null).path("id").asText();
+        var batch=new HashMap<String,Object>();
+        batch.put("source",from);batch.put("recipient",to);batch.put("reason","handoff");
+        batch.put("customers",List.of(Map.of("id",foreign,"version",1)));
+        call(404,"POST",path,admin,batch,"foreign");
+        var sorted=ids.stream().sorted().toList();
+        batch.put("customers",List.of(Map.of("id",sorted.getFirst(),"version",1),Map.of("id",sorted.getLast(),"version",2)));
+        call(409,"POST",path,admin,batch,"stale");
+        assertEquals(2,db.count("SELECT count(*) FROM customers WHERE company_id=? AND owner_id=? AND version=1",company,from));
+        assertEquals(2,call(200,"GET",root+"/customers?filter=OWNER&owner="+from,admin,null,null).path("total").asInt());
+        batch.put("customers",ids.stream().map(id->Map.of("id",id,"version",1)).toList());
+        for(String target:List.of(from,uid("pending"),uid("otherAdmin"))){
+            batch.put("recipient",target);call(400,"POST",path,admin,batch,"bad");
+        }
+        batch.put("recipient",to);
+        call(403,"POST",path,"admin",batch,"blocked");
+        db.update("UPDATE customers SET status='ARCHIVED' WHERE id=?",sorted.getLast());
+        call(409,"POST",path,admin,batch,"archived");
+        assertEquals(2,db.count("SELECT count(*) FROM customers WHERE company_id=? AND owner_id=? AND version=1",company,from));
+        db.update("UPDATE customers SET status='ACTIVE' WHERE id=?",sorted.getLast());
+        var receipt=call(200,"POST",path,admin,batch,"transfer");
+        assertEquals(receipt,call(200,"POST",path,admin,batch,"transfer"));
+        assertEquals(2,db.count("SELECT count(*) FROM customers WHERE company_id=? AND owner_id=? AND version=2",company,to));
+        assertEquals(2,db.count("SELECT count(*) FROM customer_owners WHERE customer_id=?",ids.getFirst()));
+        assertEquals(0,db.count("SELECT count(*) FROM customer_owners WHERE company_id=? AND user_id=?",company,from));
+        assertEquals(2,call(200,"GET",path,admin,null,null).at("/history/0/amount").asInt());
+        assertEquals(1,db.count("SELECT count(*) FROM audit_records WHERE company_id=? AND type='CUSTOMER_HANDOFF'",company));
+        call(404,"GET","/customers/"+ids.getLast(),"employee",null,null);
+        call(200,"GET","/customers/"+ids.getLast(),"colleague",null,null);
+    }
+
     @Test void administratorReadsAllCompanyCustomersWithoutGrantButCannotAssignOrWrite() throws Exception {
         String id=create().path("id").asText(),path="/customers/"+id;
         String second=call(201,"POST","/customers","admin",Map.of("kind","ENTERPRISE","name","Other local","tier","VIP","ownerId",uid("employee"),"contacts",List.of(Map.of("name","Buyer"))),null).path("id").asText();

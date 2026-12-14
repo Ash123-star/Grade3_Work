@@ -7,7 +7,7 @@ import '../shared/workspace.css';
 // Lightweight route records; the workspace owns the view and request lifecycle.
 const routeView = { render: () => null };
 const router = createRouter({ history: createWebHistory(), routes: [
-  ...['/', '/employees', '/items', '/audit', '/reviews', '/commerce', '/activities', '/login', '/change-password','/employees/contracts'].map(path=>({path,component:routeView})),
+  ...['/', '/customer-operations', '/employees', '/items', '/audit', '/reviews', '/commerce', '/activities', '/login', '/change-password','/employees/contracts'].map(path=>({path,component:routeView})),
   {path:'/employees/:employeeId/files',redirect:to=>({path:'/employees',query:{...to.query,archive:to.params.employeeId}})},
   { path:'/hr/:pathMatch(.*)*', redirect: to=>({path:'/employees/contracts',query:to.query,hash:to.hash}) },
   { path: '/crm/:pathMatch(.*)*', redirect: '/items' },

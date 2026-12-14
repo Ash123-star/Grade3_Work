@@ -194,6 +194,12 @@ V62 为 `employee_contract_drafts` 增加 `status(DRAFT/PENDING_SIGNATURE/SIGNED
 
 V63 新增 `company_review_fallbacks(company_id, reviewer_id, version, updated_by, updated_at)`，并在 `review_requests` 增加可空 `fallback_reviewer_id` 复合外键及待审索引；审核模式仍为 `DIRECT_MANAGER`，后备来源单独记录。历史审批行不回填，无配置时保持原有待分派行为。
 
+## 客户经营（V67，Issue #105）
+
+`customer_reminder_state` 按 `(company_id,customer_id,category)` 保存公司共享的最近事件 `occurrence`、处理状态、版本、操作人和更新时间。客户和操作人均为公司复合外键，客户删除时级联清理。未出现或事件不同视为待处理、版本 0；同一事件每次操作递增版本，下一事件首次处理从 1 开始。历史操作写入 `audit_records`。不改正式跟进、账本或审批数据。
+
+交接复用 V66 `customer_owners`、`customers.owner_id` 和客户版本，审计类型 `CUSTOMER_HANDOFF`，两类写操作均复用命令回执。发布前备份，先迁移再开放 Web。回退先撤入口与新 API，保留 V67 表和 Flyway 记录；回退代码不撤销已交接的归属，需要按审计与最新版本逐笔核对，不能批量覆盖后续修改。
+
 ## 客户派发与跟进审核（V66，Issue #105、#130）
 
 [V66](../server/src/main/resources/db/migration/V66__crm_refinement_and_followup_approval.sql) 将 `STANDARD` 转 `NORMAL`，其余旧等级（含 `SILVER`）转 `VIP`；细分值不可逆，升级前备份。`users.job_title` 可空、最长 64 字。`customer_owners` 按公司、客户、员工唯一，位置 0–19，旧 `owner_id` 回填第 0 位，后续保持首位镜像。`active_customer_owners` 只取在职已改密者，`customer_read_grants` 联合原授权和负责人基础身份、正式跟进；不扩展资料编辑、参与记录或消费授权。`customer_share_windows.delegable` 存量归零并约束为假。

@@ -3,7 +3,8 @@ import {computed,defineAsyncComponent,onBeforeUnmount,onMounted,ref,watch} from 
 import {useRoute,useRouter} from 'vue-router';
 import {request,RequestError,type Identity,type Row} from '../crm/api';
 import AccountMenu from './AccountMenu.vue';
-import {Calendar,ShoppingBag,Checked,User,Location} from '@element-plus/icons-vue';
+import {Calendar,ShoppingBag,Checked,User,Location,DataAnalysis} from '@element-plus/icons-vue';
+const CustomerOperations=defineAsyncComponent(()=>import('../crm/CustomerOperations.vue'));
 import {initializeSession,tokenKey,destination} from '../shared/auth';
 const Admin=defineAsyncComponent(()=>import('../console/AdminConsole.vue'));
 const Hr=defineAsyncComponent(()=>import('../hr/HrConsole.vue'));
@@ -14,8 +15,8 @@ const account=ref(''),password=ref(''),replacement=ref(''),message=ref(''),ready
 const ctrl=new AbortController();onBeforeUnmount(()=>ctrl.abort());
 const admin=computed(()=>user.value?.role==='ADMIN'),path=computed(()=>route.path.replace(/\/$/,'')||'/');
 const sections:Record<string,string>={'/employees':'employees','/items':'priorities','/audit':'history','/reviews':'reviews'};
-const links=[['/items','公司重要事项'],['/commerce','商城经营'],['/reviews','申请与审核'],['/employees','员工管理'],['/activities','线下活动管理']];
-const icons:Record<string,any>={'/items':Calendar,'/commerce':ShoppingBag,'/reviews':Checked,'/employees':User,'/activities':Location};
+const links=[['/customer-operations','客户经营'],['/items','公司重要事项'],['/commerce','商城经营'],['/reviews','申请与审核'],['/employees','员工管理'],['/activities','线下活动管理']];
+const icons:Record<string,any>={'/customer-operations':DataAnalysis,'/items':Calendar,'/commerce':ShoppingBag,'/reviews':Checked,'/employees':User,'/activities':Location};
 const authPage=computed(()=>['/login','/change-password'].includes(path.value));
 function clear(){token.value='';user.value=undefined;hr.value=undefined;hrError.value='';sessionStorage.removeItem(tokenKey);password.value='';replacement.value=''}
 async function guard(){
@@ -60,6 +61,7 @@ async function logout(){const t=token.value;clear();message.value='';await guard
 <div class="sidebar-bottom"><AccountMenu :key="token" :user="user" :token="token" @logout="logout" @denied="denied"/></div></aside>
 <div class="console-main" :key="token">
 <Admin v-if="admin&&sections[path]" :key="path" :section="sections[path]" :hr-enabled="hr?.admin===true" :user="user" :token="token" @denied="denied"/>
+<CustomerOperations v-else-if="admin&&path==='/customer-operations'" :token="token" @denied="denied"/>
 <Commerce v-else-if="admin&&path==='/commerce'" @access-lost="denied"/>
 <Activities v-else-if="admin&&path==='/activities'" :token="token" @denied="denied"/>
 <Hr v-else-if="path==='/employees/contracts'&&admin&&hr?.admin===true" :token="token" @denied="denied" @access="v=>hr=v"/>
