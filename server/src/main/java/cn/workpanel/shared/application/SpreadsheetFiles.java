@@ -56,7 +56,10 @@ public final class SpreadsheetFiles {
     public enum NumericColumn { IDENTIFIER, DECIMAL, DATE }
     /** Optional header-specific interpretation; existing templates keep their display formatting. */
     public static List<List<String>> read(String name,byte[] bytes,Map<String,NumericColumn> numericColumns) {
-        if(bytes.length==0||bytes.length>1024*1024) throw ApiError.bad("INVALID_IMPORT_FILE","请选择1MiB以内的Excel或UTF-8 CSV文件");
+        return read(name,bytes,numericColumns,1,null);
+    }
+    public static List<List<String>> read(String name,byte[] bytes,Map<String,NumericColumn> numericColumns,int maxMiB,String sheetName) {
+        if(bytes.length==0||bytes.length>maxMiB*1024*1024) throw ApiError.bad("INVALID_IMPORT_FILE","请选择"+maxMiB+"MiB以内的Excel或UTF-8 CSV文件");
         if(name.toLowerCase(Locale.ROOT).endsWith(".csv")) {
             try { return csv(StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()); }
             catch(CharacterCodingException e){throw ApiError.bad("INVALID_IMPORT_FILE","CSV须为UTF-8编码，请用Excel另存为CSV UTF-8");}
@@ -73,6 +76,8 @@ public final class SpreadsheetFiles {
             }
             try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
                 var sheet=workbook.getSheetAt(0);
+                if(sheetName!=null&&(workbook.getNumberOfSheets()!=1||!sheetName.equals(sheet.getSheetName())))
+                    throw ApiError.bad("INVALID_IMPORT_FILE","请仅保留工作表："+sheetName);
                 if(sheet.getLastRowNum()>500) throw ApiError.bad("IMPORT_LIMIT","每批最多500条记录");
                 var result=new ArrayList<List<String>>();var formatter=new DataFormatter(Locale.ROOT);
                 for(int r=0;r<=sheet.getLastRowNum();r++) {

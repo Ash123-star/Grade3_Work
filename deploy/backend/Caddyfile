@@ -1,5 +1,10 @@
 {$API_DOMAIN:localhost} {
-    request_body {
+    @intake path /api/admin/console/contracts/intake
+    @other not path /api/admin/console/contracts/intake
+    request_body @intake {
+        max_size 55MB
+    }
+    request_body @other {
         max_size 11MB
     }
     reverse_proxy api:8080 {

@@ -64,6 +64,8 @@ public class MemberValueRepository {
     }
     private static final String ACCOUNT_TOTALS="""
         SELECT coalesce(sum(amount) FILTER (WHERE kind='CREDIT'),0.00) AS total,
+          count(*) FILTER (WHERE kind='CREDIT') AS orders,
+          count(*) FILTER (WHERE kind='DEBIT' OR (kind='OPENING_USED' AND amount>0)) AS activities,
           coalesce(sum(CASE WHEN kind IN ('OPENING_USED','DEBIT') THEN amount WHEN kind='REVERSAL' THEN -amount ELSE 0.00 END),0.00) AS used
         FROM member_value_entries e WHERE (e.company_id,e.customer_id)=(s.company_id,s.customer_id)
         """;
@@ -74,31 +76,50 @@ public class MemberValueRepository {
             CROSS JOIN LATERAL (
             """+ACCOUNT_TOTALS+") v WHERE s.company_id=? AND s.customer_id=?",a.company(),customer).stream().findFirst();
     }
-    /** One row per stable customer; legacy membership without a ledger has unknown, not zero, amounts. */
-    public Map<String,Object> accounts(Actor a,String search,int cursor,int limit){
-        String from="""
+    private static final String FROM_CUSTOMERS="""
             FROM customers c
             LEFT JOIN member_value_accounts s ON (s.company_id,s.customer_id)=(c.company_id,c.id)
             LEFT JOIN customer_memberships m ON (m.company_id,m.customer_id)=(c.company_id,c.id)
             """;
-        String where=" WHERE c.company_id=? AND (s.customer_id IS NOT NULL OR m.customer_id IS NOT NULL)";
+    private static final String ACTIVE_WHERE="""
+            WHERE c.company_id=? AND c.status='ACTIVE' AND (s.customer_id IS NOT NULL OR m.customer_id IS NOT NULL)
+            """;
+    private static final String ACCOUNT_QUERY="""
+        SELECT c.id AS "customerId",c.name AS "customerName",c.phone,m.mall_member_id AS "externalMemberId",
+          (s.customer_id IS NOT NULL) AS "hasLedger",s.expires_on::text AS "expiresOn",
+          v.orders AS "orderCount",v.activities AS "activityCount", v.total::text AS total,v.used::text AS used,
+          (v.total-v.used)::text AS balance,v.total::text AS quota,v.used::text AS returned,
+          CASE WHEN v.total IS NOT NULL THEN greatest(0.00,v.total-v.used)::text END AS remaining,
+          CASE WHEN v.total IS NOT NULL THEN greatest(0.00,v.used-v.total)::text END AS exceeded,
+          coalesce(v.total>0 AND v.used>=v.total,false) AS "fullyReturned",
+          CASE WHEN v.total>0 THEN least(100,round(100*v.used/v.total,1)) ELSE 0 END AS "progressPercent"
+        """+FROM_CUSTOMERS+"LEFT JOIN LATERAL ("+ACCOUNT_TOTALS+") v ON s.customer_id IS NOT NULL "+ACTIVE_WHERE;
+    public Map<String,Object> accounts(Actor a,String search,int cursor,int limit){
+        String where="";
         var args=new ArrayList<Object>();args.add(a.company());
         if(!search.isEmpty()){
             String like="%"+search.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";
-            where+=" AND (c.name ILIKE ? OR c.id ILIKE ? OR m.mall_member_id ILIKE ?)";
-            args.addAll(List.of(like,like,like));
+            where+=" AND (c.name ILIKE ? OR c.id ILIKE ? OR m.mall_member_id ILIKE ? OR c.phone ILIKE ?)";
+            args.addAll(List.of(like,like,like,like));
         }
-        long total=db.count("SELECT count(*) "+from+where,args.toArray());
+        long total=db.count("SELECT count(*) "+FROM_CUSTOMERS+ACTIVE_WHERE+where,args.toArray());
         args.add(limit);args.add(cursor);
-        var rows=db.rows("""
-            SELECT c.id AS "customerId",c.name AS "customerName",m.mall_member_id AS "externalMemberId",
-              (s.customer_id IS NOT NULL) AS "hasLedger",s.expires_on::text AS "expiresOn",
-              CASE WHEN s.customer_id IS NOT NULL THEN v.total::text END AS "total",
-              CASE WHEN s.customer_id IS NOT NULL THEN v.used::text END AS "used",
-              CASE WHEN s.customer_id IS NOT NULL THEN (v.total-v.used)::text END AS "balance"
-            """+from+" CROSS JOIN LATERAL ("+ACCOUNT_TOTALS+") v"+where+" ORDER BY c.name,c.id LIMIT ? OFFSET ?",args.toArray());
+        var rows=db.rows(ACCOUNT_QUERY+where+" ORDER BY c.name,c.id LIMIT ? OFFSET ?",args.toArray());
         var result=new LinkedHashMap<String,Object>();result.put("items",rows);result.put("total",total);
         result.put("nextCursor",(long)cursor+rows.size()<total?String.valueOf((long)cursor+rows.size()):null);return result;
+    }
+    public Map<String,Object> account(Actor a,String customer){
+        return db.one(ACCOUNT_QUERY+" AND c.id=?",a.company(),customer);
+    }
+    public List<Map<String,Object>> activities(Actor a,String customer,String id,int cursor,int limit){
+        return db.rows("""
+            SELECT e.id,coalesce(e.detail->>'title',e.detail->>'content','历史累计已用') AS title,
+              e.amount::text,e.business_at AS "businessAt",e.actor_name AS "actorName",e.detail->>'reason' AS note,
+              EXISTS(SELECT 1 FROM member_value_entries r WHERE r.reversal_of=e.id) AS reversed
+            FROM member_value_entries e WHERE company_id=? AND customer_id=? AND (?::text IS NULL OR id=?)
+              AND (kind='DEBIT' OR (kind='OPENING_USED' AND amount>0))
+            ORDER BY business_at DESC,created_at DESC,id LIMIT ? OFFSET ?
+            """,a.company(),customer,id,id,limit,cursor);
     }
     public BigDecimal balance(Actor a,String customer){return new BigDecimal(Db.str(summary(a,customer),"balance"));}
     public Optional<BigDecimal> reconciliationSnapshot(Actor a,String customer,String source){
@@ -118,13 +139,16 @@ public class MemberValueRepository {
     public record Entry(String kind, BigDecimal amount, BigDecimal before, BigDecimal after, OffsetDateTime occurred,
                         Object detail,String key,String source,String order,String hash,String original){}
     public String append(Actor a,String customer,Entry e){
+        return append(a,customer,e,null);
+    }
+    public String append(Actor a,String customer,Entry e,String batch){
         String id=Db.id();
         db.update("""
             INSERT INTO member_value_entries(id,company_id,customer_id,kind,amount,balance_before,balance_after,actor_id,
-                actor_name,business_at,detail,request_key,source_id,order_no,order_hash,reversal_of)
-            SELECT ?,?,?,?,?,?,?,id,name,?,?::jsonb,?,?,?,?,? FROM users WHERE company_id=? AND id=?
+                actor_name,business_at,detail,request_key,source_id,order_no,order_hash,reversal_of,commerce_import_id)
+            SELECT ?,?,?,?,?,?,?,id,name,?,?::jsonb,?,?,?,?,?,? FROM users WHERE company_id=? AND id=?
             """,id,a.company(),customer,e.kind(),e.amount(),e.before(),e.after(),e.occurred(),db.write(e.detail()),e.key(),
-            e.source(),e.order(),e.hash(),e.original(),a.company(),a.id());
+            e.source(),e.order(),e.hash(),e.original(),batch,a.company(),a.id());
         if("DEBIT".equals(e.kind()) || "REVERSAL".equals(e.kind()))
             db.notify(a,a.id(),"MEMBER_VALUE_"+e.kind(),id,"member-value:"+id);
         return id;

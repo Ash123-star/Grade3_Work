@@ -35,12 +35,18 @@ public class FileExtractor {
         db.update("INSERT INTO ai_file_extractions(id,company_id,owner_id,attachment_id,file_hash,parser_version,body) VALUES (?,?,?,?,?,?,?::jsonb) ON CONFLICT(company_id,owner_id,attachment_id,file_hash,parser_version) DO UPDATE SET body=EXCLUDED.body,expires_at=now()+interval '7 days'",Db.id(),a.company(),a.id(),id,hash,VERSION,db.write(result));
         db.update("UPDATE attachments SET file_hash=?,detected_type=? WHERE company_id=? AND id=?",hash,result.get("type"),a.company(),id);return result;
     }
-    private Map<String,Object> ocr(byte[] bytes){
+    public Map<String,Object> contract(byte[] bytes,String type){
+        if("IMAGE".equals(type))return ocr(bytes,true);
+        return parser.parse(bytes,b->ocr(b,true),"contract");
+    }
+    private Map<String,Object> ocr(byte[] bytes){return ocr(bytes,false);}
+    private Map<String,Object> ocr(byte[] bytes,boolean contract){
         try{
             AiFilePolicy.size(bytes.length);
-            try(var input=ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))){var readers=ImageIO.getImageReaders(input);if(!readers.hasNext())throw new IOException();var reader=readers.next();try{reader.setInput(input);if((long)reader.getWidth(0)*reader.getHeight(0)>AiFilePolicy.IMAGE_PIXELS)throw ApiError.bad("FILE_LIMIT","图片尺寸过大，请裁剪后重试");}finally{reader.dispose();}}
+            if(contract&&bytes.length>=12&&bytes[0]=='R')AiFilePolicy.webp(bytes);
+            else AiFilePolicy.imageDimensions(bytes);
             if(!imagesAvailable())throw new ApiError(503,"OCR_UNAVAILABLE","图片识别暂时不可用，可以补充文字");
-            var request=HttpRequest.newBuilder(URI.create(ocrUrl+"/extract")).timeout(Duration.ofSeconds(30)).header("Content-Type","application/octet-stream").POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build();
+            var request=HttpRequest.newBuilder(URI.create(ocrUrl+"/extract")).timeout(Duration.ofSeconds(30)).header("Content-Type","application/octet-stream").header("X-Document-Mode",contract?"contract":"general").POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build();
             // 流式限额，避免错误服务返回无界响应导致主服务内存增长。
             var response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());byte[] content;try(var stream=response.body()){content=stream.readNBytes(1000001);}
             if(response.statusCode()==429||response.statusCode()>=500)throw new ApiError(503,"OCR_UNAVAILABLE","图片识别暂时不可用，材料已保留");

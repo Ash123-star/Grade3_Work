@@ -111,6 +111,29 @@ public class MemberValueService implements cn.workpanel.module.commerce.api.Memb
         return rows;
     }
     public record Debit(String amount,OffsetDateTime businessAt,String type,String content,int quantity,String reason){}
+    public record Feedback(String title,String amount,OffsetDateTime businessAt,String note){}
+    @Transactional
+    public Map<String,Object> appendFeedbackActivity(Actor request,String customer,Feedback input,String key){
+        var initial=actors.fresh(request);requireAdmin(initial);
+        if(input==null||!valid(input.title(),200)||input.businessAt()==null||input.note()!=null&&input.note().length()>500
+            ||input.amount()==null||!input.amount().matches("\\d{1,8}(?:\\.\\d{1,2})?")||new BigDecimal(input.amount()).signum()<=0)
+            throw ApiError.bad("INVALID_FEEDBACK","请核对活动名称、正数金额（最多两位小数）、时间及备注");
+        ledger.lockCustomer(initial,customer);
+        var a=actors.locked(initial);requireAdmin(a);
+        var amount=new BigDecimal(input.amount()).setScale(2);
+        return keys.execute(a,"MEMBER_FEEDBACK_APPEND",key,Map.of("customer",customer,"activity",input),()->{
+            var summary=ledger.findSummary(a,customer).orElseThrow(()->new ApiError(409,"MEMBER_LEDGER_REQUIRED",
+                "该客户尚未导入有效会员订单，请先通过文件导入录入订单"));
+            var before=new BigDecimal(Db.str(summary,"balance"));
+            var detail=Map.of("title",input.title().strip(),"content",input.title().strip(),
+                "reason",Objects.toString(input.note(),"").strip(),"channel","WEB_FEEDBACK");
+            var id=ledger.append(a,customer,new Entry("DEBIT",amount,before,before.subtract(amount),
+                input.businessAt(),detail,key,null,null,null,null));
+            ledger.allocate(a,customer,id,amount.min(before.max(BigDecimal.ZERO)));
+            db.audit(a,"MEMBER_FEEDBACK_ADDED",id,null,Map.of("customerId",customer,"amount",amount),"追加反馈活动");
+            return Map.of("ledger",ledger.account(a,customer),"activity",ledger.activities(a,customer,id,0,1).getFirst());
+        });
+    }
     private static boolean valid(String s,int max){return s!=null&&!s.isBlank()&&s.length()<=max;}
     @Transactional
     public Map<String,Object> debit(Actor request,String customer,Debit command,String key){

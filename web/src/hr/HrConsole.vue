@@ -121,7 +121,14 @@ async function edit(row:Row,event:MouseEvent){
     if(mounted)reveal(formHeading.value);
   });
 }
-async function download(row:Row){await act(async()=>{const blob=await request('/attachments/'+row.attachment_id,{},r=>r.blob());const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='合同附件';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
+async function download(row:Row){await act(async()=>{
+  const file=await request('/attachments/'+encodeURIComponent(row.attachment_id),{},async r=>{
+    const encoded=r.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    return {blob:await r.blob(),name:encoded?decodeURIComponent(encoded):row.title};
+  });
+  const {downloadBlob}=await import('./employee-documents');
+  downloadBlob(file.blob,file.name);
+});}
 async function duties(person:Row){await act(async()=>{await api('/hr/employees/'+person.id+'/duties','PUT',{duties:person.duties,version:person.duties_version});await load();message.value='职责已保存';});}
 async function page(delta:number){await act(()=>load(Math.max(0,cursor.value+delta)));}
 onMounted(()=>act(load));

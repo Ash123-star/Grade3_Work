@@ -2,6 +2,18 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## Web 方案 C（2026-12-14，#130 / #107 / #116）
+
+从 `98c4cbdeddd324c5d70fb536809fb9a1db647330` 开发，仅新增 V65，未改移动端或历史迁移。Windows 本地使用隔离 PostgreSQL 16、Redis、Neo4j 和合成账号，不操作原展示库。证据位于 Git 忽略的 `output/web-redesign-*.log` 和 `output/web-redesign/`，不上传凭据与运行数据。
+
+- 后端：Java 21，`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1` 最终退出 0，705 项中 702 通过、0 失败、0 错误、3 跳过（真实 OSS 2、节假日 1），迁移至 V65 并成功打包，见 `web-redesign-backend-last.log`。修复了回归中发现的客户参与附件清理误判、无直属上级时已指派后备审核人无法处理的问题；补验已失权或已恢复直属上级时拒绝后备审核。另用打包 JAR 的 `PropertiesLauncher` 在受限 JVM 对合成 DOCX 独立执行预检与解析，段落、表格、后续段落顺序正确。
+- Web：`npm.cmd ci`、`npm.cmd run build`、`npm.cmd run test:e2e:crm` 退出 0，旧 CRM 深链跳转 3 项通过。`npm.cmd run test:e2e -- --workers=1` 退出 0，1440/390 两个视口合计 96 通过、2 个独立草稿环境用例条件跳过。Windows 测试进程退出等待时仅清理本次已跑完用例的浏览器与临时 Vite。覆盖五项菜单、检索键盘操作、减弱动效、合同空态与审核、组织树/列表、档案职责、PDF/图片/DOCX 预览、切换释放 Blob、失权清空和文件名。截图见 `amount-*`、`import-*`、`intake-*`、`archive-*`。
+- 其中 4 项 `@feedback-live` 在本机前端经代理调用隔离 JAR：两笔合计 150 元，另三行未匹配/缺单号/负金额跳过；同文件重传新增 0 笔；追加 155 和 8.55 元后刷新仍为超额 13.55 元、明细两笔。另验活动钻取、员工草稿编辑回读和下载、普通员工拒绝。见 `web-redesign-admin-final.log`、`live-amount-*`、`live-import-*`。
+- 合同集成使用独立 JVM 沙箱、内存对象存储与 OCR/DeepSeek HTTP 替身。两图、PDF、DOCX、小票同批，四份有效且原文互不混入，一份忽略；已验证冲突回滚、同键重试、已有员工关联、新建员工、原件回读、跨公司和无权拒绝、无有效结果、OCR 故障、宏/加密拦截及 `.doc` 415。手工复验真实服务仍须按[部署配置](ai-work-assistant-deployment.md)接入测试私有 OSS 和模型，使用合成合同核验原件归档和三份混合文件全链路小于 25 秒；未在生产执行。
+- 离线 OCR 单独实测：构建预置模型镜像后，以只读方式挂载调整线程数及排队逻辑后的 `app.py`、`contract.py`，Docker 禁网、2 核、2 GiB、只读根目录。容器内 `TestClient` 并发提交三张不同姓名的合成中文合同图片，分别在 5.70、8.48、10.79 秒返回 200，姓名、坐标与置信度校验通过；普通识别 200、坏图 422，退出 0。见 `web-redesign-ocr-concurrent.log`。此计时不含上传、模型抽取与归档，不替代真实混合文件联验。
+- 规范与配置：`openspec.cmd validate --all --strict` 54/54 通过；后端和 OCR 的 `docker-compose config --quiet`、`python -m compileall -q deploy/ocr` 通过。生成的 `server/target/openapi.json` 与 `docs/openapi.json` 结构一致。Web 构建产物与本批普通日志的常见 DeepSeek/OSS 明文密钥模式扫描未命中，此项仅覆盖已扫描文件与模式。
+- 移动兼容：`flutter analyze --no-pub` 无问题，按 CI 分组执行 `flutter test --no-pub`，HTTP `USE_MOCK=false` 116 通过，Mock `USE_MOCK=true` 487 通过、4 条件跳过。Terraform `fmt -check -recursive`、隔离 `init -backend=false -input=false -lockfile=readonly` 和 `validate` 通过。
+
 ## Web 反馈、导航与员工文件（2026-12-11，#101 / #105 / #130）
 
 基于 `4f724d7c0c4f8ba5041b921a6ecb15849d928459` 开发；提交前合入 main `d53df828b3d2a2903b33f7cbad65804e96b217b4` 的审批待分派查询修复，无文本冲突。范围包括《前端修改建议》的活动记录钻取、抽屉、获客渠道、权益金额展示和姓名校验，以及公司事项默认页、六项导航、底部账户菜单、员工汇报树、人员文件浏览/Word/打印。手机端 `mobile/` 无改动；后端补可选活动/员工筛选、共享注册校验及管理员本公司客户全量读取，无数据库迁移或资料字段新增。接口用途与权限见[接口对齐清单](backend-interface.md#web-页面接口对齐前端修改建议)。

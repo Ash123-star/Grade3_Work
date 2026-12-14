@@ -1,45 +1,80 @@
 import {test,expect,type Page} from '@playwright/test';
-const rows=[{customerId:'paid',customerName:'山茶会员客户',externalMemberId:'member-1',hasLedger:true,total:'9007199254740993.12',used:'2000.02',balance:'9007199254738993.10'},
- {customerId:'legacy',customerName:'待建账会员',externalMemberId:'member-2',hasLedger:false,total:null,used:null,balance:null},
- {customerId:'zero',customerName:'零余额会员',externalMemberId:null,hasLedger:true,total:'0.00',used:'0.00',balance:'0.00'}];
+import {session,capture} from './workspace';
+
+const rows=[
+  {customerId:'lin',customerName:'林墨轩',externalMemberId:'M001',phone:'13800000001',hasLedger:true,remaining:'6150.00'},
+  {customerId:'full',customerName:'林小雨',externalMemberId:'M002',phone:'13800000002',hasLedger:true,fullyReturned:true},
+  {customerId:'new',customerName:'林凡',hasLedger:false},
+];
 async function setup(page:Page){
- const state={status:200,paged:false};const requests:URL[]=[];
- await page.route('**/api/**',async route=>{
-  const url=new URL(route.request().url());const user={id:'admin',name:'管理员',role:'ADMIN',status:'ACTIVE',must_change_password:false};
-  if(url.pathname==='/api/auth/login')return route.fulfill({json:{user,token:'amount-test'}});
-  if(url.pathname==='/api/auth/me')return route.fulfill({json:user});
-  if(url.pathname==='/api/commerce/member-value-audit/accounts'){
-   requests.push(url);if(state.status!==200)return route.fulfill({status:state.status,json:{message:state.status===403?'无金额查看权限':'读取失败'}});
-   const search=url.searchParams.get('search'),next=url.searchParams.get('cursor')==='20';
-   return route.fulfill({json:{items:search==='没有'?[]:next?[rows[2]]:rows,total:search==='没有'?0:state.paged?21:3,nextCursor:state.paged&&!next?'20':null}});
-  }
-  return route.fulfill({status:404,json:{message:'not found'}});
- });
- await page.goto('/commerce');await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('登录密码',{exact:true}).fill('test-password');await page.getByRole('button',{name:'登录',exact:true}).click();
- return {state,requests};
+  await session(page);
+  const searches:URL[]=[],writes:Record<string,unknown>[]=[];
+  const state={denied:false};
+  await page.route('**/api/commerce/**',route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(state.denied)return route.fulfill({status:403,json:{message:'无金额查看权限'}});
+    if(url.pathname.endsWith('/accounts')){
+      searches.push(url);
+      return route.fulfill({json:{items:url.searchParams.get('search')==='没有'?[]:rows}});
+    }
+    const customer=rows.find(c=>url.pathname.includes('/'+c.customerId+'/'))!;
+    if(req.method()==='POST'){
+      expect(req.headers()['idempotency-key']).toBeTruthy();
+      writes.push(req.postDataJSON());
+    }
+    const full=customer.customerId==='full';
+    const ledger={...customer,quota:'8000',orderCount:2,progressPercent:full?100:23,
+      returned:full?(writes.length?'8020':'8010'):'1850',exceeded:full?(writes.length?'20':'10'):'0'};
+    const activities=Array.from({length:4},(_,i)=>({id:i,title:`到店回访 ${i}`,amount:'462.50',businessAt:'2026-12-01T12:00:00Z',actorName:'林管理员'}));
+    if(writes.length)activities.unshift({...activities[0],id:5,title:String(writes[0].title),amount:'10'});
+    return route.fulfill({status:req.method()==='POST'?201:200,json:{customer,ledger,activities,totalActivities:activities.length,nextCursor:null}});
+  });
+  await page.goto('/commerce');
+  await expect(page.getByRole('combobox')).toBeVisible();
+  return {searches,writes,state};
 }
-test('默认显示会员姓名及三项精确金额，未建账和零值有区别',async({page},info)=>{
- await setup(page);await expect(page.getByRole('heading',{name:'会员金额',exact:true})).toBeVisible();
- const table=page.getByRole('region',{name:'会员金额列表',exact:true});await expect(table.getByRole('columnheader',{name:'购卡金额',exact:true})).toBeAttached();
- await expect(table.getByText('9,007,199,254,740,993.12',{exact:true})).toBeVisible();await expect(table.getByText('9,007,199,254,738,993.10',{exact:true})).toBeVisible();
- const legacy=table.getByRole('row').filter({hasText:'待建账会员'});await expect(legacy).toContainText('未建账');await expect(legacy.locator('td.member-amount').filter({hasText:/^—$/})).toHaveCount(3);
- await expect(table.getByRole('row').filter({hasText:'零余额会员'}).locator('td.member-amount').filter({hasText:/^0\.00$/})).toHaveCount(3);
- await expect(page.getByText(/返还指权益兑现/)).toBeVisible();await expect(table.getByRole('link',{name:'山茶会员客户'})).toHaveAttribute('href','/crm/customers/paid');
- await page.screenshot({path:`../output/frontend-feedback/member-amounts-${info.project.name}.png`,fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+test('仅按需检索、键盘选人、清空和未建账',async({page})=>{
+  const {searches,state}=await setup(page);
+  const input=page.getByRole('combobox');
+  expect(searches).toHaveLength(0);
+  await input.fill('林');
+  await expect(page.getByRole('option')).toHaveCount(3);
+  expect(searches[0].searchParams.get('limit')).toBe('8');
+  await input.press('Escape');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await input.fill('林墨');
+  await expect(page.getByRole('option')).toHaveCount(3);
+  await input.press('ArrowDown');await input.press('ArrowUp');await input.press('Enter');
+  await expect(page.locator('.quota strong')).toHaveText('¥6,150.00');
+  await expect(page.locator('.record')).toHaveCount(4);
+  await capture(page,'amount');
+  await input.fill('没有');
+  await expect(page.getByText('没有匹配的会员')).toBeVisible();
+  await expect(page.locator('.quota')).toHaveCount(0);
+  await input.fill('林');
+  await page.getByRole('option',{name:/林凡/}).click();
+  await expect(page.getByText(/尚未建账，/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'追加活动'})).toHaveCount(0);
+  state.denied=true;
+  await input.fill('林墨轩');
+  await expect(page.getByRole('alert')).toContainText('无金额查看权限');
+  await expect(page.locator('.quota')).toHaveCount(0);
 });
-test('分页和查询使用已提交条件，空结果不保留旧金额',async({page})=>{
- const {state,requests}=await setup(page);await expect(page.getByText('共 3 位会员客户')).toBeVisible();state.paged=true;
- await page.getByLabel('搜索会员客户').fill('山茶');await page.getByRole('button',{name:'查询金额'}).click();await expect(page.getByText('共 21 位会员客户')).toBeVisible();
- await page.getByLabel('搜索会员客户').fill('未提交');await page.getByRole('button',{name:'下一页',exact:true}).click();await expect.poll(()=>requests.at(-1)?.searchParams.get('cursor')).toBe('20');expect(requests.at(-1)?.searchParams.get('search')).toBe('山茶');
- await page.getByLabel('搜索会员客户').fill('没有');await page.getByRole('button',{name:'查询金额'}).click();await expect(page.getByText('没有符合条件的会员客户。')).toBeVisible();await expect(page.getByRole('region',{name:'会员金额列表'})).toHaveCount(0);
-});
-test('读取失败可重试，失去金额权限后清除旧数据',async({page})=>{
- const {state}=await setup(page);await expect(page.getByText('9,007,199,254,740,993.12',{exact:true})).toBeVisible();state.status=500;await page.getByRole('button',{name:'查询金额'}).click();await expect(page.getByRole('alert')).toContainText('读取失败');await expect(page.getByText('9,007,199,254,740,993.12',{exact:true})).toHaveCount(0);
- state.status=200;await page.getByRole('button',{name:'重试',exact:true}).click();await expect(page.getByText('共 3 位会员客户')).toBeVisible();state.status=403;await page.getByRole('button',{name:'查询金额'}).click();await expect(page.getByRole('alert')).toContainText('无金额查看权限');await expect(page.getByRole('region',{name:'会员金额列表'})).toHaveCount(0);
-});
-test('本地真实商城会员金额与客户姓名 @member-amounts-live',async({page},info)=>{
- const url=process.env.MEMBER_AMOUNTS_LIVE_URL,password=process.env.MEMBER_AMOUNTS_LIVE_PASSWORD;test.skip(!url||!password,'需配置本地真实环境');
- await page.goto(url!+'/commerce');await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('登录密码',{exact:true}).fill(password!);const response=page.waitForResponse(r=>r.url().includes('/member-value-audit/accounts'));await page.getByRole('button',{name:'登录',exact:true}).click();
- const data=await (await response).json();expect(data.total).toBeGreaterThan(0);await expect(page.getByText(`共 ${data.total} 位会员客户`)).toBeVisible();for(const row of data.items)await expect(page.getByRole('link',{name:row.customerName,exact:true})).toBeVisible();
- await page.getByRole('button',{name:'商城会员',exact:true}).click();const table=page.getByRole('region',{name:'商城会员列表'});await expect(table.getByRole('columnheader',{name:'会员姓名',exact:true})).toBeAttached();await expect(table.getByRole('link').first()).toBeVisible();await page.screenshot({path:`../output/frontend-feedback/member-live-${info.project.name}.png`,fullPage:true});
+test('已全部返还后仍可追加，无分类，拒绝三位小数',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const {writes}=await setup(page);
+  await page.getByRole('combobox').fill('林');
+  await page.getByRole('option',{name:/林小雨/}).click();
+  await expect(page.locator('.quota strong')).toHaveText('已全部返还');
+  await page.getByLabel('活动名称').fill('追加关怀');
+  await page.getByLabel('金额（元）').fill('10.123');
+  await page.getByRole('button',{name:'追加活动'}).click();
+  await expect(page.getByRole('alert')).toContainText('最多两位小数');
+  expect(writes).toHaveLength(0);
+  await page.getByLabel('金额（元）').fill('10');
+  await page.getByRole('button',{name:'追加活动'}).click();
+  await expect(page.locator('.record').first()).toContainText('追加关怀');
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).not.toHaveProperty('category');
+  await expect(page.locator('.quota')).toContainText('超额返还 ¥20.00');
 });

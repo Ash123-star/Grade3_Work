@@ -7,20 +7,27 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import FastAPI, Request, HTTPException
 from PIL import Image
 from paddleocr import PaddleOCR
+import contract
 
 Image.MAX_IMAGE_PIXELS = 20_000_000
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-engine = PaddleOCR(lang="ch", use_doc_orientation_classify=False,
+engine = PaddleOCR(lang="ch", cpu_threads=2, use_doc_orientation_classify=False,
                    use_doc_unwarping=False, use_textline_orientation=False)
 pool = ThreadPoolExecutor(max_workers=1)
-gate = asyncio.Semaphore(1)
+contracts = contract.engine()
+gate = asyncio.Semaphore(3)
+inference = asyncio.Lock()
 
 
-def recognize(data: bytes):
+def recognize(data: bytes, is_contract=False):
     with Image.open(io.BytesIO(data)) as image:
-        if image.format not in ("PNG", "JPEG") or image.width * image.height > 20_000_000:
+        if image.format not in ("PNG", "JPEG", "WEBP") or image.width * image.height > 20_000_000 or getattr(image, "is_animated", False):
             raise ValueError("unsupported")
         image.verify()
+    if is_contract:
+        with Image.open(io.BytesIO(data)) as image:
+            parts = [p for result in contracts.predict(contract.prepare(image)) for p in contract.layout(result)]
+        return {"parts": parts, "unverifiable": not parts or any(p["unverifiable"] for p in parts)}
     path = None
     try:
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as file:
@@ -49,19 +56,27 @@ def recognize(data: bytes):
 async def extract(request: Request):
     if gate.locked():
         raise HTTPException(429, "busy")
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > 10 * 1024 * 1024:
-            raise HTTPException(413, "limit")
     async with gate:
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > 10 * 1024 * 1024:
+                raise HTTPException(413, "limit")
+        # Only an active native call can warrant a restart, not a request waiting for its turn.
         try:
-            return await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(pool, recognize, bytes(data)), 28)
+            await asyncio.wait_for(inference.acquire(), 25)
+        except asyncio.TimeoutError:
+            raise HTTPException(429, "busy")
+        try:
+            mode = request.headers.get("x-document-mode") == "contract"
+            return await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(pool, recognize, bytes(data), mode), 28)
         except asyncio.TimeoutError:
             # Native inference cannot be safely interrupted in a thread; supervisor restarts the isolated worker.
             os._exit(70)
         except Exception:
             raise HTTPException(422, "unreadable")
+        finally:
+            inference.release()
 
 
 @app.get("/health")

@@ -198,8 +198,11 @@ public class ReviewApplicationService {
             if(!repository.customerReviewer(id).equals(actor.id())) throw ApiError.forbidden();
         } else if(ReviewPolicy.OFFLINE_DELIVERY.equals(row.get("kind"))) {
             if(!repository.offlineReviewer(actor.company(),id).equals(actor.id())) throw ApiError.forbidden();
-        } else if(!repository.directManager(Db.str(row,"company_id"),Db.str(row,"applicant_id")).equals(actor.id())) {
-            throw ApiError.forbidden();
+        } else {
+            String direct=repository.directManager(applicant.company(),applicant.id());
+            boolean fallback=direct.isBlank() && mode.equals("DIRECT_MANAGER")
+                && actor.id().equals(row.get("fallback_reviewer_id")) && fallbacks.eligible(actor.company(),actor.id());
+            if(!direct.equals(actor.id())&&!fallback) throw ApiError.forbidden();
         }
         ReviewPolicy.reason(approve,reason);
         if(reason==null) reason="";

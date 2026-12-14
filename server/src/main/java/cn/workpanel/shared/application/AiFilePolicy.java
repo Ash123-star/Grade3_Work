@@ -23,6 +23,30 @@ public final class AiFilePolicy {
         try(var input=javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes))){var readers=javax.imageio.ImageIO.getImageReaders(input);if(!readers.hasNext())throw error("FILE_UNREADABLE");var reader=readers.next();try{reader.setInput(input);long pixels=(long)reader.getWidth(0)*reader.getHeight(0);if(pixels<1||pixels>IMAGE_PIXELS)throw error("FILE_LIMIT");}finally{reader.dispose();}}
         catch(ApiError e){throw e;}catch(Exception e){throw error("FILE_UNREADABLE");}
     }
+    public static void webp(byte[] bytes){
+        size(bytes.length);
+        var data=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        if(bytes.length<30||data.getInt(0)!=0x46464952||data.getInt(4)!=bytes.length-8||data.getInt(8)!=0x50424557)
+            throw error("FILE_TYPE_MISMATCH");
+        long width,height;
+        switch(data.getInt(12)){
+            case 0x58385056 -> {
+                if((bytes[20]&2)!=0)throw error("FILE_UNSAFE");
+                width=(data.getInt(24)&0xffffff)+1;
+                height=((data.getInt(26)>>>8)&0xffffff)+1;
+            }
+            case 0x4c385056 -> {
+                if(bytes[20]!=0x2f)throw error("FILE_UNREADABLE");
+                width=(data.getInt(21)&16383)+1;height=((data.getInt(21)>>>14)&16383)+1;
+            }
+            case 0x20385056 -> {
+                if((data.getInt(22)>>>8)!=0x2a019d)throw error("FILE_UNREADABLE");
+                width=data.getShort(26)&16383;height=data.getShort(28)&16383;
+            }
+            default -> throw error("FILE_UNREADABLE");
+        }
+        if(width*height<1||width*height>IMAGE_PIXELS)throw error("FILE_LIMIT");
+    }
     public static void size(long bytes){if(bytes<1||bytes>FILE_BYTES)throw error("FILE_LIMIT");}
     public static String signature(byte[] b){
         if(b.length>=8&&b[0]==(byte)0x89&&b[1]=='P'&&b[2]=='N'&&b[3]=='G'&&b[4]==13&&b[5]==10&&b[6]==26&&b[7]==10)return "PNG";
