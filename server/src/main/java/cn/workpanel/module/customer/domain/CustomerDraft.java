@@ -8,7 +8,8 @@ import java.util.*;
 
 /** Pure customer-profile rules; no task, log or membership external calls. */
 public record CustomerDraft(String kind,String name,String phone,String email,String externalId,String note,String status,
-                            int version, String ownerId, boolean ownerProvided, List<Contact> contacts, Map<String,Object> profile) {
+                            int version, List<String> ownerIds, boolean ownerProvided, List<Contact> contacts, Map<String,Object> profile) {
+    public String ownerId(){return ownerIds.isEmpty()?null:ownerIds.getFirst();}
     public record Contact(String id, String name, String role, String phone, String email,String decisionRole,String wechat,boolean isPrimary,String note) {
         public Contact withId(String value){return new Contact(value,name,role,phone,email,decisionRole,wechat,isPrimary,note);}
     }
@@ -16,8 +17,8 @@ public record CustomerDraft(String kind,String name,String phone,String email,St
     public static final int MAX_NOTE=2000;
     public static CustomerDraft parse(Map<String,Object> body,boolean update) {
         var core=new HashMap<>(body);core.keySet().removeAll(CustomerProfileFields.COLUMNS.keySet());
-        if(update) Db.fields(core,"version","kind","name","phone","email","externalId","note","status","ownerId","contacts");
-        else Db.fields(core,"kind","name","phone","email","externalId","note","ownerId","contacts","confirmDuplicate");
+        if(update) Db.fields(core,"version","kind","name","phone","email","externalId","note","status","ownerId","ownerIds","contacts");
+        else Db.fields(core,"kind","name","phone","email","externalId","note","ownerId","ownerIds","contacts","confirmDuplicate");
         String kind=text(body.get("kind"),16,false).toUpperCase(Locale.ROOT);
         if(!kind.equals("INDIVIDUAL")&&!kind.equals("ENTERPRISE")) throw ApiError.bad("INVALID_KIND","客户类型仅支持 INDIVIDUAL 或 ENTERPRISE");
         String name=text(body.get("name"),MAX_NAME,false);
@@ -36,10 +37,20 @@ public record CustomerDraft(String kind,String name,String phone,String email,St
             if(!(raw instanceof Integer)||(Integer)raw<1) throw ApiError.bad("INVALID_VERSION","version 必须为正整数");
             version=(Integer)raw;
         }
-        String ownerId=text(body.get("ownerId"),128,true);
+        var owners=new LinkedHashSet<String>();
+        if(body.containsKey("ownerIds")){
+            if(!(body.get("ownerIds") instanceof List<?> ids))throw ApiError.bad("INVALID_EMPLOYEE","负责人必须为列表");
+            for(Object id:ids){
+                owners.add(text(id,128,false));
+                if(owners.size()>20)throw ApiError.bad("INVALID_EMPLOYEE","最多选择20名负责人");
+            }
+        }else{
+            String owner=text(body.get("ownerId"),128,true);
+            if(!owner.isEmpty())owners.add(owner);
+        }
         List<Contact> contacts=body.containsKey("contacts") ? contacts(body.get("contacts"),kind,update) : null;
         return new CustomerDraft(kind,name,phone,email,externalId,note,status,version,
-                ownerId.isEmpty()?null:ownerId,body.containsKey("ownerId"),contacts,CustomerProfileFields.parse(body,kind));
+                List.copyOf(owners),body.containsKey("ownerIds")||body.containsKey("ownerId"),contacts,CustomerProfileFields.parse(body,kind));
     }
     private static List<Contact> contacts(Object input,String kind,boolean update) {
         if(!(input instanceof List<?> list)||list.size()>30||(!kind.equals("ENTERPRISE")&&!list.isEmpty()))

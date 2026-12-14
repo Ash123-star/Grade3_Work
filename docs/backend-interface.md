@@ -271,17 +271,18 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 
 | 方法 | 路径 | 权限与调用规则 |
 | --- | --- | --- |
-| `GET` | `/api/customers` | 分页搜索客户（`search/kind/tier/lifecycleStage/source/tag/status/silentDays/sort/cursor/limit`，创始人可加 `ownerId`）；SQL 分页前按公司和资源授权过滤，非创始人搜索/筛选只匹配已授权字段 |
+| `GET` | `/api/customers` | 分页搜索客户（`search/kind/tier/lifecycleStage/source/tag/status/silentDays/sort/cursor/limit`，创始人和管理员可加 `ownerId` 匹配任一负责人）；SQL 分页前按公司和资源授权过滤，搜索只匹配可见字段 |
 | `POST` | `/api/customers` | 仅在职已改密 `FOUNDER`；新建个人/企业客户，提交 `Idempotency-Key`，疑似重复确认时同键提交 `confirmDuplicate=true` |
 | `GET` | `/api/customers/external/{externalId}` | 仅 `FOUNDER`；商城外部 ID 反查统一客户 |
-| `GET` | `/api/customers/{id}` | 详情：`customer/entries/membership/benefits/progress/expectedVersion/editableFields`；`canEditProfile` 表示当前是否可直接编辑，旧客户端可忽略；非创始人仅投影返回 ID 与获授权资料/条目、本人或获授权跟进，无授权 `404` |
-| `PUT` | `/api/customers/{id}` | 仅 `FOUNDER`；带 `version` 更新档案，省略负责人/联系人保留旧值，显式清空传 `ownerId: null` 或 `contacts: []` |
+| `GET` | `/api/customers/{id}` | 按范围返回 `customer/entries/membership/benefits/progress/expectedVersion/editableFields`；`progress` 含 `actorName/actorPosition/approvedByName`，`pendingProgress` 仅本人或创始人可见待审及近 30 天驳回。无范围 `404` |
+| `PUT` | `/api/customers/{id}` | 仅 `FOUNDER`；带 `version` 更新档案，省略负责人/联系人保留旧值，显式清空传 `ownerIds: []` 或 `contacts: []` |
+| `POST` | `/api/customers/{id}/sharing` | 创始人带版本、接收人、范围、有效期、原因和 `Idempotency-Key` 新增共享窗口；`delegable:true` 返回 `400 DELEGATION_DISABLED`，禁止转授权 |
 | `POST` / `PUT` | `/api/customers/{id}/entries` / `/{entryId}` | 仅 `FOUNDER`；维护私有扩展资料条目（`title` 1–100 字、`content` 1–4000 字、`version`、`Idempotency-Key`），不自动分享 |
 | `GET` / `PUT` | `/api/customers/{id}/grants` / `/{recipientId}` | 仅 `FOUNDER`；带客户 `version` 替换指定接收人的资源键集合（`field:<字段>`、`contact:<id>`、`entry:<id>`、`progress:<id>`），空数组撤销全部授权 |
 | `PUT` | `/api/customers/{id}/membership` | `ADMIN/FOUNDER`；绑定或更新商城会员（首次 `version=0`） |
 | `GET` / `POST` | `/api/customers/{id}/benefits` | `ADMIN/FOUNDER`；查询或发放年卡/权益（有效期、可选次数上限） |
 | `GET` / `POST` | `/api/customers/{id}/benefits/{benefitId}/redemptions` | `ADMIN/FOUNDER`；查询历史或幂等核销（必填 `Idempotency-Key`，同键永久返回首次回执与 `used/remaining`，客户归档/停用/过期/次数耗尽 `409`） |
-| `GET` / `POST` | `/api/customers/{id}/progress` | `FOUNDER` 或当前获授权人员可追加；`stage` 和 `Idempotency-Key` 必填，选填 `note/followUpType/nextFollowUpAt/attachmentIds`（最多 5 份 10MB）；更新最近跟进时间但不递增主档版本，撤权后附件下载404 |
+| `GET` / `POST` | `/api/customers/{id}/progress` | GET 仅正式跟进；POST 必填 `stage` 和 `Idempotency-Key`，选填 `note/followUpType/nextFollowUpAt/attachmentIds`（最多 5 份 10MB）。创始人 `201 APPROVED`，其他有跟进权者 `202 PENDING_REVIEW` 带 `reviewId/reviewerId/reviewerName/reviewerConfigured`；仅正式落库更新最近跟进时间，不递增主档版本。归档或同键异参 409 |
 | `POST` | `/api/customers/{id}/change-requests` | 非创始人仅能申请已授权字段/条目或提议新增条目；必填 `Idempotency-Key`、`changeType/expectedVersion/reason/changes`，修改条目另需 `entryId`；202 返回 `reviewId,customerId,kind,status,expectedVersion,reviewerConfigured` |
 | `GET` | `/api/customers/{id}/change-requests` | 申请人查看本人历史、创始人查看本客户全部历史；无客户范围404 |
 | `GET` / `POST` | `/api/reviews?customerQueue=all\|mine\|assigned`、`/api/reviews/{id}`、`/api/reviews/{id}/withdraw-customer` | 使用统一审批；仅原申请人可撤回待审客户申请。直属上级仅见本次差异及按当前授权计算的客户显示名；不能自审，版本或待审冲突409 |
@@ -289,6 +290,12 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 | `POST` | `/api/customers/imports/preview` | 仅 `FOUNDER`；multipart `file`（`.xlsx`/CSV，≤1MiB、≤500 条），返回逐行 `READY/DUPLICATE/INVALID`，1 小时有效不落库 |
 | `POST` | `/api/customers/imports/{id}/confirm` | 上传人本人；必填 `Idempotency-Key` 与 `skipInvalid`，公司锁内二次查重跳过重复项并原子建档 |
 | `GET` | `/api/customers/export` | 当前有效用户；沿用目录筛选，`format=xlsx`（默认）或 `csv`，最多 2,000 条，仅输出可见字段，响应 `no-store` |
+
+客户建档、修改、筛选及表格仅接受 `NORMAL`（默认普通客户）和 `VIP`（VIP客户）。`ownerIds` 按序去重、最多 20 名本公司在职员工，优先于旧 `ownerId`。按字段授权返回 `ownerIds`、`owners[{id,name,positionLabel}]`、首位 `ownerId` 和姓名合并的 `ownerName`。在职且已改密负责人只派生名称、类型、状态、负责人、最近跟进时间、正式跟进与提交跟进权；移除即撤回派生范围，显式授权独立。电话、联系人、补充资料、会员、参与及任务不随派发开放。
+
+`CUSTOMER_FOLLOWUP` 走直属上级、组织兜底或待分派，不走客户资料审核团队。`POST /api/reviews/{id}/decision` 复核审核人、禁止自审，带 `expectedVersion`，驳回必须写原因。通过时复核申请人权限和归档状态，按原作者原子追加并转移附件；驳回或本人撤回释放附件。跟进撤回 `POST /api/reviews/{id}/withdraw-customer` 必须携带 `Idempotency-Key`。
+
+管理员开通员工 `POST /api/admin/console/employees` 及修改 `POST /api/admin/console/employees/{id}/revisions` 支持 `jobTitle`（单行最多 64 字，空值清除，修改时省略保留，需版本和原因）。管理员列表返回 `job_title`；`GET /api/organization/people`、`GET /api/offline-deliveries/employees` 返回 `jobTitle`，`positionLabel` 依次回退至业务职位和角色，不改变权限。
 
 ### Web 页面接口对齐（前端修改建议）
 
@@ -376,6 +383,6 @@ Web 仅展示公司重要事项、商城经营、申请与审核、员工管理�
 
 ### 管理员客户全量读取（#105 / #130）
 
-当前有效且已改初始密码的 ADMIN 与 FOUNDER 默认读取本公司全部客户，不需逐项申请。`GET /api/customers` 的列表、总数、分页、关键词和字段筛选，及 `GET /api/customers/export` 共用此范围；`ownerId` 为可选负责人筛选，不代表客户分配。`GET /api/customers/{id}`、`/{id}/progress`、`/external/{externalId}` 和已绑定跟进附件读取采用同一公司隔离。其他公司目标返回 404；普通员工仍仅能读取有效授权的客户和字段，身份变更按服务端当前角色处理。
+当前有效且已改初始密码的 ADMIN 与 FOUNDER 默认读取本公司全部客户，不需逐项申请。`GET /api/customers` 的列表、总数、分页、关键词和字段筛选，及 `GET /api/customers/export` 共用此范围；`ownerId` 可筛选任一负责人。`GET /api/customers/{id}`、`/{id}/progress`、`/external/{externalId}` 和已绑定跟进附件读取采用同一公司隔离。其他公司目标返回 404；普通员工仅读取有效派发和显式授权范围，身份变更按服务端当前角色处理。
 
-详情的 `canEditProfile/canAppendProgress/canProposeEntry` 及 `editableFields/editableEntryIds/editableContactIds` 仍按原写权限返回；全量读取不自动赋予分配、授权、建档、直接修改或追加跟进权限。会员金额及流水仍按有效管理员/专项授权处理。请求和响应结构不变，无新迁移、版本参数或幂等要求；写接口及 Android 界面不改。Web 管理员标题为“客户管理”，隐藏员工读取申请入口，默认不附加负责人条件。
+详情的 `canEditProfile/canAppendProgress/canProposeEntry` 及 `editableFields/editableEntryIds/editableContactIds` 按各自写权限返回；全量读取不自动赋予分配、授权、建档、直接修改或追加跟进权限。会员金额及流水仍按有效管理员/专项授权处理。Web 不开放 `/crm`，管理员经「申请与审核」处理分配给本人的跟进申请；列表、详情与决定沿用 `/api/admin/console/reviews` 系列接口。

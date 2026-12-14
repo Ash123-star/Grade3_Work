@@ -9,6 +9,7 @@ import java.util.Map;
 /** 审核输入、自审和终态规则；不依赖 HTTP 或数据库。 */
 public final class ReviewPolicy {
     public static final String OFFLINE_DELIVERY = "OFFLINE_DELIVERY";
+    public static boolean customerRequest(Object kind){return customerChange(kind)||"CUSTOMER_FOLLOWUP".equals(kind);}
     public static boolean customerChange(Object kind){return "CUSTOMER_UPDATE".equals(kind)||"CUSTOMER_ENTRY_UPDATE".equals(kind)||"CUSTOMER_ACCESS".equals(kind);}
 
     public static String mode(Actor applicant,String kind) {

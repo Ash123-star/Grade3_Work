@@ -47,8 +47,8 @@ public class CustomerController {
         query(r);return sharing.bindTaskLabel(Actor.current(r),id,label,body);
     }
     /** 本公司客户分页；search匹配姓名/电话/邮箱/外部ID，kind可选，cursor>=0，limit 1–100。 */
-    @Operation(operationId="listCustomers",summary="分页查询客户",description="ACTIVE且已改密；ADMIN/FOUNDER查看本公司全部客户，其他人员仅显式授权客户及字段。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
-        parameters={@Parameter(name="tier",in=ParameterIn.QUERY,schema=@Schema(type="string")),
+    @Operation(operationId="listCustomers",summary="分页查询客户",description="ACTIVE且已改密；ADMIN/FOUNDER查看本公司全部客户，其他人员仅看派发或授权范围；ownerId匹配任一负责人。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
+        parameters={@Parameter(name="tier",in=ParameterIn.QUERY,schema=@Schema(type="string",allowableValues={"NORMAL","VIP"})),
             @Parameter(name="lifecycleStage",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="source",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="tag",in=ParameterIn.QUERY,schema=@Schema(type="string")),
@@ -67,7 +67,7 @@ public class CustomerController {
         return result;
     }
     /** 本公司 FOUNDER 建档。带幂等键时检测疑似重复；同键同内容返回已建档案，同键异内容 409。不需版本。 */
-    @Operation(operationId="createCustomer",summary="新建客户档案",description="仅FOUNDER；kind/name必填。可选联系方式、商业分层、来源、生命周期、标签和企业字段及联系人；externalId及有效企业信用代码公司内唯一。支持Idempotency-Key；疑似重复409，核对后以confirmDuplicate=true提交。")
+    @Operation(operationId="createCustomer",summary="新建客户档案",description="仅FOUNDER；kind/name必填，tier为NORMAL（默认）或VIP；ownerIds最多20名同公司在职员工，优先于旧ownerId。可选联系方式、商业分层、来源、生命周期、标签和企业字段及联系人；externalId及有效企业信用代码公司内唯一。支持Idempotency-Key；疑似重复409，核对后以confirmDuplicate=true提交。")
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     public Map<String,Object> create(HttpServletRequest r,@RequestHeader(value="Idempotency-Key",required=false) String key,@RequestBody Map<String,Object> body) {
         query(r);return service.create(Actor.current(r),body,key);
@@ -78,12 +78,12 @@ public class CustomerController {
         query(r);return service.byExternal(Actor.current(r),externalId);
     }
     /** 客户详情含会员、权益列表和服务进度；D/E通过id关联。 */
-    @Operation(operationId="customerDetail",summary="读取客户详情",description="ADMIN/FOUNDER读取本公司完整customer/membership/benefits/entries/progress；修改权限与会员金额专项授权保持独立；其他有效人员只获授权customer字段、entries及本人/获授权progress，不返回会员权益。无授权或跨公司404。")
+    @Operation(operationId="customerDetail",summary="读取客户详情",description="ADMIN/FOUNDER读取本公司完整customer/membership/benefits/entries/progress；修改权限与会员金额专项授权保持独立；其他人员按负责人或授权范围投影字段、owners和正式progress；pendingProgress仅申请人及创始人可见。无授权或跨公司404。")
     @GetMapping("/{id}") public Map<String,Object> detail(HttpServletRequest r,@PathVariable String id) {
         query(r);return service.detail(Actor.current(r),id);
     }
     /** 更新客户档案，必须带当前version；externalId冲突409。 */
-    @Operation(operationId="updateCustomer",summary="更新客户档案",description="仅FOUNDER；带当前version，省略ownerId/contacts及扩展资料字段保留原值；联系人id用于维持既有授权。版本、外部ID或有效企业信用代码冲突409。")
+    @Operation(operationId="updateCustomer",summary="更新客户档案",description="仅FOUNDER；带当前version，tier仅NORMAL或VIP；ownerIds最多20人、空数组清空，省略时兼容ownerId，两者均省略保留原负责人；省略contacts及扩展资料字段保留原值；联系人id用于维持既有授权。版本、外部ID或有效企业信用代码冲突409。")
     @PutMapping("/{id}") public Map<String,Object> update(HttpServletRequest r,@PathVariable String id,@RequestBody Map<String,Object> body) {
         query(r);return service.update(Actor.current(r),id,body);
     }
@@ -115,14 +115,17 @@ public class CustomerController {
         query(r);return service.redeem(Actor.current(r),id,benefitId,body==null?Map.of():body,key);
     }
     /** 会员服务进度列表；按时间倒序。 */
-    @Operation(operationId="listCustomerProgress",summary="读取会员服务进度",description="ADMIN/FOUNDER读取本公司全部；获授权人员读取本人或单独分享的记录。无客户授权404；按创建时间倒序。")
+    @Operation(operationId="listCustomerProgress",summary="读取正式客户跟进",description="ADMIN/FOUNDER读取本公司全部；负责人读取正式跟进，其他获授权人员按本人、单条或集合授权读取。无客户授权404；按创建时间倒序。")
     @GetMapping("/{id}/progress") public List<Map<String,Object>> progress(HttpServletRequest r,@PathVariable String id) {
         query(r);return service.progress(Actor.current(r),id);
     }
-    /** 本公司管理员追加服务进度；不需要版本，归档拒绝新增，同键同请求返回已有进度，异内容409。 */
-    @Operation(operationId="addCustomerProgress",summary="追加客户跟进",description="FOUNDER或获客户条目授权的人员；stage 1–100字，note最多1000字，followUpType默认OTHER，nextFollowUpAt可选ISO-8601；attachmentIds最多5个本人私有未占用附件。Idempotency-Key必填；同键同内容重放，异内容409。不改档案版本；下载继承当前权限。")
-    @PostMapping("/{id}/progress") @ResponseStatus(HttpStatus.CREATED)
-    public Map<String,Object> addProgress(HttpServletRequest r,@PathVariable String id,@RequestHeader(value="Idempotency-Key",required=false) String key,@RequestBody Map<String,Object> body) {
-        query(r);return service.addProgress(Actor.current(r),id,body,key);
+    /** 创始人直存；在职负责人及有跟进权限者提交直属审核。无档案版本要求，已归档409。 */
+    @Operation(operationId="addCustomerProgress",summary="提交客户跟进",description="FOUNDER 201 APPROVED；负责人或获授权人员 202 PENDING_REVIEW，返回reviewId和审核人；stage 1–100字，note最多1000字，followUpType默认OTHER，nextFollowUpAt可选ISO-8601；attachmentIds最多5个本人私有未占用附件。Idempotency-Key必填；同键同内容重放，异内容409。不改档案版本。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode="201",description="已写入正式跟进")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode="202",description="已提交直属审核")
+    @PostMapping("/{id}/progress")
+    public org.springframework.http.ResponseEntity<Map<String,Object>> addProgress(HttpServletRequest r,@PathVariable String id,@RequestHeader(value="Idempotency-Key",required=false) String key,@RequestBody Map<String,Object> body) {
+        query(r);var result=service.addProgress(Actor.current(r),id,body,key);
+        return org.springframework.http.ResponseEntity.status("PENDING_REVIEW".equals(result.get("status"))?202:201).body(result);
     }
 }

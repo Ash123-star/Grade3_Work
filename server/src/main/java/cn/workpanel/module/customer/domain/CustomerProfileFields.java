@@ -15,7 +15,7 @@ public final class CustomerProfileFields {
     public static final Map<String,Set<String>> ENUMS=Map.of(
         "gender",Set.of("男","女"),"companyScale",Set.of("MICRO","SMALL","MEDIUM","LARGE"),
         "source",Set.of("MALL","PERFORMANCE","PRIVATE_BANQUET","COMPANY_VISIT","SALON","PARTNER_REFERRAL","OTHER"),
-        "tier",Set.of("STANDARD","SILVER","GOLD","BLACK_VIP","STRATEGIC"),
+        "tier",Set.of("NORMAL","VIP"),
         "lifecycleStage",Set.of("LEAD","PROSPECT","ACTIVE_CUSTOMER","AT_RISK","ARCHIVED"));
     private static final Set<String> ENTERPRISE=Set.of("creditCode","industry","companyScale","website","companyProfile");
     static Map<String,Object> parse(Map<String,Object> body,String kind) {
@@ -32,7 +32,7 @@ public final class CustomerProfileFields {
             if(raw!=null&&!(raw instanceof String))throw invalid(key);
             String s=raw==null?"":raw.toString().strip();
             if(s.isEmpty()) {
-                result.put(key,switch(key){case "tier"->"STANDARD";case "lifecycleStage"->"LEAD";default->null;});continue;
+                result.put(key,switch(key){case "tier"->"NORMAL";case "lifecycleStage"->"LEAD";default->null;});continue;
             }
             int max=switch(key){case "wechat","industry"->64;case "address","website"->255;case "companyProfile"->1000;default->32;};
             if(s.codePointCount(0,s.length())>max || ENTERPRISE.contains(key)&&!kind.equals("ENTERPRISE") ||

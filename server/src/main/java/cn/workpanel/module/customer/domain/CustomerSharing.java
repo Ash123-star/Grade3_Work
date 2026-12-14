@@ -28,6 +28,11 @@ public final class CustomerSharing {
         var result=new LinkedHashMap<String,Object>();
         result.put("id",customer.get("id"));
         for(String field:FIELDS) if(grants.contains("field:"+field)&&customer.containsKey(field)) result.put(field,customer.get(field));
+        if(result.containsKey("ownerId"))result.put("ownerIds",customer.get("ownerIds"));
+        if(result.containsKey("ownerName")&&customer.get("owners") instanceof List<?> owners)
+            result.put("owners",result.containsKey("ownerId")?owners:owners.stream().map(o->{
+                var row=new LinkedHashMap<>((Map<?,?>)o);row.remove("id");return row;
+            }).toList());
         if(!result.containsKey("contacts")&&customer.get("contacts") instanceof List<?> contacts) {
             var visible=contacts.stream().filter(c->c instanceof Map<?,?> m&&grants.contains("contact:"+m.get("id"))).toList();
             if(!visible.isEmpty()) result.put("contacts",visible);

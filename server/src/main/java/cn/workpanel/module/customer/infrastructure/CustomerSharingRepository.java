@@ -42,14 +42,19 @@ public class CustomerSharingRepository {
     }
 
     public Set<String> grants(Actor a,String customer) {
-        return resources(a,customer,false);
+        return resources(a,customer,"effective_customer_grants");
+    }
+    public Set<String> readable(Actor a,String customer){
+        return resources(a,customer,"customer_read_grants");
+    }
+    public boolean assigned(Actor a,String customer){
+        return db.count("SELECT count(*) FROM active_customer_owners WHERE company_id=? AND customer_id=? AND user_id=?",a.company(),customer,a.id())>0;
     }
     public Set<String> editable(Actor a,String customer) {
-        return resources(a,customer,true);
+        return resources(a,customer,"editable_customer_grants");
     }
-    private Set<String> resources(Actor a,String customer,boolean edit) {
+    private Set<String> resources(Actor a,String customer,String view) {
         var result=new HashSet<String>();
-        String view=edit?"editable_customer_grants":"effective_customer_grants";
         for(var row:db.rows("SELECT resource FROM "+view+" WHERE company_id=? AND customer_id=? AND recipient_id=?",a.company(),customer,a.id()))
             result.add(Db.str(row,"resource"));
         return result;

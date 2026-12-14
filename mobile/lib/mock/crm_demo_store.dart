@@ -65,49 +65,6 @@ class CrmMembership {
 List<List<String>> _lines(dynamic rows) =>
     (rows as List).map((r) => (r as List).cast<String>()).toList();
 
-enum CrmKind {
-  services('服务'),
-  activities('活动'),
-  orders('订单');
-
-  const CrmKind(this.label);
-  final String label;
-}
-
-class CrmRecord {
-  CrmRecord(Map<String, dynamic> row)
-    : id = row['id'] as String,
-      customerId = row['customer'] as String,
-      kind = CrmKind.values.byName(row['kind'] as String),
-      type = row['type'] as String,
-      name = row['name'] as String,
-      date = row['date'] as String,
-      status = row['status'] as String,
-      owner = row['owner'] as String? ?? '',
-      staff = row['staff'] as String? ?? '',
-      source = row['source'] as String? ?? '',
-      number = row['number'] as String? ?? '',
-      amount = row['amount'] as String? ?? '',
-      refund = row['refund'] as String? ?? '',
-      description = row['description'] as String,
-      events = _lines(row['events']);
-  final String id,
-      customerId,
-      type,
-      name,
-      date,
-      status,
-      owner,
-      staff,
-      source,
-      number,
-      amount,
-      refund,
-      description;
-  final CrmKind kind;
-  final List<List<String>> events;
-}
-
 enum CrmSaveResult { success, failed, conflict, denied }
 
 enum CrmReadState {
@@ -124,7 +81,6 @@ class CrmDemoStore {
   CrmDemoStore({
     this.canManage = true,
     this.contactAllowed = true,
-    this.amountAllowed = true,
     this.readState = CrmReadState.ready,
   }) {
     final data = jsonDecode(crmDemoFixture) as Map<String, dynamic>;
@@ -161,17 +117,13 @@ class CrmDemoStore {
         row.value as Map<String, dynamic>,
       );
     }
-    records.addAll(
-      (data['records'] as List).cast<Map<String, dynamic>>().map(CrmRecord.new),
-    );
   }
   static const owners = ['陈晨', '许禾'];
-  final bool canManage, contactAllowed, amountAllowed;
+  final bool canManage, contactAllowed;
   CrmReadState readState;
   CrmSaveResult nextSave = CrmSaveResult.success;
   final customers = <CrmCustomer>[];
   final memberships = <String, CrmMembership>{};
-  final records = <CrmRecord>[];
   int _next = 1;
   bool _active = true;
   void revoke() => _active = false;
@@ -191,21 +143,6 @@ class CrmDemoStore {
             [c.name, c.subtitle, c.owner].any((v) => v.contains(query.trim())),
       )
       .toList();
-
-  List<CrmRecord> business(
-    CrmCustomer c,
-    CrmKind kind, {
-    required bool pending,
-  }) =>
-      records
-          .where(
-            (r) =>
-                r.customerId == c.id &&
-                r.kind == kind &&
-                (kind != CrmKind.services || !pending || r.status == '待完成'),
-          )
-          .toList()
-        ..sort((a, b) => b.date.compareTo(a.date));
 
   static String _normalized(String name) =>
       name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();

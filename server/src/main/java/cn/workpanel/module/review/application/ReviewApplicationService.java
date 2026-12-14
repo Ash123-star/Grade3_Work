@@ -17,12 +17,14 @@ import java.util.*;
 public class ReviewApplicationService {
     final ReviewRepository repository;
     private final ReviewRoutingService routing;
-    static final Set<String> SUPPORTED_KINDS=Set.of("POLICY","MEMBERSHIP","REVIEWER","USER","DEPARTMENT","TEAM","COMPANY_ITEM","LOG","TASK","TASK_REASSIGN","TASK_RESCHEDULE","MEMORY","PROCEDURE","TASK_CREATE","TASK_DELETE",ReviewPolicy.OFFLINE_DELIVERY,"CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE","CUSTOMER_ACCESS");
+    static final Set<String> SUPPORTED_KINDS=Set.of("POLICY","MEMBERSHIP","REVIEWER","USER","DEPARTMENT","TEAM","COMPANY_ITEM","LOG","TASK","TASK_REASSIGN","TASK_RESCHEDULE","MEMORY","PROCEDURE","TASK_CREATE","TASK_DELETE",ReviewPolicy.OFFLINE_DELIVERY,"CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE","CUSTOMER_ACCESS","CUSTOMER_FOLLOWUP");
     final Map<String,ReviewedRevisionApplication> applications;
     private final ReviewFallbackRepository fallbacks;
+    private final cn.workpanel.shared.application.CommandKeys keys;
 
     public ReviewApplicationService(ReviewRepository repository,List<ReviewedRevisionApplication> handlers,
-                                    ReviewRoutingService routing,ReviewFallbackRepository fallbacks) {
+                                    ReviewRoutingService routing,ReviewFallbackRepository fallbacks,cn.workpanel.shared.application.CommandKeys keys) {
+        this.keys=keys;
         this.repository=repository;
         this.routing=routing;
         this.fallbacks=fallbacks;
@@ -121,7 +123,7 @@ public class ReviewApplicationService {
         actor=fresh(actor);
         var row=repository.request(actor.company(),id,false);
         requireKindAccess(actor,Db.str(row,"kind"));
-        if(!(ReviewPolicy.customerChange(row.get("kind"))&&"FOUNDER".equals(actor.role()))
+        if(!(ReviewPolicy.customerRequest(row.get("kind"))&&"FOUNDER".equals(actor.role()))
                 &&!actor.id().equals(row.get("applicant_id"))&&!repository.canReadAssigned(id,actor.id())) throw ApiError.forbidden();
         return view(actor,row,id);
     }
@@ -214,7 +216,10 @@ public class ReviewApplicationService {
             else { repository.status(id,"REJECTED",mode); repository.notify(actor,applicant.id(),"REVIEW_REJECTED",id,"review-result:"+id+":0"); }
             return view(actor,repository.request(actor.company(),id,false),id);
         }
-        if(!approve) repository.status(id,"REJECTED",source);
+        if(!approve) {
+            if("CUSTOMER_FOLLOWUP".equals(row.get("kind")))repository.releaseFollowup(actor.company(),id);
+            repository.status(id,"REJECTED",source);
+        }
         else { apply(actor,row); repository.status(id,"APPROVED",source); }
         repository.audit(actor,approve?"REVIEW_APPROVED":"REVIEW_REJECTED",id,Map.of("status","PENDING"),Map.of("status",approve?"APPROVED":"REJECTED","decisionSource",source),reason);
         repository.notify(actor,applicant.id(),approve?"REVIEW_APPROVED":"REVIEW_REJECTED",id,"review-result:"+id+":"+expectedVersion);
@@ -320,7 +325,7 @@ public class ReviewApplicationService {
         if((!applicant.status().equals("ACTIVE")||applicant.mustChange())&&!kind.equals("MEMBERSHIP")) throw ApiError.forbidden();
         var application=applications.get(kind);
         if(application==null) throw ApiError.bad("REVIEW_KIND","不支持的复核类型");
-        if("CUSTOMER_ACCESS".equals(kind))candidate.put("sourceRequest",row.get("id"));
+        if("CUSTOMER_ACCESS".equals(kind)||"CUSTOMER_FOLLOWUP".equals(kind))candidate.put("sourceRequest",row.get("id"));
         application.apply(proposal(row)?"TASK_CREATE_CONFIRMED":kind,ReviewActors.context(applicant),ReviewActors.context(approver),target,version,candidate,Db.str(row,"reason"));
         if(ReviewPolicy.customerChange(kind))repository.customerApproved(approver,row);
         repository.audit(approver,"REVISION_APPLIED",target,repository.json(row.get("before_value")),candidate,Db.str(row,"reason"));
@@ -328,10 +333,16 @@ public class ReviewApplicationService {
         if(kind.equals("USER")||kind.equals("REVIEWER")) routing.organizationChanged(approver,Db.str(row,"id"));
     }
 
-    @Transactional public Map<String,Object> withdrawCustomer(Actor request,String id){
+    @Transactional public Map<String,Object> withdrawCustomer(Actor request,String id,String key){
         Actor actor=fresh(request);var row=repository.request(actor.company(),id,true);
-        if(!"ACTIVE".equals(actor.status())||!ReviewPolicy.customerChange(row.get("kind"))||!actor.id().equals(row.get("applicant_id")))throw ApiError.forbidden();
+        if(!"ACTIVE".equals(actor.status())||!ReviewPolicy.customerRequest(row.get("kind"))||!actor.id().equals(row.get("applicant_id")))throw ApiError.forbidden();
+        if("CUSTOMER_FOLLOWUP".equals(row.get("kind")))
+            return keys.execute(actor,"CRM_FOLLOWUP_WITHDRAW",key,Map.of("id",id),()->withdraw(actor,id,row));
+        return withdraw(actor,id,row);
+    }
+    private Map<String,Object> withdraw(Actor actor,String id,Map<String,Object> row){
         if(!"PENDING".equals(row.get("status")))throw ApiError.conflict();
+        if("CUSTOMER_FOLLOWUP".equals(row.get("kind")))repository.releaseFollowup(actor.company(),id);
         repository.supersedePending(id,"申请人撤回");repository.status(id,"SUPERSEDED",null);
         repository.audit(actor,"REVIEW_WITHDRAWN",id,Map.of("status","PENDING"),Map.of("status","SUPERSEDED"),"申请人撤回");
         return Map.of("id",id,"status","SUPERSEDED");

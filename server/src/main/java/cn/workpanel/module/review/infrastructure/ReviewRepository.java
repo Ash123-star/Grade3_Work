@@ -25,10 +25,10 @@ public class ReviewRepository {
             else if("mine".equals(crm)){where+=" AND r.applicant_id=?";args.add(actor.id());}
             else if("assigned".equals(crm)){where+=" AND r.status='PENDING' AND EXISTS (SELECT 1 FROM review_steps rs WHERE rs.request_id=r.id AND rs.reviewer_id=? AND rs.state='PENDING')";args.add(actor.id());}
             else throw cn.workpanel.core.ApiError.bad("INVALID_FILTER","未知审核队列");
-            where+=" AND r.kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE')";
+            where+=" AND r.kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE','CUSTOMER_FOLLOWUP')";
         }
         var pageArgs=new java.util.ArrayList<>(args);pageArgs.add(limit);pageArgs.add(cursor);
-        var items=db.rows("SELECT r.id,r.kind,r.target_id,r.applicant_id,u.name AS applicant_name,r.status,r.reason,r.expected_version,r.approval_mode,r.decision_source,r.created_at FROM review_requests r JOIN users u ON u.id=r.applicant_id AND u.company_id=r.company_id WHERE " + where + " ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?",pageArgs.toArray());
+        var items=db.rows("SELECT r.id,r.kind,CASE WHEN r.kind='CUSTOMER_FOLLOWUP' THEN r.candidate->>'title' END title,r.target_id,r.applicant_id,u.name AS applicant_name,r.status,r.reason,r.expected_version,r.approval_mode,r.decision_source,r.created_at FROM review_requests r JOIN users u ON u.id=r.applicant_id AND u.company_id=r.company_id WHERE " + where + " ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?",pageArgs.toArray());
         for(var item:items) {
             redactListReason(actor,item);
             var current=currentReviewerView(Db.str(item,"id")); item.put("reviewer_id",current.get("reviewer_id")); item.put("reviewer_name",current.get("reviewer_name")); item.put("reviewer_configured",!current.isEmpty());
@@ -39,7 +39,7 @@ public class ReviewRepository {
     /** Web 管理员当前待办：历史已决与目标员工版本失效的成员申请保留在数据库，但不占待办。 */
     public Map<String,Object> pendingList(Actor actor,int cursor,int limit) {
         String where=readableScope(actor).sql()+" AND r.status='PENDING' AND (r.kind<>'MEMBERSHIP' OR EXISTS (SELECT 1 FROM users tu WHERE tu.id=r.target_id AND tu.company_id=r.company_id AND tu.status='PENDING' AND tu.version=r.expected_version))";
-        var items=db.rows("SELECT r.id,r.kind,r.target_id,r.applicant_id,u.name AS applicant_name,r.status,r.reason,r.expected_version,r.approval_mode,r.decision_source,r.created_at FROM review_requests r JOIN users u ON u.id=r.applicant_id AND u.company_id=r.company_id WHERE "+where+" ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?",actor.company(),actor.id(),actor.id(),limit,cursor);
+        var items=db.rows("SELECT r.id,r.kind,CASE WHEN r.kind='CUSTOMER_FOLLOWUP' THEN r.candidate->>'title' END title,r.target_id,r.applicant_id,u.name AS applicant_name,r.status,r.reason,r.expected_version,r.approval_mode,r.decision_source,r.created_at FROM review_requests r JOIN users u ON u.id=r.applicant_id AND u.company_id=r.company_id WHERE "+where+" ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?",actor.company(),actor.id(),actor.id(),limit,cursor);
         for(var item:items) { redactListReason(actor,item);var current=currentReviewerView(Db.str(item,"id"));item.put("reviewer_id",current.get("reviewer_id"));item.put("reviewer_name",current.get("reviewer_name"));item.put("reviewer_configured",!current.isEmpty()); }
         return Map.of("items",items,"total",db.count("SELECT count(*) FROM review_requests r WHERE "+where,actor.company(),actor.id(),actor.id()),"nextCursor",String.valueOf((long)cursor+items.size()));
     }
@@ -119,11 +119,14 @@ public class ReviewRepository {
         return Db.str(db.one("SELECT reviewer_id FROM customer_review_routes WHERE request_id=?",id),"reviewer_id");
     }
     public void lockCustomerDecision(String company,String id){
-        var targets=db.rows("SELECT target_id FROM review_requests WHERE company_id=? AND id=? AND kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE')",company,id);
+        var targets=db.rows("SELECT target_id FROM review_requests WHERE company_id=? AND id=? AND kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE','CUSTOMER_FOLLOWUP')",company,id);
         if(targets.isEmpty())return;
         // Match profile writers: company uniqueness lock, then customer, then request.
         db.one("SELECT pg_advisory_xact_lock(hashtextextended(?,0))","customer-profile:"+company);
         db.one("SELECT id FROM customers WHERE company_id=? AND id=? FOR UPDATE",company,targets.getFirst().get("target_id"));
+    }
+    public void releaseFollowup(String company,String id){
+        db.update("DELETE FROM customer_progress_pending_attachments WHERE company_id=? AND review_request_id=?",company,id);
     }
     public java.util.List<Map<String,Object>> pendingCustomerRequests(String company,String customer){
         return db.rows("SELECT * FROM review_requests WHERE company_id=? AND target_id=? AND kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE') AND status='PENDING' ORDER BY id FOR UPDATE SKIP LOCKED",company,customer);

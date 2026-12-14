@@ -106,22 +106,7 @@ class _AccessApplicationState extends State<_AccessApplication> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         crmSection('读取范围'),
-        for (final option in {
-          ..._shareCollections,
-          for (final field in _shareFields.entries)
-            'field:${field.key}': field.value,
-        }.entries)
-          CheckboxListTile(
-            title: Text(option.value),
-            value: resources.contains(option.key),
-            onChanged: busy
-                ? null
-                : (v) => setState(
-                    () => v == true
-                        ? resources.add(option.key)
-                        : resources.remove(option.key),
-                  ),
-          ),
+        ..._shareBlocks(resources, busy ? null : () => setState(() {})),
         CrmButton(
           '结束时间（上海）：${end == null ? '长期' : _followupTime(end!)}',
           busy

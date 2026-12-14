@@ -11,6 +11,7 @@
 | 核心规则及协作 | [AGENTS](../AGENTS.md)、[开发流程与Git比较](development-workflow.md)、[PR模板](../.github/pull_request_template.md) |
 | OpenSpec 与变更追踪 | [OpenSpec指南](openspec-guide.md)、[活动变更](../openspec/changes/)、[同步规格](../openspec/specs/) |
 | 二期全链路闭环开发方案 | [二期全链路闭环与管理端重构详细开发方案](phase2-closure-development-plan.md)（含 Web 统一左侧导航、去 JSON、活动库导入、Android 选择器化及六大业务链修复） |
+| 二期客户交互重构与跟进审批 | [客户管理交互重构、多负责人派发与跟进审批技术开发详细文档](crm-refinement-technical-design.md)（客户等级二分化、信息块分享、去委派、员工职务、删业务/任务标签、多选负责人与跟进审批中心闭环） |
 | 二期 CRM 移动原型 | [任务 A 设计](../openspec/changes/crm-customer-workspace/design.md)、[移动 HTML 原型](../mobile/prototypes/crm-customer-workspace.html) |
 | 客户端入口 | [Flutter运行](../mobile/README.md)、[移动端专题索引](../mobile/docs/README.md) |
 | 脚本 | [脚本索引](../scripts/README.md)；运行参数以脚本为准 |

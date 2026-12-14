@@ -57,7 +57,7 @@ public class AdminConsoleService {
         catch(DuplicateKeyException e) { throw repository.duplicate(e); }
     }
     @Transactional public Map<String,Object> reviseEmployee(Actor request,String id,Map<String,Object> body) {
-        Actor a=admin(request);Db.fields(body,"version","reason","name","departmentId","teamId","managerId","status","gender","idCardNumber","businessPosition");
+        Actor a=admin(request);Db.fields(body,"version","reason","name","departmentId","teamId","managerId","status","gender","idCardNumber","businessPosition","jobTitle");
         String gender=body.containsKey("gender")?EmployeeIdentity.gender(body.get("gender")):null;
         String idCardNumber=body.containsKey("idCardNumber")?EmployeeIdentity.idCard(body.get("idCardNumber")):null;
         String name=body.containsKey("name")?EmployeeInput.name(body.get("name")):null;
@@ -71,6 +71,8 @@ public class AdminConsoleService {
         candidate.put("role",old.get("role"));candidate.put("status",old.get("status"));candidate.put("dispatchEnabled",old.get("dispatch_enabled"));
         candidate.put("companyReviewer",old.get("company_reviewer"));candidate.put("managerId",repository.manager(id,a.company()));
         var before=new LinkedHashMap<>(candidate);before.put("businessPosition",old.get("business_position"));
+        String title=EmployeePosition.parse(body.getOrDefault("jobTitle",old.get("job_title")));
+        before.put("jobTitle",old.get("job_title"));
         for(String key:List.of("name","departmentId","teamId","managerId","status")) if(body.containsKey(key)) candidate.put(key,body.get(key));
         if(name!=null)candidate.put("name",name);
         if(body.containsKey("departmentId")&&!Db.str(old,"department_id").equals(Db.str(body,"departmentId"))&&!body.containsKey("teamId")) candidate.put("teamId","");
@@ -85,10 +87,11 @@ public class AdminConsoleService {
             try { repository.updateIdentity(a,id,gender,idCardNumber); }
             catch(DuplicateKeyException e) { throw repository.duplicate(e); }
         }
-        repository.position(a,id,businessPosition);
+        repository.position(a,id,businessPosition,title);
         if("PENDING".equals(old.get("status"))) repository.finishPendingAccount(a,id,"ACTIVE".equals(candidate.get("status")));
         routing.organizationChanged(a,null);
         var safeAfter=new LinkedHashMap<>(candidate);safeAfter.put("businessPosition",businessPosition);if(gender!=null) safeAfter.put("gender",gender);if(idCardNumber!=null) safeAfter.put("idCardUpdated",true);
+        safeAfter.put("jobTitle",title);
         repository.audit(a,"ADMIN_EMPLOYEE_UPDATED",id,before,safeAfter,Db.str(body,"reason"));
         return Map.of("id",id,"status","APPLIED","version",Db.version(body)+1);
     }

@@ -62,8 +62,10 @@ public class DeliveryRepository {
                 + " WHERE u.company_id=? AND u.status IN ('ACTIVE','DISABLED')"
                 + (activeOnly ? " AND u.status='ACTIVE'" : "")
                 + " AND strpos(lower(concat_ws(' ',u.name,d.name,t.name)),lower(?))>0";
-        return page(db.rows("SELECT u.id,u.name,u.status,u.department_id,d.name AS department_name,u.team_id,t.name AS team_name" + sql + " ORDER BY u.name,u.id LIMIT ? OFFSET ?",
-                a.company(), search, limit, cursor), db.count("SELECT count(*)" + sql, a.company(), search), cursor);
+        var rows=db.rows("SELECT u.id,u.name,u.status,u.role,u.business_position AS \"businessPosition\",u.job_title AS \"jobTitle\",u.department_id,d.name AS department_name,u.team_id,t.name AS team_name" + sql + " ORDER BY u.name,u.id LIMIT ? OFFSET ?",
+                a.company(), search, limit, cursor);
+        rows.forEach(EmployeePosition::enrich);
+        return page(rows,db.count("SELECT count(*)" + sql, a.company(), search), cursor);
     }
 
     public Map<String, Object> list(Actor a, String customer, String employee, String activity, boolean pendingOnly, int cursor, int limit) {

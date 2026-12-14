@@ -19,6 +19,7 @@ public class StorageCleanup {
     private static final String UNREFERENCED="""
         f.task_id IS NULL
         AND NOT EXISTS(SELECT 1 FROM customer_progress_attachments cp WHERE cp.company_id=f.company_id AND cp.attachment_id=f.id)
+        AND NOT EXISTS(SELECT 1 FROM customer_progress_pending_attachments cp WHERE cp.company_id=f.company_id AND cp.attachment_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM customer_participation_attachments ca WHERE ca.company_id=f.company_id AND ca.attachment_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM employee_contracts ec WHERE ec.attachment_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM employee_contract_drafts ed WHERE ed.company_id=f.company_id AND (ed.docx_attachment_id=f.id OR ed.pdf_attachment_id=f.id OR ed.signed_attachment_id=f.id))

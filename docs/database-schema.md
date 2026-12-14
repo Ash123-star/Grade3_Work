@@ -193,3 +193,9 @@ V34 在整合版 V31–V33 之后新增必要移动推送；本次合并沿用�
 V62 为 `employee_contract_drafts` 增加 `status(DRAFT/PENDING_SIGNATURE/SIGNED/TERMINATED)`、名称/起止日期、`contract_id`、`generated_version`、DOCX/PDF/签署件附件、提交/签署/终止人员与时间、终止原因/生效日及生成失败诊断；`employee_contract_draft_versions` 同步快照名称/日期/状态。`employee_contracts` 增加 `status(SIGNED/TERMINATED)`、`signed_on` 与终止字段，新增仅覆盖 SIGNED 的到期索引；到期扫描与提醒列表只处理 SIGNED 合同。草稿生成件已纳入合同附件保护和存储清理排除。
 
 V63 新增 `company_review_fallbacks(company_id, reviewer_id, version, updated_by, updated_at)`，并在 `review_requests` 增加可空 `fallback_reviewer_id` 复合外键及待审索引；审核模式仍为 `DIRECT_MANAGER`，后备来源单独记录。历史审批行不回填，无配置时保持原有待分派行为。
+
+## 客户派发与跟进审核（V66，Issue #105、#130）
+
+[V66](../server/src/main/resources/db/migration/V66__crm_refinement_and_followup_approval.sql) 将 `STANDARD` 转 `NORMAL`，其余旧等级（含 `SILVER`）转 `VIP`；细分值不可逆，升级前备份。`users.job_title` 可空、最长 64 字。`customer_owners` 按公司、客户、员工唯一，位置 0–19，旧 `owner_id` 回填第 0 位，后续保持首位镜像。`active_customer_owners` 只取在职已改密者，`customer_read_grants` 联合原授权和负责人基础身份、正式跟进；不扩展资料编辑、参与记录或消费授权。`customer_share_windows.delegable` 存量归零并约束为假。
+
+`review_requests` 新增 `CUSTOMER_FOLLOWUP`。待审附件由 `customer_progress_pending_attachments` 唯一预留；通过时同事务迁移至正式关联并写入 `customer_progress.review_request_id`（唯一）、`approved_by`、`approved_at`，历史和创始人直存可空。驳回、撤回释放预留。`customer_bound_files` 统一供文件清理和跨用途绑定检查使用。回退旧应用前须处理新增待审单，不得回删已发布迁移。

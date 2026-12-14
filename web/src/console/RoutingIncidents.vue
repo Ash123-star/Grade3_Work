@@ -23,7 +23,7 @@ onMounted(()=>load(0));
     <p v-else-if="!rows.length" class="empty-state">暂无配置异常</p>
     <div v-else class="table-scroll"><table><thead><tr><th>申请编号 / 类型</th><th>申请员工</th><th>待分派原因</th><th>出现时间</th><th>配置处理</th></tr></thead>
       <tbody><tr v-for="row in rows" :key="row.id"><td>{{row.id}}<small class="cell-note">{{row.kind}}</small></td><td>{{row.applicant_name}}</td><td>{{row.cause}}</td><td>{{new Date(row.opened_at).toLocaleString('zh-CN')}}</td>
-        <td><span v-if="row.kind.startsWith('CUSTOMER_')">由有权创始人维护客户服务团队</span>
+        <td><span v-if="['CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE'].includes(row.kind)">由有权创始人维护客户服务团队</span>
           <span v-else-if="row.kind==='MEMBERSHIP'||row.kind==='OFFLINE_DELIVERY'">核对专门审核人资格</span>
           <RouterLink v-else :to="{path:'/employees',query:{search:row.applicant_name}}">核对员工直属关系</RouterLink></td></tr></tbody></table></div>
     <footer v-if="!error" class="pagination"><span>共 {{total}} 条</span><div>
