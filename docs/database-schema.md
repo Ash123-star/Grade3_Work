@@ -4,9 +4,11 @@
 
 本文说明当前运行 Spring Boot 后端使用的 PostgreSQL 数据库。实际启动时使用 `server/src/main/resources/db/migration/` 的 Flyway 迁移；`deploy/postgresql/` 是独立的数据基础设施包，字段模型和 ID 类型不同，不能把两套脚本混合执行。
 
-二期闭环增量 V62–V64（Issue #130）：V62为`offline_deliveries`追加location/outcome（旧记录为空串），新增带公司/客户/参与记录及附件复合外键的`customer_participation_attachments`；所有文件绑定、下载与清理同时识别该关联。V63新增按公司与申请人唯一的`review_fallbacks`、配置版本及`effective_review_manager`查询，优先有效直属上级，再取有业务管理资格的显式后备；客户、入职与交付专用审核不受影响。
+V62 合同生命周期与 V63 公司后备审批见下文。V64 为 `offline_deliveries` 追加 location/outcome（旧记录为空串），新增带公司/客户/参与记录及附件复合外键的 `customer_participation_attachments`。
 
-V64为合同草稿及不可变版本快照追加status/term_type/starts_on/ends_on/signed_on/archive_id；新增`employee_contract_generations`持久任务，按公司/员工/版本唯一，保存请求人、状态、租约和成对的私有DOCX/PDF引用。归档结束日期允许NULL以表达无固定期限，原有日期仍保留；`employee_contracts.lifecycle_state`对旧档案标记LEGACY，不能据此补造历史已签事实，新签署为SIGNED，终止为ENDED并留新版本。生成附件、队列均有查询索引。回滚应用时保留这些表、字段和业务数据，不对迁移降级或删除签署证据；旧版应用不了解这些权限关联与不可变状态，不应单独回滚到V61客户端/服务端继续写入。
+V65（#130 / #107 / #116）允许 `member_value_entries` 记录带符号的前后净额，保留冲正约束；CREDIT 必须在原 `source_id` 和公司内 `commerce_import_id` 间二选一，新增客户活动时间索引。`commerce_import_previews.summary` 存预检报告，默认 30 分钟过期；升级前未确认的预检失效，须重新上传。
+
+`hr_contract_intake_batches` 按公司及发起人隔离，24 小时到期；`hr_contract_intake_items` 每文件一行，保存附件、识别证据、状态、版本及确认关联。`attachments.contract_intake` 在上传前标识原件；`hr_reserved_attachments` 统一引用待审核原件、合同档案及 V62 草稿生成件，禁止跨业务复用。清理到期批次不得清理已归档原件。回退时先停写并保留 V65 数据；已有负净额或七列入账时不能直接恢复旧约束或旧服务。
 
 V40 仅扩展 `review_requests` 的审核模式和决定来源约束，`TASK_MANAGER`、`TASK_RECIPIENT` 只允许用于 `TASK_CREATE`。历史行不回填、不重路由；新机制沿用带公司外键、禁止自审的 `review_steps`，关闭新入口不删除历史决定。依赖 V36 的员工职位与目录基线。
 

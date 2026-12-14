@@ -54,9 +54,9 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 - `POST /debits`：有效客户消费授权（不是只读授权）；输入 `amount/businessAt/type/content/quantity/reason`，类型 `ACTIVITY/SERVICE/GOODS/OTHER`。事务校验余额，返回 `id/balance`。`POST /debits/{id}/reversal`：仅指定管理员，`{reason}` 全额冲正一次。两者均保留操作人、余额与原单分摊，非现金退款。
 - 客户详情 `memberValue.canDebit` 仅对当前直接扣减授权为真。金额类范围本身不授予跟进写入。指定管理员另可用 `GET /api/commerce/member-value-audit` 和 `GET /api/commerce/member-value-audit/export` 核查、导出；两口共用 `customerId/actorId/kind/from/to`（上海业务日期，含首末两日）。查询使用 `cursor/limit`，导出 `format=xlsx|csv`，超过 2000 行须缩小条件，不静默截断。
 
-`GET /api/commerce/member-value-audit/accounts` 为指定有效 Web 管理员提供本公司会员金额分页目录，默认 `cursor=0,limit=20`（上限100）；`search` 最多100字，按客户姓名、客户编号或会员编号做字面匹配。只读、无版本/幂等参数，成功响应 `Cache-Control: no-store`，非法分页/搜索400，非指定管理员或失去角色403。返回 `{items,total,nextCursor}`，每项为 `customerId,customerName,externalMemberId,hasLedger,expiresOn,total,used,balance`。条目中的 `total` 是确认购卡实付累计，`used` 为期初已用+消费−冲正，`balance` 为待兑现余额，均为人民币十进制字符串；未建账 `hasLedger=false` 且三项金额为 `null`，不得显示为0。仅纳入已明确绑定会员或已建立会员金额账户的客户；普通客户不自动成为会员。
+`GET /api/commerce/member-value-audit/accounts` 为本公司指定、在职、已改密管理员提供补全，`search` 必填 1–100 字，按姓名、手机、客户或会员编号检索已绑定或已建账的在用客户。默认 `cursor=0,limit=8`，每页最多 20；非法参数 400，失权 403。返回 `{items,total,nextCursor}`，保留 `total/used/balance`，增加 `quota/returned/remaining/exceeded/fullyReturned` 等。未建账 `hasLedger=false`，不得显示为零。`GET .../accounts/{customerId}/detail` 返回 `customer,ledger,activities,totalActivities,nextCursor`，默认 50 条，跨公司或不存在 404。
 
-商城会员目录以稳定的公司/客户/会员编号关系为准，仅列出关联客户的非占位会员来源，返回 `customerId/customerName` 供姓名显示与跳转；未关联来源仍保留，不能按姓名猜测归属。`/commerce` 默认显示会员金额，保留经营概览、商城会员、导入及流水入口；带 `customerId` 的原深链仍进入经营概览。无数据库字段或迁移变更。
+`POST /api/commerce/member-value-audit/accounts/{customerId}/activities` 必传 `Idempotency-Key`，正文 `{title,amount,businessAt,note?}`，无分类。正金额最多两位小数，非法输入 400；未建账或幂等冲突 409。允许超额，只分摊可用部分，201 返回最新台账与活动。移动端 `/debits` 仍禁止超余额。Web `/commerce` 仅有会员金额、文件导入；旧概览、会员、流水和二十列 API 保留，不作为新页面入口。
 
 Web 管理后台的「商城经营」栏目对应 `/commerce`，也可用该地址直接进入，复用原有后台登录。商城管理接口要求已改初始密码的 ACTIVE ADMIN，公司取自会话。例外仅为`GET /api/commerce/orders`：ACTIVE且已改密的FOUNDER可指定本公司customerId回查关联订单，不得省略客户或使用externalMemberId；未绑定会员为空页。导入、概览、会员目录、批次和导出仍仅ADMIN。会话失效401，角色/待确认账号403，不可见客户或批次404。接口成功响应禁止缓存。关联 Issue #107 及 [OpenSpec](../openspec/changes/phase2-commerce-overview/specs/commerce-overview/spec.md)。
 
@@ -69,9 +69,10 @@ Web 管理后台的「商城经营」栏目对应 `/commerce`，也可用该地�
 | `GET /api/commerce/overview` | 订单共用筛选 | `orderCount,groups[]`，分组为 `status,currency,orderCount,amount` |
 | `GET /api/commerce/orders` | 订单共用筛选及分页 | `items,total,nextCursor`；每条含 `externalOrderId,externalMemberId,status,currency,amount,orderedAt,sourceUpdatedAt,importId,sourceRow` |
 | `GET /api/commerce/orders/export` | 订单共用筛选及format=xlsx/csv，不分页 | 当前公司ACTIVE ADMIN且已改密；最多2000条，超限400 EXPORT_TOO_LARGE；文件no-store，无版本/幂等参数。原始订单金额按币种保留，不是退款/实收金额 |
-| `GET /api/commerce/imports/orders/template` | `format=xlsx`（默认）或 `csv` | 仅商城管理员；返回七列表格及示例行 |
-| `POST /api/commerce/imports/orders/preview` | multipart `file`；Excel/UTF-8 CSV，≤1MiB、≤500 行 | 返回 `id,filename,rows,ready,unchanged,stale,conflict,invalid`；行号包含表头偏移，不写正式订单 |
-| `POST /api/commerce/imports/orders/{id}/confirm` | `{skipInvalid}`；必填 `Idempotency-Key`，限上传人本人 | 预检有效期一小时；事务内二次分类，问题行未选择跳过返回400，过期409 `IMPORT_EXPIRED`、不可见404；返回 `importId,applied,unchanged,stale,skipped` |
+| `GET /api/commerce/imports/template` | `format=xlsx`（默认）或 `csv` | 指定管理员；返回《资料》七列表格及示例行 |
+| `POST /api/commerce/imports/sheets/preview` | multipart `file`；XLSX/UTF-8 CSV，≤5 MiB、≤500 行 | 返回 `id,filename,rows,summary,skippedDetails,customerAccumulations`，不写正式订单 |
+| `POST /api/commerce/imports/sheets/{id}/confirm` | `{skipInvalid}`；必填 `Idempotency-Key`，限上传人本人 | 预检 30 分钟有效；事务内重验，未允许跳过问题行或全部无效 400，过期 409、不可见 404；返回 `importId,applied,unchanged,skipped` 及报告 |
+| `GET /api/commerce/imports/sheets/{id}/skipped-export` | `format=xlsx` 或 `csv` | 本人有效预检的问题行、原值、行号、列与原因 |
 | `GET /api/commerce/members` | `customerId` 或 `externalMemberId` 以及分页 | `items,total,nextCursor`；每条含 `customerId,customerName`、外部会员 ID、等级、状态、加入和到期日期、源更新时间、导入批次与行号；仅统计已关联本公司客户的非占位会员 |
 
 **导入格式。** 参见 [可下载示例](../web/public/commerce-import-example.json)。`members` 和 `orders` 可分别提供，合计 1–500 条，文件不超过 1 MiB。会员需要 `externalMemberId,status,sourceUpdatedAt`，可补充 `level,joinedAt,expiresAt`；状态为 `ACTIVE/EXPIRED/DISABLED`。订单需要 `externalOrderId,status,currency,amount,orderedAt,sourceUpdatedAt`；`externalMemberId` 为空表示访客，填写时会员须在同一公司已导入或随文件提交。订单状态为 `PENDING_PAYMENT/PAID/COMPLETED/CANCELLED/REFUNDED/PARTIALLY_REFUNDED`。时间用带时区偏移的 ISO 8601，最多微秒精度。金额用 0 或正十进制文本（最多 15 位整数和 4 位小数），币种用大写三位币种代码。
@@ -291,6 +292,8 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 
 ### Web 页面接口对齐（前端修改建议）
 
+Web 仅展示公司重要事项、商城经营、申请与审核、员工管理、线下活动管理，`/crm*` 回到 `/items`。以下客户详情交互仅适用于保留的 API 和移动端。七列表格保留 `/imports/orders/` 下的 template、preview、confirm 别名。B 列依次按本公司 ACTIVE 客户的 `mall_member_id`、客户 ID、唯一 11 位手机号、唯一姓名匹配；访客、未匹配、同优先级歧义均跳过，不改变客户绑定。仅正额 CNY 已支付或已完成订单按单号入账；重复内容不累加，归属或金额冲突须核对。
+
 - 活动名单沿用 `GET /api/offline-activities/{id}/participation`；点击客户/员工后组合 `activityId` 与 `customerId` / `employeeId` 请求线下业务列表，再用 `GET /api/offline-deliveries/{id}` 校验并读取正式详情。名单数量不代表正文读取授权；待审变更不提前展示为生效数据。
 - 客户 `source` 仍为获客渠道，Web 标签改为“获客渠道”，`externalId` 单列商城绑定信息；不改传输字段或枚举。
 - `GET /api/customers/{id}` 的 `memberValue.total/used/balance` 使用服务端十进制字符串，分别展示“累计确认会员实付/累计已兑现权益金额/剩余可消费金额”。“返还”指权益兑现，不是现金退款；`memberValueEnabled` 不代表有摘要权限。没有授权或未建账不显示为零。
@@ -301,7 +304,9 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 
 员工管理现以 `GET /api/admin/console/employees` 的 `manager_id` 建立汇报树，逐页完整读取后展示；原列表、员工编辑、组织关系和版本校验仍共用现有接口。Web 默认 `/items`；人员文件路由 `/employees/{employeeId}/files`，旧 `/employees/contracts` 与 `/hr` 入口保留。
 
-人员文件依次复核 `GET /api/hr/me` 的指定管理账号权限、`GET /api/hr/employees` 的员工可访问性，再读取 `GET /api/profiles/{id}`、`GET /api/hr/employees/{id}/contract-draft` 及按员工过滤的合同列表；归档原件通过 `GET /api/hr/contracts/{id}`、`GET /api/attachments/{id}` 鉴权下载。合同草稿编辑继续 PUT 原 draft 接口并携带 version；没有新建后端文件生成或合同状态流转接口。
+组织树、列表和文件深链均打开统一档案。`GET /api/admin/console/employees/{employeeId}/archive` 返回脱敏 `employee`、`duties`、`dutiesVersion`、`files`，来源为 BASIC、ARCHIVE、INTAKE 或 DRAFT。原件经 `GET /api/attachments/{id}` 鉴权下载，草稿编辑继续 PUT 原 draft 接口并携带 version。仅指定已改密在职管理员可读，跨公司不可见。
+
+合同录入基址 `/api/admin/console/contracts/intake`，限上述管理员本人，未登录 401、无权 403、不可见或过期 404。`POST` multipart `files[]` 非幂等，1–20 份、单份 10 MiB、整批 50 MiB；PNG/JPEG/WebP/PDF/DOCX 分别识别，旧 `.doc` 415，超限 413，危险文档 422。202 返回队列；`GET /{batchId}/events` 订阅进度，断线用 `GET /{batchId}` 回读 `files,validItems,ignoredItems,failedItems`。解析失败不写员工。`POST /{batchId}/commit` 必传 `Idempotency-Key` 和 `items[]`，每项含 `itemId,version,contractTitle,startsOn,endsOn,matchAction`，可选 `duties,dutiesVersion`。CREATE_NEW 传手工开户同结构的 `employee`；ATTACH_EXISTING 只接受已匹配的 `employeeId,employeeVersion`。整批原子归档，成功返回员工/合同 ID；字段无效 400，版本或唯一性冲突 409。批次 24 小时过期。
 
 档案 Word 仅映射现有姓名、部门/团队、岗位、状态、性别、年龄、电话、邮箱、入职日期、职责；草稿仅映射现有 employer/employee/term/work/hours/pay/benefits/protection/termination/additional。档案未返回、未保存的值直接省略。合同保留通用模板基本条款与纸面签署区，用户批准工资/期限为空时在前端展示8,000元月工资、每月10日支付、2027-01-01至2029-12-31演示期限，预览/打印/Word均标注“演示数据，非实际约定”；已有服务端值优先，其余未填写具体约定标注待填写。模板仅作用于预览/打印/导出，不新增数据库字段、不写回固定条款、不虚构个人资料。Word 是浏览器按当前授权数据生成的快照/未签草稿，不等于已归档合同；下载、打印前重新授权及回读，401/403 清除旧内容。无数据库迁移。
 
