@@ -4,14 +4,10 @@ import cn.workpanel.core.Db;
 import cn.workpanel.module.attachment.StorageTestConfiguration;
 import cn.workpanel.module.organization.application.ContractReminders;
 import cn.workpanel.support.IntegrationTestSupport;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -26,18 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 @Import(StorageTestConfiguration.class)
 class ContractLifecycleIntegrationTest extends IntegrationTestSupport {
-    private static final String HR_ACCOUNT = "hr-lifecycle-" + Db.id();
 
-    @org.springframework.boot.test.context.TestConfiguration
-    static class HrFixtureConfig {
-        @Bean @Primary
-        cn.workpanel.module.organization.infrastructure.HrAdministrator fixtureHr(Db db) {
-            return new cn.workpanel.module.organization.infrastructure.HrAdministrator(db, HR_ACCOUNT);
-        }
-    }
-
-    @BeforeEach void selectAdmin() { db.update("UPDATE users SET account=? WHERE id=?", HR_ACCOUNT, admin); }
-    @AfterEach void releaseAdmin() { db.update("UPDATE users SET account=? WHERE id=?", "org-" + admin, admin); }
     @Autowired ContractReminders reminders;
 
     private String path() { return "/hr/employees/" + employee + "/contract-draft"; }
@@ -64,7 +49,7 @@ class ContractLifecycleIntegrationTest extends IntegrationTestSupport {
     @Test void draftLocksGeneratesSignsArchivesAndTerminates() throws Exception {
         var initial = call(200, "GET", path(), admin, null);
         assertEquals("DRAFT", initial.path("status").asText());
-        for (String denied : new String[]{employee, reviewer, founder, foreign})
+        for (String denied : new String[]{employee, leader, founder, foreign})
             call(403, "GET", path(), denied, null);
         var updated = call(200, "PUT", path(), admin, content(initial.path("version").asInt()));
         assertEquals(2, updated.path("version").asInt());
@@ -92,7 +77,7 @@ class ContractLifecycleIntegrationTest extends IntegrationTestSupport {
         assertEquals("SIGNED", db.one("SELECT status FROM employee_contracts WHERE id=?", contract).get("status"));
         assertEquals(submitted.path("pdf_attachment_id").asText(),
             db.one("SELECT attachment_id FROM employee_contracts WHERE id=?", contract).get("attachment_id"));
-        assertEquals(1, reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")), company));
+        assertEquals(2, reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")), company));
 
         var terminated = call(200, "POST", path() + "/terminate", admin,
             Map.of("version", 4, "reason", "协商解除", "effectiveOn", today()));

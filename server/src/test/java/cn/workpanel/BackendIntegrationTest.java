@@ -213,7 +213,7 @@ class BackendIntegrationTest {
         assertEquals("EMPLOYEE",get("/auth/me","reviewer").get("role").asText());
         call(403,"POST","/tasks","reviewer",taskBody("越权","reviewer"),"no-dispatch");
         call(403, "GET", "/reviews/routing-incidents", "reviewer", null, null);
-        call(403, "GET", "/reviews/routing-incidents", "current-judge", null, null);
+        assertEquals(pendingItem, get("/reviews/routing-incidents", "current-judge").at("/items/0/id").asText());
         post("/reviews/"+pendingItem+"/reroute","integration-admin",Map.of()); approve(pendingItem,"integration-admin");
         var resolved = get("/reviews/routing-incidents", "integration-admin");
         assertEquals(0, resolved.path("total").asInt());

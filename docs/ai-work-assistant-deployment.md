@@ -36,7 +36,7 @@ DeepSeek仅由服务端配置；客户端、OCR和文档子进程不持有模型
 
 来源登记：[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)、[PaddlePaddle](https://github.com/PaddlePaddle/Paddle)、[PDFBox](https://pdfbox.apache.org/)、[POI](https://poi.apache.org/)。普通识别预置 `PP-OCRv5_server_det` 与 `PP-OCRv5_server_rec`；合同请求通过 `X-Document-Mode: contract` 使用 PP-StructureV3 和 `PP-OCRv4_mobile_det`、`PP-OCRv4_mobile_rec`，两类模型均随镜像分发。生产使用已验收镜像摘要，重新构建后须重跑两类识别验收，不能仅因模型名相同就假定权重相同。
 
-合同录入要求 V65、指定 `ADMIN_ACCOUNT`、私有 OSS 和服务端 DeepSeek 配置。图片和扫描页还需开启 `AI_OCR_ENABLED`、设置内网 `AI_OCR_URL` 并更新 OCR 镜像；模型日预算 `CONTRACT_DAILY_TOKENS` 按公司、上海自然日独立计量。代理仅为合同上传开放 55 MB 请求，应用限单份 10 MiB、整批 50 MiB。保持后台任务运行以清理 24 小时过期批次并回收未归档原件。上线前按[验收入口](backend-validation.md)复核真实存储、识别、模型和耗时；停写回滚前须核对已归档原件、金额负余额及新来源流水，不直接降级数据库。
+合同录入要求 V65、本公司在职且已改密的 `ADMIN`、私有 OSS 和服务端 DeepSeek 配置。图片和扫描页还需开启 `AI_OCR_ENABLED`、设置内网 `AI_OCR_URL` 并更新 OCR 镜像；模型日预算 `CONTRACT_DAILY_TOKENS` 按公司、上海自然日独立计量。代理仅为合同上传开放 55 MB 请求，应用限单份 10 MiB、整批 50 MiB。保持后台任务运行以清理 24 小时过期批次并回收未归档原件。上线前按[验收入口](backend-validation.md)复核真实存储、识别、模型和耗时；停写回滚前须核对已归档原件、金额负余额及新来源流水，不直接降级数据库。
 
 有compose插件时，从根目录运行：
 

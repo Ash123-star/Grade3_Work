@@ -18,7 +18,7 @@ public class MemberValueController {
     private final MemberReconciliationService reconciliation;
     public MemberValueController(MemberValueService service,MemberReconciliationService reconciliation){this.service=service;this.reconciliation=reconciliation;}
     private static <T> ResponseEntity<T> privateResult(T value){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value);}
-    /** 指定管理员确认单客户原表及各单会员实付。幂等键必传；同号变更、期初不完整409，不接受客户端余额或版本。 */
+    /** 有效管理员确认单客户原表及各单会员实付。幂等键必传；同号变更、期初不完整409，不接受客户端余额或版本。 */
     @PostMapping(value="/imports",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String,Object>> confirmMemberValue(HttpServletRequest req,@PathVariable String customer,
             @RequestHeader("Idempotency-Key") String key,@RequestPart MultipartFile file,@RequestPart MemberValueImport.Confirmation confirmation)throws IOException{
@@ -51,14 +51,14 @@ public class MemberValueController {
             @PathVariable String delivery,@RequestHeader("Idempotency-Key") String key,@RequestBody MemberValueService.Debit command){
         return privateResult(service.debit(Actor.current(req),customer,delivery,command,key));
     }
-    /** 指定管理员凭外部逐笔编号补记实际消费。Idempotency-Key 必填，expectedUsed 校验当前已用；
+    /** 有效管理员凭外部逐笔编号补记实际消费。Idempotency-Key 必填，expectedUsed 校验当前已用；
      * 返回 id/balance/used；金额或凭据无效400，失权403，快照过时、余额不足或凭据重复409。 */
     @PostMapping("/imports/{source}/external-use")
     public ResponseEntity<Map<String,Object>> reconcileExternalUse(HttpServletRequest req,@PathVariable String customer,
             @PathVariable String source,@RequestHeader("Idempotency-Key") String key,@RequestBody MemberReconciliationService.ExternalUse command){
         return privateResult(reconciliation.record(Actor.current(req),customer,source,command,key));
     }
-    /** 指定管理员按原消费全额冲正，原因与幂等键必填，无客户端版本；重复冲正409，越权403。 */
+    /** 有效管理员按原消费全额冲正，原因与幂等键必填，无客户端版本；重复冲正409，越权403。 */
     @PostMapping("/debits/{id}/reversal")
     public ResponseEntity<Map<String,Object>> reverseMemberDebit(HttpServletRequest req,@PathVariable String customer,@PathVariable String id,
             @RequestHeader("Idempotency-Key") String key,@RequestBody Reversal command){

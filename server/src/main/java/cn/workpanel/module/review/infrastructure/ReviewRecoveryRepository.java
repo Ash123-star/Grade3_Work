@@ -3,19 +3,19 @@ package cn.workpanel.module.review.infrastructure;
 import cn.workpanel.core.Actor;
 import cn.workpanel.core.ApiError;
 import cn.workpanel.core.Db;
+import cn.workpanel.shared.application.DesignatedAdministrator;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class ReviewRecoveryRepository {
     private final Db db;
-    private final String adminAccount;
+    private final DesignatedAdministrator administrator;
 
-    public ReviewRecoveryRepository(Db db, @Value("${app.admin-account:}") String adminAccount) {
+    public ReviewRecoveryRepository(Db db, DesignatedAdministrator administrator) {
         this.db = db;
-        this.adminAccount = adminAccount;
+        this.administrator = administrator;
     }
 
     public List<Map<String,Object>> due() {
@@ -52,15 +52,12 @@ public class ReviewRecoveryRepository {
     public List<String> recipients(String company, String applicant, boolean customer) {
         return db.rows("""
             SELECT id FROM users WHERE company_id=? AND id<>? AND status='ACTIVE' AND NOT must_change_password
-            AND ((role='ADMIN' AND account=?) OR (? AND role='FOUNDER'))
-            """,company,applicant,adminAccount,customer).stream().map(r->Db.str(r,"id")).toList();
+            AND (role='ADMIN' OR (? AND role='FOUNDER'))
+            """,company,applicant,customer).stream().map(r->Db.str(r,"id")).toList();
     }
 
     public Map<String,Object> openIncidents(Actor a,int cursor,int limit) {
-        if(!a.admin() || adminAccount.isBlank() || db.count("""
-            SELECT count(*) FROM users WHERE company_id=? AND id=? AND account=? AND role='ADMIN'
-            AND status='ACTIVE' AND NOT must_change_password
-            """,a.company(),a.id(),adminAccount)!=1) throw ApiError.forbidden();
+        if(!a.admin() || !administrator.allows(a.company(),a.id())) throw ApiError.forbidden();
         String from="""
              FROM review_routing_incidents i JOIN review_requests r ON r.id=i.request_id
              JOIN users u ON u.company_id=r.company_id AND u.id=r.applicant_id

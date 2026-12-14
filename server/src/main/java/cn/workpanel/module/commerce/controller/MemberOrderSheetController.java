@@ -15,14 +15,14 @@ import org.springframework.web.multipart.MultipartFile;
 public class MemberOrderSheetController {
     private final MemberOrderSheetService sheets;
     public MemberOrderSheetController(MemberOrderSheetService sheets){this.sheets=sheets;}
-    /** 指定 Web 管理员下载空白原表，format=xlsx/csv；只读、无版本或幂等键，格式400、权限403。 */
+    /** 有效 Web 管理员下载空白原表，format=xlsx/csv；只读、无版本或幂等键，格式400、权限403。 */
     @GetMapping("/template")
     public ResponseEntity<byte[]> memberOrderSourceTemplate(HttpServletRequest request,@RequestParam(defaultValue="xlsx") String format){
         var file=sheets.template(Actor.current(request),format);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(file.contentType()))
             .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(file.filename(),StandardCharsets.UTF_8).build().toString()).body(file.bytes());
     }
-    /** 指定 Web 管理员上传 file 读取原表，返回来源行、同单归组及问题，不创建客户/订单/额度。
+    /** 有效 Web 管理员上传 file 读取原表，返回来源行、同单归组及问题，不创建客户/订单/额度。
      * 重发不产生业务副作用，无版本；缺列/公式400、权限403、超限413。 */
     @PostMapping(value="/preview",consumes=MediaType.MULTIPART_FORM_DATA_VALUE,produces=MediaType.APPLICATION_JSON_VALUE)
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode="200",description="只读原表核对结果",useReturnTypeSchema=true)

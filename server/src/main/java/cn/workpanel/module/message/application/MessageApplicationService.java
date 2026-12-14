@@ -50,7 +50,7 @@ public class MessageApplicationService {
         future[0]=streams.scheduleAtFixedRate(()->{
             try {
                 Actor a=Security.authenticate(db,token); if(!a.status().equals("ACTIVE")||a.mustChange()) throw ApiError.forbidden();
-                var rows=db.rows("SELECT sequence,id,type,object_id,created_at FROM notifications n WHERE company_id=? AND recipient_id=? AND sequence>? AND "+hr.notificationPredicate()+" ORDER BY sequence LIMIT 100",a.company(),a.id(),sequence[0],hr.configuredAccount());
+                var rows=db.rows("SELECT sequence,id,type,object_id,created_at FROM notifications n WHERE company_id=? AND recipient_id=? AND sequence>? AND "+hr.notificationPredicate()+" ORDER BY sequence LIMIT 100",a.company(),a.id(),sequence[0]);
                 for(var row:rows) { emitter.send(SseEmitter.event().id(row.get("sequence").toString()).name("notification").data(row)); sequence[0]=((Number)row.get("sequence")).longValue(); }
                 if(rows.isEmpty()) emitter.send(SseEmitter.event().comment("keepalive"));
             } catch(Exception e) { emitter.complete(); }

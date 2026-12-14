@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** v1 本公司指定在职已改密管理员；批次仅发起者可见，未登录401、无权403、不可见或过期404。 */
+/** v1 本公司在职已改密管理员；批次仅发起者可见，未登录401、无权403、不可见或过期404。 */
 @RestController
 @RequestMapping("/api/admin/console")
 public class ContractIntakeController {
