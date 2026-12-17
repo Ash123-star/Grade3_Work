@@ -8,6 +8,7 @@
 
 - Windows、JDK 21、Maven，隔离 PostgreSQL/Redis/Neo4j：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests 'AdminConsoleIntegrationTest,OrganizationIntegrationTest,OrganizationPolicyTest,ContractIntakeIntegrationTest,EmployeeProvisioningTest'`，45 项通过，无失败、错误或跳过，退出码 0。覆盖员工及创始人恢复、首次入职、签署件拒绝、组织审核、并发唯一管理员保护和跨公司拒绝；日志 `output/issue168-backend.log`。
 - `openspec.cmd validate --all --strict`：54 项通过，退出码 0。重建本地后端镜像并切换现有 API，实际 HTTP 验证停用、恢复、新登录、旧会话持续 401、旧版本 409、普通员工 403、跨公司 404；证据 `output/issue168-live-local.json`。
+- 发布脚本先检查当前数据库是否存在已发布素材目录。不存在时，公共素材清单按接口契约返回 404，不再误判整项发布失败；存在时继续要求返回 `items`，数据库查询失败仍阻止发布。脚本通过 `bash -n`；本次环境无已发布素材目录，有目录分支维持原检查，未做新的真实 OSS 发布。
 - 本地与云端 `new1`、`new2` 已启用，无 `PENDING` 员工。取消均衡分配，保留各环境现有部门、团队、汇报关系及手工编辑；云端最近补充了两个账号的上级并停用 `tlead`，不以本地覆盖。合同、密码、日志及任务的摘要在发布前保存于 `output/issue168-before-*.json` 和 `output/issue168-before-cloud.txt`，生产发布、下载回读及发布后摘要核对结果记录在 #168。
 
 ## 接口清理回归（2026-12-17，HCJ 工作区）

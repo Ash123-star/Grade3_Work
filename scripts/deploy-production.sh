@@ -74,6 +74,13 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
   test -s "${BACKUP_DIR}/workpanel_annual2026.dump"
   docker exec -i collaboration-data-postgres-1 pg_restore --list < "${BACKUP_DIR}/workpanel_annual2026.dump" > /dev/null
   echo "Database backup verified: ${BACKUP_DIR}/workpanel_annual2026.dump"
+  # An authoritative database can legitimately have no published OSS asset catalog.
+  # Its manifest endpoint returns 404 by contract, not because the API is unhealthy.
+  HAS_ASSET_CATALOG="$(docker exec collaboration-data-postgres-1 psql -X -qAt -v ON_ERROR_STOP=1 -U workpanel -d workpanel_annual2026 -c 'SELECT EXISTS (SELECT 1 FROM asset_current c JOIN asset_releases r ON r.id=c.release_id WHERE c.id=1)')"
+  if [[ "$HAS_ASSET_CATALOG" != "t" && "$HAS_ASSET_CATALOG" != "f" ]]; then
+    echo "ERROR: Cannot determine current published asset catalog." >&2
+    exit 1
+  fi
 fi
 
 rollback() {
@@ -190,7 +197,11 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
     rollback
   fi
   curl -fsS --max-time 5 -H "Host: ${CADDY_HOST}" http://127.0.0.1/api/health | grep -q '"UP"' || rollback
-  curl -fsS --max-time 5 -H "Host: ${CADDY_HOST}" http://127.0.0.1/api/assets/manifest | grep -q '"items"' || rollback
+  if [[ "$HAS_ASSET_CATALOG" == "t" ]]; then
+    curl -fsS --max-time 5 -H "Host: ${CADDY_HOST}" http://127.0.0.1/api/assets/manifest | grep -q '"items"' || rollback
+  else
+    echo "No published asset catalog in current database; manifest 404 is expected."
+  fi
 fi
 
 if [[ "$DEPLOY_WEB" == "true" ]]; then
