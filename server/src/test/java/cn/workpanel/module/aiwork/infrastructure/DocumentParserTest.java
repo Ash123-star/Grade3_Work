@@ -7,6 +7,8 @@ import cn.workpanel.*;
 import cn.workpanel.shared.application.AiFilePolicy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.pdfbox.pdmodel.*;
+import org.apache.pdfbox.cos.*;
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.font.*;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -41,6 +43,24 @@ class DocumentParserTest {
     }
     @Test void pdfPageLimitAcceptsFiftyAndRejectsFiftyOne()throws Exception{
         assertEquals("PDF",DocumentParser.parse(pdf(50),folder).get("type"));assertEquals("FILE_LIMIT",assertThrows(ApiError.class,()->DocumentParser.parse(pdf(51),folder)).code);
+    }
+    @Test void initialPageDestinationIsSafeButExecutableOrMalformedActionsAreRejected()throws Exception{
+        try(var doc=Loader.loadPDF(pdf(1))){
+            var destination=new COSArray();destination.add(doc.getPage(0).getCOSObject());destination.add(COSName.getPDFName("XYZ"));
+            destination.add(COSNull.NULL);destination.add(COSNull.NULL);destination.add(COSInteger.ZERO);
+            doc.getDocumentCatalog().getCOSObject().setItem(COSName.OPEN_ACTION,destination);
+            var bytes=new ByteArrayOutputStream();doc.save(bytes);
+            assertEquals("PDF",DocumentParser.parse(bytes.toByteArray(),folder,"check").get("type"));
+            destination.set(1,COSName.getPDFName("JavaScript"));bytes.reset();doc.save(bytes);
+            byte[] malformed=bytes.toByteArray();
+            assertEquals("FILE_UNSAFE",assertThrows(ApiError.class,()->DocumentParser.parse(malformed,folder,"check")).code);
+            for(String type:List.of("JavaScript","URI","Launch","GoToR")){
+                var action=new COSDictionary();action.setName(COSName.S,type);
+                doc.getDocumentCatalog().getCOSObject().setItem(COSName.OPEN_ACTION,action);
+                bytes.reset();doc.save(bytes);byte[] unsafe=bytes.toByteArray();
+                assertEquals("FILE_UNSAFE",assertThrows(ApiError.class,()->DocumentParser.parse(unsafe,folder,"check")).code,type);
+            }
+        }
     }
     @Test void cellLimitAcceptsFiftyThousandAndRejectsNext()throws Exception{
         try(var book=new XSSFWorkbook()){var sheet=book.createSheet();for(int r=0;r<500;r++){var row=sheet.createRow(r);for(int c=0;c<100;c++)row.createCell(c).setCellValue("x");}
