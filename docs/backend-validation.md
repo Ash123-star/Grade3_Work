@@ -2,6 +2,40 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 接口清理回归（2026-12-17，HCJ 工作区）
+
+本地 V76 数据库未变更。删除旧管理代理、旧商城和线下业务控制器，移除只返回 403 的人事分级授权写入口。删除公开注册、成员申请和手工权益的残留写入实现。旧审核记录仍可按原权限查阅，不能通过重路由恢复已退出的业务。当前路由见 [OpenAPI](openapi.json)。
+
+- `scripts/test-backend.ps1 -Tests ManagementIntegrationTest,CommerceIntegrationTest,DeliveryIntegrationTest,HrContractIntegrationTest,Review*Test,MultiFounderReviewIntegrationTest,AdminConsoleIntegrationTest,OrganizationIntegrationTest,Auth*Test,Customer*Test,MemberOrderSheetTest,SignedOriginalIntegrationTest,BackendIntegrationTest,Week6AccessIntegrationTest,OpenApiSerializationTest`：175 项通过，退出码 0，无失败和跳过。新用例同时检查 Spring MVC 路由表和 OpenAPI，避免隐藏但保留旧路径。旧接口的 HTTP 测试仍保留。日志 `output/retire-api-test.log`。
+- 使用现有本机运行镜像重建并替换 `pandora-local` 的 API 容器，重载 Nginx。Web 5174 和 API 8080 健康检查均为 UP。两处运行契约的 187 条路径、104 个模型与仓库快照一致；与清理前相比移除一条公开路径及三个未引用模型，其余路径定义不变。
+- 按下节配置运行 `workbench-live.spec.ts` 和 `workbench.spec.ts`：10 项通过（含 2 项本地实连），退出码 0，见 `output/retire-web.log`。本次未重跑全仓、移动客户端及外部服务。旧客户端若仍请求线下活动或旧管理代理，需更新客户端，不再提供兼容转发。
+
+## 本地 Web 与后端联调（2026-12-17，HCJ 工作区）
+
+本机 `pandora-local` 使用 Windows、Docker Desktop、Nginx、Java 21、PostgreSQL、Redis 和 Neo4j。Web `http://localhost:5174` 同源代理 `/api`，后端 `http://127.0.0.1:8080/api`。Web 与 API 的健康接口均返回 UP，OpenAPI 各 188 条路径，匿名访问经营数据均为 401。使用年度演示公司指定账号 `admin`，不更改其他公司账号、密码或角色。现有本地运行镜像装入新 JAR 和 Web 构建产物，标签 `hcj-v76-local`，不是从云端拉取的生产镜像。
+
+- **升级**：V67 先 `pg_dump -Fc` 并恢复至独立数据库，验证 V76 迁移后升级本地工作库。核对 25 个账号、44 名客户、987 个任务、20 份合同。2 条旧注册申请失效，2 条客户纠错仍待审。44 条旧会员关联保留，不自动发放新额度；当前正式会员期为 0。备份 `output/local-docker/before-v76-20261217-005125.dump` 仅限本机。回退先停写，另库恢复并验证，再切换旧服务，不覆盖现库。
+- **后端**：`scripts/test-backend.ps1 -Tests AdminConsoleIntegrationTest,HrContractIntegrationTest,ContractLifecycleIntegrationTest,ContractIntakeIntegrationTest,SignedOriginalIntegrationTest,CommerceIntegrationTest,CustomerV4IntegrationTest,AuthIntegrationTest,OrganizationIntegrationTest,CustomerIntegrationTest,MemberOrderSheetTest,ManagementIntegrationTest`，113 项通过，0 失败、0 跳过。员工档案补回 `job_title`，避免编辑时误清职务。合同管理下载按合同 ID 和版本读取原件。
+- **Web**：`web` 下 `npm.cmd run build` 通过。设置本地 `PANDORA_LIVE_URL`（不带尾斜杠）、`PANDORA_LIVE_ACCOUNT`、`PANDORA_LIVE_PASSWORD`，执行 `npm.cmd run test:e2e -- workbench-live.spec.ts workbench.spec.ts --workers=2`。10 项通过，含 Chrome 桌面与窄屏各 1 项实连、8 项页面夹具。实连用例要求已有员工及合同的年度演示库，覆盖登录、客户经营、会员筛选、原表下载与空表预检、事项和归档、员工档案与组织树、入职批次、合同详情和历史筛选、审计、个人信息、退出。不要在命令或日志中打印账号凭据。
+- **隔离写入**：把备份恢复到临时数据容器，用同版后端和 Web 测试事项新增与归档、审计详情、员工职责与职务保存后回读、合同版本原件下载和订单预检。未向日常库写入演示订单或修改员工。日志见 `output/v76-integrated.log`、`output/v76-e2e.log`、`output/v76-write.log`。未运行针对旧路由和已退出功能的全套历史脚本，不视为全仓通过。
+- **未通过正式页面验收**：商城确认仍在独立原型；员工入职提交和合同归档/换版仍需接入签署日期、人工确认和专用原件上传。签署不得由前端默认代勾。当前本地无 OSS 凭据，OCR 未启用，运行镜像没有 LibreOffice，真实新附件、OCR 及 DOCX/WebP 转换未验。现有历史文件可下载不能证明新上传可用。
+
+## 商城会员导入和 Web 联调（2026-12-17，HCJ 工作区）
+
+Windows、JDK 21、Spring Boot、隔离 Docker 数据服务、Flyway V76。`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests CommerceIntegrationTest,MemberOrderSheetTest,CustomerV4IntegrationTest,CustomerIntegrationTest,SignedOriginalIntegrationTest,CommerceMigrationUpgradeTest` 共 47 项通过，失败、错误和跳过均为 0。覆盖同名、同单冲突、同键重放、不同键并发、预检后数据变化、第二笔写入失败整批回滚后重试、过期续期、宴请及金额隔离。日志 `output/member-final.log`。运行时 OpenAPI 188 条路径。此轮未重跑全仓。
+
+`web` 目录 `npm.cmd run build` 通过。Chrome 在独立 Vite 原型中复用工作台登录、Web 请求层和会员列表，连接挂载本轮 JAR 的隔离 Java 容器，未使用接口 Mock。通过页面下载空模板，用合成数据填入 5 行，确认 4 单、跳过未匹配的 1 单，2 位会员共扣减 11200 元，剩余 8800 元。核对列表与数据库，再次上传不能重复确认。检查 1440、1024、720、390 宽度，键盘确认可用。日志及原型见 `output/member-live-final.log`、`output/MemberOrderPrototype.vue`、`output/member-preview.png`、`output/member-list.png`。Web 产品页面尚未合入确认按钮；本次不代表正式账号、生产库或供应方真实数据验收。
+
+## v4.0 后端（2026-12-16，HCJ 工作区）
+
+基线 `7c5e3f8` 加未提交差异。Windows、JDK 21、Maven 3.9.15，隔离的 PostgreSQL、Redis、Neo4j，Flyway V75。未切换现有 `pandora-local` 容器或数据库。
+
+- **回归范围**：`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1` 共 698 项，695 项通过，3 项跳过，失败和报错均为 0，退出码 0。日志 `output/v4-all-current.log`。旧商城、手工权益、线下活动、客户交接和旧管理工作区的正向用例已改为入口关闭、不可读写及数据不变检查，不可与旧版 724 项直接比较。真实 OSS 两项和在线节假日一项需分别启用 `OSS_REAL_ACCEPTANCE`、`calendar.live`。
+- **补充验证**：全量启动后补了待签草稿的非 PDF 归档和两次商城导出对比。用源码副本隔离 Maven 输出，执行上述脚本同等流程，选择 `MemberOrderSheetTest,CommerceIntegrationTest,CustomerV4IntegrationTest,ContractLifecycleIntegrationTest,ContractIntakeIntegrationTest,SignedOriginalIntegrationTest`。28 项均通过，退出码 0，日志 `output/v4-compare-check.log`。运行时导出 187 条 OpenAPI 路径。专项与全量有重叠，不相加。最终工作区 `mvn.cmd -o -B -f server/pom.xml -DskipTests package` 打包成功，`openspec.cmd validate --all --strict` 54 项通过。
+- **客户和会员**：HTTP 验证创建人审批及移交、按提交人和时段筛选、撤权后提醒消失、两名员工独立计划、迟批不覆盖、同一期并发核销只成功一次、驳回和换期不误扣。会员列表不因提前续期遮住当前期，历史查询不返回跟进正文。合成二十列原表验证重排、同单多行、空值与零、缺少编号和两份文件对比。未开放正式入账；合成会员期不证明供应方结算口径。
+- **合同**：验证模板和待签生成、创始人证明、人工核对、批次事务、换版冲突、草稿签署与终止。两份不同尺寸的 PNG 逐版核对原件字节和 PDF 图像；转换件损坏时换版失败，旧版仍可下载。私有对象使用内存替身，OCR 和模型使用本地 HTTP 替身，未鉴定真实签章。
+- **容器**：`docker build -f deploy/backend/Dockerfile -t workpanel-backend:v4-validation .` 拉取基础镜像时 Docker Hub 认证连接超时，退出码 1，见 `output/v4-image-current.log`。改用本机 `workpanel-backend:hcj-7c5e3f8d` 只读挂载新 JAR，在独立内部网络连接 `collaboration-data-runtime:local`。健康检查、Web 登录、首次改密、会员目录、OpenAPI 和 PostgreSQL 备份恢复到另一新库通过，退出码 0，见 `output/v4-final-smoke.log`。此验证不能替代新镜像构建、LibreOffice 对 DOCX/WebP 的隔离转换、生产旧库升级、正式外部服务或双端联验。
+
 ## 管理端客户经营（2026-12-14，#105）
 
 基线 `678e31e16fabe417fa30da26dc36e9d922bc9dd4`。Windows、Java 21、V67、隔离 PostgreSQL/Redis/Neo4j、Spring API 18572、Vite 5192、Chrome；无生产数据，存储适配器使用本地目录。
@@ -183,6 +217,9 @@ V60 外部逐笔补记：同一隔离环境下上述四个后端测试类 43/43 
 非功能证据：访问安全由真实隔离后端测试验证隐藏字段不能搜索/筛选/导出、跨公司拒绝、审核差异裁剪（含联系人变更）和撤权后附件拒绝；可靠性由旧库升级、幂等重放、审批版本冲突与订单确认二次校验覆盖；窄屏可用性由 320/390px 浏览器布局、焦点和截图检查覆盖。Android 真机与正式通知通道、正式岗位与供应商实际文件样本以及大数据量性能指标仍待外部签收。
 
 ## 合同生命周期与非 CRM 后备审批（2026-12-11，Issue #130）
+
+2026-12-17 本地复核（仅 `pandora-local` 演示公司）：`scripts/test-backend.ps1 -Tests 'SignedOriginalIntegrationTest,AdminConsoleIntegrationTest,ContractIntakeIntegrationTest,ContractLifecycleIntegrationTest,HrContractIntegrationTest,OrganizationIntegrationTest'` 在隔离数据容器通过 55 项；Web `npm run build` 通过，`contracts-v4.spec.ts`、`workbench.spec.ts` 和 `login.spec.ts` 共 22 项桌面和移动端模拟接口测试通过。核对历史筛选、恢复启用材料校验、待确认用户的管理员查看及同版本下载。真实本机页面已验证会员侧栏金额与历史表、员工档案切换、待确认人员的草稿下载、3 份未签草稿、待归档空态及 9 页劳动合同翻页和专注阅读。转待签、选择待归档合同与上传签署件的前端测试为模拟接口，没有向日常库提交签署操作。数据库回读 23 人文件，20 份归档样本、3 份草稿，状态和入职日期未变；以上均不证明真实签署。日志见 `output/pandora-shad/contracts-v2/` 及其 `supplement/` 子目录，本地测试文件不提交。
+
 
 本批在 `main@d53df82`（PR #145 合并后）的 `feature/130-d06-closure` 上实现 V62/V63。环境为 Windows、Java 21、隔离 Docker PostgreSQL 16/Redis 7/Neo4j，空库迁移成功到 V63；证据位于忽略目录 `output/phase2-d/`。
 

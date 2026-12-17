@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -175,7 +176,7 @@ void main() {
             .radius,
         28,
       );
-      expect(find.byType(Checkbox), findsNothing);
+      expect(find.byType(PaperCheckMark), findsNothing);
       await t.tap(find.text('体验组'));
       await t.pumpAndSettle();
       expect(record, findsNothing);
@@ -266,7 +267,7 @@ void main() {
       final row = find.byKey(const ValueKey('picker-person-self'));
       final tile = t.widget<ListTile>(row);
       expect(tile.leading, isA<ProtectedAvatar>());
-      expect(tile.trailing, isA<Checkbox>());
+      expect(tile.trailing, isA<PaperCheckMark>());
       final avatar = find.descendant(
         of: row,
         matching: find.byType(ProtectedAvatar),
@@ -276,6 +277,10 @@ void main() {
       await t.tap(row);
       await t.pumpAndSettle();
       expect(t.widget<ListTile>(row).selected, isTrue);
+      expect(
+        (t.widget<ListTile>(row).trailing as PaperCheckMark).checked,
+        isTrue,
+      );
       expect(
         find.byKey(const ValueKey('picker-selected-self')),
         findsOneWidget,

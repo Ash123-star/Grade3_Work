@@ -26,19 +26,12 @@ public class CustomerProgressAttachmentAccess implements CustomerProgressFileAcc
             if(!CustomerSharing.canReadAll(a)&&!files.mayReadPending(a,attachment))throw ApiError.notFound();
             return;
         }
-        if(files.participationBound(a.company(),attachment)) {
-            var participation=files.participation(a,attachment);
-            if(CustomerSharing.founder(a))return;
-            if(!a.admin()&&!Boolean.TRUE.equals(participation.get("involved")))throw ApiError.notFound();
-            if(sharing.grants(a,Db.str(participation,"customer_id")).stream().noneMatch(CustomerSharing::allowsFollowup))
-                throw ApiError.notFound();
-            return;
-        }
+        if(files.participationBound(a.company(),attachment))throw ApiError.notFound();
         var progress=files.progress(a,attachment);
         if(CustomerSharing.canReadAll(a)) return;
         var grants=sharing.readable(a,Db.str(progress,"customer_id"));
         if(!grants.contains("collection:progress")&&!grants.contains("progress:"+progress.get("id"))
-                &&!(a.id().equals(progress.get("actor_id"))&&sharing.legacyAccess(a,Db.str(progress,"customer_id"))))
+                &&!(a.id().equals(progress.get("actor_id"))&&grants.contains("collection:followup")))
             throw ApiError.notFound();
     }
 }

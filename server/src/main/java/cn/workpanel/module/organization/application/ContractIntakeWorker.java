@@ -57,10 +57,15 @@ public class ContractIntakeWorker {
     }
     private void process(Job job,Map<String,Object> parsed){
         var actor=job.actor();
+        var locations=new ArrayList<Map<String,String>>();
         var text=new StringJoiner("\n");var stats=new DoubleSummaryStatistics();
         for(Object item:(List<?>)parsed.get("parts"))if(item instanceof Map<?,?> part){
             if(!Boolean.TRUE.equals(part.get("unverifiable"))||part.containsKey("confidence"))
-                text.add(Objects.toString(part.get("text"),""));
+            {
+                String fragment=Objects.toString(part.get("text"),"");
+                text.add(fragment);
+                locations.add(Map.of("text",fragment,"locator",Objects.toString(part.get("locator"),"")));
+            }
             if(part.get("confidence") instanceof Number score)stats.accept(score.doubleValue());
         }
         String source=text.toString().replace("\0","").strip();
@@ -73,6 +78,15 @@ public class ContractIntakeWorker {
             if(verified==null)reason="未找到有原文依据的员工合同信息";
         }
         access.require(actor);
+        if(verified!=null){
+            var evidenceLocations=new LinkedHashMap<String,List<String>>();
+            verified.quotes().forEach((field,quote)->{
+                var matches=locations.stream().filter(part->part.get("text").contains(quote))
+                    .map(part->part.get("locator")).filter(l->!l.isBlank()).distinct().limit(20).toList();
+                if(!matches.isEmpty())evidenceLocations.put(field,matches);
+            });
+            verified.fields().put("evidenceLocations",evidenceLocations);
+        }
         String excerpt=verified==null?null:source.substring(0,Math.min(4000,source.length()));
         repo.finish(job,verified==null?"IGNORED":"VALID",reason,excerpt,stats.getCount()>0?stats.getAverage():null,verified);
     }

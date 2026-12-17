@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/shared/widgets/cute_components.dart';
@@ -266,7 +267,7 @@ class _ManagementPageState extends ConsumerState<ManagementPage> {
       key: ValueKey('$label:$value:${options.map((e) => e.$1).join(',')}'),
       initialValue: options.any((e) => e.$1 == value) ? value : null,
       isExpanded: true,
-      decoration: InputDecoration(labelText: label),
+      decoration: PaperInput(labelText: label),
       items: [
         for (final o in options)
           DropdownMenuItem(value: o.$1, child: Text(o.$2)),
@@ -386,7 +387,7 @@ class _ManagementPageState extends ConsumerState<ManagementPage> {
                     TextFormField(
                       controller: name,
                       enabled: !busy && !submitted,
-                      decoration: const InputDecoration(labelText: '名称'),
+                      decoration: const PaperInput(labelText: '名称'),
                       validator: (v) =>
                           v == null || v.trim().isEmpty ? '请输入组织名称' : null,
                     ),
@@ -526,7 +527,7 @@ class _ManagementPageState extends ConsumerState<ManagementPage> {
                       enabled: !busy && !submitted,
                       minLines: 3,
                       maxLines: 6,
-                      decoration: const InputDecoration(labelText: '说明原因与影响'),
+                      decoration: const PaperInput(labelText: '说明原因与影响'),
                       validator: (v) =>
                           v == null || v.trim().isEmpty ? '请填写变更理由' : null,
                     ),

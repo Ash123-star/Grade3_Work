@@ -50,6 +50,7 @@ app:
     role-name: ${OSS_ROLE_NAME:}
   generated-file-hours: ${GENERATED_FILE_HOURS:24}
   admin-account: ${ADMIN_ACCOUNT:}
+  web-admin-account: ${WEB_ADMIN_ACCOUNT:${app.admin-account}}
   admin-password: ${ADMIN_PASSWORD:}
   admin-phone: ${ADMIN_PHONE:}
   cors-origins: ${CORS_ORIGINS:http://localhost:5173}

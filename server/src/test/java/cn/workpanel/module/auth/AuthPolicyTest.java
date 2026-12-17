@@ -27,9 +27,4 @@ class AuthPolicyTest {
         assertThrows(ApiError.class, () -> AuthPolicy.password(Map.of("p", "short"), "p"));
         assertThrows(ApiError.class, () -> AuthPolicy.password(Map.of("p", 123), "p"));
     }
-    @Test void registrationRejectsBadAccountAndPhone() {
-        assertDoesNotThrow(() -> AuthPolicy.registration("lyb.test", "13800000009"));
-        assertThrows(ApiError.class, () -> AuthPolicy.registration("x", "13800000009"));
-        assertThrows(ApiError.class, () -> AuthPolicy.registration("valid", "123"));
-    }
 }

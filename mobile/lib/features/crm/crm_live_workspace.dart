@@ -1,3 +1,6 @@
+import 'package:pandora_mobile/shared/assets/generated_assets.dart'
+    show SunshineMascot;
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
@@ -54,6 +57,7 @@ class LiveCrmWorkspace extends ConsumerWidget {
       scope: _Scope(
         ref.watch(liveCrmApiProvider),
         epoch,
+        actorId: session.id,
         founder: session.role == UserRole.founder,
         administrator: session.administrator,
       ),
@@ -61,13 +65,21 @@ class LiveCrmWorkspace extends ConsumerWidget {
   }
 }
 
-class MyOfflineActivitiesPage extends ConsumerWidget {
+class MyOfflineActivitiesPage extends ConsumerStatefulWidget {
   const MyOfflineActivitiesPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyOfflineActivitiesPage> createState() =>
+      _LegacyActivityState();
+}
+
+class _LegacyActivityState extends ConsumerState<MyOfflineActivitiesPage> {
+  late final int initialEpoch = ref.read(sessionEpochProvider);
+  @override
+  Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     final epoch = ref.watch(sessionEpochProvider);
+    if (epoch != initialEpoch) return const _AccessDenied();
     if (AppConfig.mock) {
       return CrmFrame(
         title: '线下活动',
@@ -84,6 +96,7 @@ class MyOfflineActivitiesPage extends ConsumerWidget {
       _Scope(
         ref.watch(liveCrmApiProvider),
         epoch,
+        actorId: session.id,
         founder: session.role == UserRole.founder,
         administrator: session.administrator,
       ),
@@ -98,11 +111,13 @@ class _Scope {
   const _Scope(
     this.api,
     this.epoch, {
+    this.actorId = '',
     this.founder = false,
     this.administrator = false,
   });
   final LiveCrmApi api;
   final int epoch;
+  final String actorId;
   final bool founder, administrator;
   bool get managesDelivery => founder || administrator;
 
@@ -215,6 +230,7 @@ class _Paged extends StatefulWidget {
     required this.row,
     this.empty = '暂无记录',
     this.emptyWidget,
+    this.group,
     this.revision = 0,
     this.query,
   });
@@ -222,6 +238,7 @@ class _Paged extends StatefulWidget {
   final Widget Function(CrmRow row) row;
   final String empty;
   final Widget? emptyWidget;
+  final Widget Function(List<Widget>)? group;
   final int revision;
   final Object? query;
 
@@ -266,13 +283,18 @@ class _PagedState extends State<_Paged> {
     builder: (context, snapshot) {
       visibleRows = snapshot.data?.rows;
       if (snapshot.hasError) return _failure(snapshot.error, reload);
-      if (!snapshot.hasData) return const LinearProgressIndicator();
+      if (!snapshot.hasData) {
+        return const PaperFeedback(PaperState.loading, '正在加载…');
+      }
       final data = snapshot.requireData;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (data.rows.isEmpty) widget.emptyWidget ?? crmHint(widget.empty),
-          ...data.rows.map(widget.row),
+          if (widget.group != null && data.rows.isNotEmpty)
+            widget.group!(data.rows.map(widget.row).toList())
+          else
+            ...data.rows.map(widget.row),
           if (cursors.length > 1 || data.next != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -341,7 +363,7 @@ class _SearchState extends State<_Search> {
     textInputAction: TextInputAction.search,
     onSubmitted: (_) => submit(),
     onChanged: widget.live ? widget.onChanged : null,
-    decoration: InputDecoration(
+    decoration: PaperInput(
       labelText: widget.label,
       counterText: '',
       suffixIcon: IconButton(
@@ -349,7 +371,6 @@ class _SearchState extends State<_Search> {
         onPressed: submit,
         icon: const Icon(Icons.search),
       ),
-      border: const OutlineInputBorder(),
     ),
   );
 }
@@ -372,7 +393,7 @@ class _DirectoryState extends State<_Directory> {
     final selected = await crmSheet<Map<String, String>>(context, (context) {
       final fields = [
         ..._profileFields.where(
-          (f) => {'tier', 'source', 'lifecycleStage'}.contains(f.key),
+          (f) => {'source', 'lifecycleStage'}.contains(f.key),
         ),
         _ValueField(
           'tag',
@@ -402,24 +423,15 @@ class _DirectoryState extends State<_Directory> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final field in fields) ...[
-                PremiumDropdownField<String>(
-                  initialValue: values[field.key] ?? '',
-                  sheetTitle: field.label,
-                  decoration: InputDecoration(labelText: field.label),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('全部')),
-                    for (final entry in field.choices.entries)
-                      DropdownMenuItem(
-                        value: entry.key,
-                        child: Text(entry.value),
-                      ),
-                  ],
-                  onChanged: (value) =>
-                      update(() => values[field.key] = value ?? ''),
+                _CrmChoices(
+                  field,
+                  values[field.key] ?? '',
+                  (v) => update(() => values[field.key] = v),
+                  empty: '全部',
                 ),
                 crmGap,
               ],
-              if (widget.scope.managesDelivery) ...[
+              if (widget.scope.founder) ...[
                 CrmButton(
                   values.containsKey('ownerId') ? '负责人：$owner' : '选择跟进负责人',
                   () async {
@@ -452,11 +464,10 @@ class _DirectoryState extends State<_Directory> {
                 spacing: 6,
                 children: [
                   for (final days in ['', '7', '15', '30', '60'])
-                    ChoiceChip(
-                      label: Text(days.isEmpty ? '全部' : '$days天'),
-                      selected: (values['silentDays'] ?? '') == days,
-                      onSelected: (_) =>
-                          update(() => values['silentDays'] = days),
+                    PaperChip(
+                      days.isEmpty ? '全部' : '$days天',
+                      (values['silentDays'] ?? '') == days,
+                      () => update(() => values['silentDays'] = days),
                     ),
                 ],
               ),
@@ -500,7 +511,132 @@ class _DirectoryState extends State<_Directory> {
     };
   }
 
-  int view = 0, type = 0;
+  final quick = <int>{};
+  void toggle(int i) => setState(() {
+    if (!quick.remove(i)) {
+      if (i < 2) quick.remove(1 - i);
+      quick.add(i);
+    }
+  });
+  int queryEpoch = 0;
+  (int, int)? counts;
+  Future<CrmPage> directory(int cursor) async {
+    final ticket = ++queryEpoch;
+    final scope = widget.scope,
+        flags = {...quick},
+        args = {...filters},
+        q = search,
+        kind = ['', 'INDIVIDUAL', 'ENTERPRISE'][type];
+    Map<String, CrmRow> plans;
+    bool plansUnavailable = false;
+    try {
+      plans = await scope.api.myPlans();
+    } on ApiFailure catch (e) {
+      if (flags.any((i) => i == 0 || i == 1) ||
+          e.kind == FailureKind.unauthorized ||
+          e.kind == FailureKind.forbidden) {
+        rethrow;
+      }
+      plans = {};
+      plansUnavailable = true;
+    }
+    final today = _businessDay(DateTime.now());
+    if (mounted && ticket == queryEpoch) {
+      final updated = plansUnavailable
+          ? null
+          : (
+              plans.values
+                  .where((p) => _businessDay(p['nextFollowUpAt']) == today)
+                  .length,
+              plans.values.where((p) => p['overdue'] == true).length,
+            );
+      if (counts != updated) {
+        setState(() => counts = updated);
+      }
+    }
+    // Quick filters only inspect fields granted by the server. Keep the server
+    // cursor and skip empty slices, never mistake page one for the full list.
+    while (mounted && ticket == queryEpoch) {
+      final part = await scope.api.customersFiltered(cursor, q, kind, args);
+      final rows = <CrmRow>[];
+      for (final raw in part.rows) {
+        final plan = plans[crmValue(raw, 'id')],
+            next = DateTime.tryParse('${plan?['nextFollowUpAt']}');
+        final due = next == null ? '' : _businessDay(next),
+            late = plan?['overdue'] == true;
+        if (flags.contains(0) && due != today ||
+            flags.contains(1) && !late ||
+            flags.contains(2) && raw['member'] != true ||
+            flags.contains(3) &&
+                scope.founder &&
+                raw['createdBy'] != scope.actorId) {
+          continue;
+        }
+        if (flags.contains(3) && !scope.founder) {
+          // A plan is not an assignment. Read the server capability only when
+          // the directory projection omits the current list of owners.
+          final owners = raw['ownerIds'];
+          if (owners is List) {
+            if (!owners.contains(scope.actorId)) continue;
+          } else {
+            if (!mounted || ticket != queryEpoch) break;
+            final detail = await scope.api.customer(crmValue(raw, 'id'));
+            if (detail['canAppendProgress'] != true) continue;
+          }
+        }
+        rows.add({
+          ...raw,
+          if (next != null)
+            'dueLabel': late
+                ? '已逾期'
+                : due == today
+                ? '今日跟进'
+                : '${due.substring(5)} 跟进',
+          'late': late,
+          if (plansUnavailable) 'plansUnavailable': true,
+        });
+      }
+      if (rows.isNotEmpty || part.next == null) {
+        return (rows: rows, next: part.next);
+      }
+      cursor = part.next!;
+    }
+    return (rows: <CrmRow>[], next: null);
+  }
+
+  Future<void> sortBy() async {
+    final result = await paperSheet<String>(
+      context,
+      '排序方式',
+      (c) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (key, label) in [
+            ('updatedAt', '最近更新'),
+            ('lastFollowUpAt', '最近跟进'),
+          ])
+            PaperButton(
+              label,
+              () => Navigator.pop(c, key),
+              action: (filters['sort'] ?? 'updatedAt') == key
+                  ? PaperAction.primary
+                  : PaperAction.secondary,
+            ),
+        ],
+      ),
+    );
+    if (mounted && result != null) {
+      setState(() {
+        if (result == 'updatedAt') {
+          filters.remove('sort');
+        } else {
+          filters['sort'] = result;
+        }
+      });
+    }
+  }
+
+  int type = 0;
   String search = '';
   int revision = 0;
 
@@ -511,10 +647,11 @@ class _DirectoryState extends State<_Directory> {
     }),
   );
 
+  final createDraft = <String, dynamic>{};
   Future<void> addCustomer() async {
     final row = await widget.scope.open<CrmRow>(
       context,
-      _ProfileForm(widget.scope),
+      _ProfileForm(widget.scope, draft: createDraft, onTransfer: openTransfer),
     );
     if (!mounted || row == null) return;
     setState(() => revision++);
@@ -522,6 +659,10 @@ class _DirectoryState extends State<_Directory> {
   }
 
   Future<void> openTransfer() async {
+    if (quick.isNotEmpty && !widget.scope.founder) {
+      paperNotice(context, '导出不支持快捷筛选，请先取消快捷筛选。');
+      return;
+    }
     await widget.scope.open<bool>(
       context,
       _TransferPage(
@@ -529,6 +670,7 @@ class _DirectoryState extends State<_Directory> {
         search,
         ['', 'INDIVIDUAL', 'ENTERPRISE'][type],
         filters,
+        allowExport: quick.isEmpty,
       ),
     );
     if (mounted) setState(() => revision++);
@@ -536,56 +678,84 @@ class _DirectoryState extends State<_Directory> {
 
   @override
   Widget build(BuildContext context) {
-    final employee = view == 1;
     final scope = widget.scope;
     final hasActiveSearchOrFilter =
-        search.isNotEmpty || filters.isNotEmpty || (!employee && type != 0);
+        search.isNotEmpty ||
+        quick.isNotEmpty ||
+        filters.isNotEmpty ||
+        type != 0;
     return CrmFrame(
-      title: '客户手帐',
-      subtitle: '客户档案、会员与服务交付',
+      title: '客户目录',
+      subtitle: '',
+      trailing: const SunshineMascot(size: 48),
       backLabel: '返回公司',
       back: () => context.canPop() ? context.pop() : context.go('/view'),
       onRefresh: () async {
         await pageKey.currentState?.refresh();
       },
-      dock: employee
-          ? null
-          : _DirectoryDock(
-              founder: scope.founder,
-              onTransfer: openTransfer,
-              onPrimary: scope.founder
-                  ? addCustomer
-                  : () => scope.open<void>(context, _Discovery(scope)),
-            ),
+      dock: _DirectoryDock(
+        founder: scope.founder,
+        onTransfer: openTransfer,
+        onPrimary: scope.founder
+            ? addCustomer
+            : () => scope.open<void>(context, _Discovery(scope)),
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _DirectoryDeck(
-            showViewSwitch: scope.administrator || scope.founder,
-            view: view,
-            onViewChanged: (value) {
-              if (view != value) {
-                setState(() {
-                  view = value;
-                  search = '';
-                });
-              }
-            },
-            employee: employee,
             search: search,
             onSearchChanged: (s) => setState(() => search = s),
             filterCount: filters.length,
             onFilter: filter,
           ),
-          if (!employee) ...[
-            const SizedBox(height: 10),
-            _DirectoryTypeBar(
-              selected: type,
-              onSelected: (value) => setState(() => type = value),
-              sortLabel: filters['sort'] == 'lastFollowUpAt'
-                  ? '按最近跟进'
-                  : '按最近更新',
+          ...[
+            Row(
+              children: [
+                Expanded(
+                  child: PaperTabs(
+                    const ['全部', '个人', '企业'],
+                    type,
+                    (i) => setState(() => type = i),
+                  ),
+                ),
+                PaperTap(
+                  onTap: sortBy,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      crmText(
+                        filters['sort'] == 'lastFollowUpAt' ? '最近跟进' : '最近更新',
+                        12,
+                        color: CrmTone.muted,
+                      ),
+                      const Icon(Icons.expand_more, size: 17),
+                    ],
+                  ),
+                ),
+              ],
             ),
+            PaperRail([
+              for (final (i, label) in [
+                '今日跟进',
+                '已逾期',
+                if (scope.founder) '会员',
+                if (scope.founder) '我创建的' else '我负责的',
+              ].indexed)
+                PaperFilter(
+                  multiple: true,
+                  label: Wrap(
+                    spacing: 4,
+                    children: [
+                      Text(label),
+                      if (counts != null && i < 2)
+                        Text('${i == 0 ? counts!.$1 : counts!.$2}'),
+                    ],
+                  ),
+                  selected: quick.contains(!scope.founder && i == 2 ? 3 : i),
+                  onSelected: (_) => toggle(!scope.founder && i == 2 ? 3 : i),
+                ),
+            ]),
             if (filters.isNotEmpty) ...[
               const SizedBox(height: 8),
               _DirectoryActiveFilters(
@@ -594,48 +764,70 @@ class _DirectoryState extends State<_Directory> {
                 onRemove: (key) => setState(() {
                   filters = Map.of(filters)..remove(key);
                 }),
-                onClearAll: () => setState(() => filters = {}),
+                onClearAll: () => setState(() {
+                  filters = {};
+                  quick.clear();
+                }),
               ),
             ],
           ],
           const SizedBox(height: 10),
           _Paged(
             key: pageKey,
-            query: (view, type, search, jsonEncode(filters)),
-            revision: revision,
-            load: (cursor) => employee
-                ? scope.api.employees(cursor, search, activeOnly: false)
-                : scope.api.customersFiltered(
-                    cursor,
-                    search,
-                    ['', 'INDIVIDUAL', 'ENTERPRISE'][type],
-                    filters,
+            query: (type, search, jsonEncode(filters), quick.join(',')),
+            group: (children) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (pageKey
+                        .currentState
+                        ?.visibleRows
+                        ?.firstOrNull?['plansUnavailable'] ==
+                    true)
+                  crmHint('跟进计划未加载，下拉可重试。'),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: crmSmall(
+                          '${scope.founder ? '可见' : '已授权'} · 本页 ${children.length} 位客户',
+                        ),
+                      ),
+                      crmSmall('更新 / 跟进'),
+                    ],
                   ),
-            empty: employee
-                ? '暂无匹配员工'
-                : scope.founder
-                ? '暂无匹配客户'
-                : '暂无已分享的客户资料，可联系创始人分享',
+                ),
+                PaperCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    children: [
+                      for (final (i, child) in children.indexed) ...[
+                        if (i > 0)
+                          const Divider(color: PaperTokens.edge, height: 1),
+                        child,
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            revision: revision,
+            load: directory,
+            empty: scope.founder ? '暂无匹配客户' : '暂无已分享的客户资料，可联系创始人分享',
             emptyWidget: _DirectoryEmpty(
-              employee: employee,
               founder: scope.founder,
               hasCriteria: hasActiveSearchOrFilter,
               onClear: () => setState(() {
                 search = '';
                 filters = {};
+                quick.clear();
                 type = 0;
               }),
             ),
-            row: (row) => employee
-                ? _DirectoryEmployeeCard(
-                    row: row,
-                    onTap: () =>
-                        scope.open<void>(context, _Records(scope, row)),
-                  )
-                : _DirectoryCustomerCard(
-                    row: row,
-                    onTap: () => openCustomer(row),
-                  ),
+            row: (row) => _DirectoryCustomerCard(
+              row: row,
+              onTap: () => openCustomer(row),
+            ),
           ),
         ],
       ),
@@ -645,19 +837,14 @@ class _DirectoryState extends State<_Directory> {
 
 class _DirectoryDeck extends StatefulWidget {
   const _DirectoryDeck({
-    required this.showViewSwitch,
-    required this.view,
-    required this.onViewChanged,
-    required this.employee,
     required this.search,
     required this.onSearchChanged,
     required this.filterCount,
     required this.onFilter,
   });
-  final bool showViewSwitch, employee;
-  final int view, filterCount;
+  final int filterCount;
   final String search;
-  final ValueChanged<int> onViewChanged;
+
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onFilter;
 
@@ -672,10 +859,12 @@ class _DirectoryDeckState extends State<_DirectoryDeck> {
 
   @override
   void didUpdateWidget(covariant _DirectoryDeck oldWidget) {
+    if (oldWidget.search != widget.search) {
+      debounce?.cancel();
+    }
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.view != widget.view ||
-        (oldWidget.search != widget.search &&
-            controller.text.trim() != widget.search)) {
+    if ((oldWidget.search != widget.search &&
+        controller.text.trim() != widget.search)) {
       controller.value = TextEditingValue(
         text: widget.search,
         selection: TextSelection.collapsed(offset: widget.search.length),
@@ -685,6 +874,7 @@ class _DirectoryDeckState extends State<_DirectoryDeck> {
 
   @override
   void dispose() {
+    debounce?.cancel();
     controller.dispose();
     super.dispose();
   }
@@ -695,322 +885,52 @@ class _DirectoryDeckState extends State<_DirectoryDeck> {
   }
 
   void clear() {
-    controller.clear();
+    debounce?.cancel();
+    setState(controller.clear);
     FocusScope.of(context).unfocus();
     widget.onSearchChanged('');
   }
 
-  Widget _filterButton({bool expanded = false}) {
-    final active = widget.filterCount > 0;
-    final button = TextButton(
-      onPressed: widget.onFilter,
-      style: TextButton.styleFrom(
-        foregroundColor: CrmTone.accent,
-        backgroundColor: active ? const Color(0xFFFFF0AC) : Colors.transparent,
-        minimumSize: const Size(48, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-      child: Row(
-        mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.tune_rounded, size: 16),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              '筛选客户',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: crmStyle(12.5, color: CrmTone.accent, bold: true),
-            ),
-          ),
-          if (active) ...[
-            const SizedBox(width: 5),
-            Container(
-              constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-              padding: const EdgeInsets.symmetric(horizontal: 5),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: CrmTone.accent,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: Text(
-                '${widget.filterCount}',
-                style: crmStyle(
-                  10.5,
-                  color: CrmTone.surface,
-                  bold: true,
-                  height: 1.2,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-    return expanded ? SizedBox(width: double.infinity, child: button) : button;
-  }
-
+  Timer? debounce;
   @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFFBF4DE), Color(0xFFF7EFDA)],
-        ),
-        border: Border.all(color: const Color(0xFFEADCB8)),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final stackFilter =
-              !widget.employee && constraints.maxWidth < 310 && textScale > 1.2;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.showViewSwitch) ...[
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: const Color(0x103D352B),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      for (final (index, label) in const [
-                        '客户目录',
-                        '员工视角',
-                      ].indexed) ...[
-                        if (index > 0) const SizedBox(width: 4),
-                        Expanded(
-                          child: Semantics(
-                            selected: widget.view == index,
-                            child: AnimatedContainer(
-                              duration: reduceMotion
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 180),
-                              curve: Curves.easeOutCubic,
-                              decoration: BoxDecoration(
-                                color: widget.view == index
-                                    ? CrmTone.surface
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(9),
-                                boxShadow: widget.view == index
-                                    ? const [
-                                        BoxShadow(
-                                          color: Color(0x1A5F471B),
-                                          blurRadius: 8,
-                                          offset: Offset(0, 2),
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: TextButton(
-                                onPressed: () => widget.onViewChanged(index),
-                                style: TextButton.styleFrom(
-                                  minimumSize: const Size(0, 44),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 4,
-                                  ),
-                                  foregroundColor: widget.view == index
-                                      ? CrmTone.ink
-                                      : CrmTone.muted,
-                                  backgroundColor: Colors.transparent,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(9),
-                                  ),
-                                ),
-                                child: crmText(
-                                  label,
-                                  13.5,
-                                  color: widget.view == index
-                                      ? CrmTone.ink
-                                      : CrmTone.muted,
-                                  bold: widget.view == index,
-                                  align: TextAlign.center,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 9),
-              ],
-              Container(
-                decoration: BoxDecoration(
-                  color: CrmTone.surface,
-                  border: Border.all(color: const Color(0xFFE6DAB9)),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: '搜索',
-                      onPressed: submit,
-                      constraints: const BoxConstraints(
-                        minWidth: 40,
-                        minHeight: 44,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(
-                        Icons.search_rounded,
-                        size: 20,
-                        color: CrmTone.muted,
-                      ),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: controller,
-                        maxLength: 100,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (_) => submit(),
-                        style: crmStyle(14),
-                        decoration: InputDecoration(
-                          hintText: widget.employee ? '搜索员工' : '搜索客户',
-                          hintStyle: crmStyle(14, color: CrmTone.muted),
-                          counterText: '',
-                          filled: false,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 11,
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                        ),
-                      ),
-                    ),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: controller,
-                      builder: (_, value, _) => value.text.isEmpty
-                          ? const SizedBox.shrink()
-                          : IconButton(
-                              tooltip: '清空搜索',
-                              onPressed: clear,
-                              constraints: const BoxConstraints(
-                                minWidth: 36,
-                                minHeight: 44,
-                              ),
-                              padding: EdgeInsets.zero,
-                              icon: const Icon(
-                                Icons.cancel_rounded,
-                                size: 18,
-                                color: CrmTone.muted,
-                              ),
-                            ),
-                    ),
-                    if (!widget.employee && !stackFilter) ...[
-                      Container(width: 1, height: 22, color: CrmTone.line),
-                      const SizedBox(width: 2),
-                      _filterButton(),
-                    ],
-                  ],
-                ),
-              ),
-              if (stackFilter) ...[
-                const SizedBox(height: 8),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: CrmTone.surface,
-                    border: Border.all(color: const Color(0xFFE6DAB9)),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: _filterButton(expanded: true),
-                ),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _DirectoryTypeBar extends StatelessWidget {
-  const _DirectoryTypeBar({
-    required this.selected,
-    required this.onSelected,
-    required this.sortLabel,
-  });
-  final int selected;
-  final ValueChanged<int> onSelected;
-  final String sortLabel;
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    alignment: WrapAlignment.spaceBetween,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: 8,
-    runSpacing: 6,
+  Widget build(BuildContext context) => Row(
     children: [
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final (index, label) in const ['全部', '个人', '企业'].indexed)
-            Semantics(
-              selected: index == selected,
-              child: Material(
-                color: index == selected
-                    ? const Color(0xFFFFF0AC)
-                    : CrmTone.chips,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(999),
-                  side: BorderSide(
-                    color: index == selected
-                        ? const Color(0xFFE5CA68)
-                        : Colors.transparent,
+      Expanded(
+        child: PaperField(
+          '',
+          controller,
+          hint: '搜索客户名称',
+          search: true,
+          onSubmitted: (_) => submit(),
+          onChanged: (v) {
+            setState(() {});
+            debounce?.cancel();
+            debounce = Timer(const Duration(milliseconds: 280), () {
+              if (mounted) widget.onSearchChanged(controller.text.trim());
+            });
+          },
+          suffix: controller.text.isEmpty
+              ? null
+              : PaperTap(
+                  onTap: clear,
+                  label: '清空搜索',
+                  child: const Center(
+                    widthFactor: 1,
+                    child: PaperIcon(PaperGlyph.close, size: 18),
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => onSelected(index),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 52,
-                      minHeight: 38,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 7,
-                      ),
-                      child: Center(
-                        widthFactor: 1,
-                        child: crmText(
-                          label,
-                          13,
-                          color: index == selected
-                              ? CrmTone.ink
-                              : CrmTone.muted,
-                          bold: index == selected,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+        ),
       ),
-      Padding(
-        padding: const EdgeInsets.only(right: 2),
-        child: crmText(sortLabel, 11.5, color: CrmTone.muted),
-      ),
+      ...[
+        const SizedBox(width: 10),
+        PaperButton(
+          widget.filterCount == 0 ? '筛选' : '筛选 · ${widget.filterCount}',
+          widget.onFilter,
+          action: PaperAction.secondary,
+          height: 48,
+          size: 14,
+        ),
+      ],
     ],
   );
 }
@@ -1035,7 +955,6 @@ class _DirectoryActiveFilters extends StatelessWidget {
       'sort': const {'updatedAt': '最近更新', 'lastFollowUpAt': '最近跟进'},
     };
     return switch (key) {
-      'tier' => '等级: ${choices[key]?[value] ?? value}',
       'source' => '来源: ${choices[key]?[value] ?? value}',
       'lifecycleStage' => '阶段: ${choices[key]?[value] ?? value}',
       'tag' => '标签: #$value',
@@ -1054,21 +973,13 @@ class _DirectoryActiveFilters extends StatelessWidget {
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       for (final entry in filters.entries)
-        InputChip(
-          label: Text(
+        Semantics(
+          label: '移除筛选',
+          child: PaperChip(
             _labelFor(entry.key, entry.value),
-            style: crmStyle(11.5, color: CrmTone.accent, bold: true),
+            true,
+            () => onRemove(entry.key),
           ),
-          backgroundColor: const Color(0xFFFFF3C2),
-          side: const BorderSide(color: Color(0xFFEAD486)),
-          deleteIcon: const Icon(
-            Icons.close_rounded,
-            size: 14,
-            color: CrmTone.accent,
-          ),
-          onDeleted: () => onRemove(entry.key),
-          visualDensity: VisualDensity.compact,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       CrmButton('清除筛选', onClearAll, plain: true, height: 36, size: 12.5),
     ],
@@ -1080,329 +991,79 @@ class _DirectoryCustomerCard extends StatelessWidget {
   final CrmRow row;
   final VoidCallback onTap;
 
-  static const _stageLabels = {
-    'LEAD': '线索',
-    'PROSPECT': '潜客',
-    'ACTIVE_CUSTOMER': '活跃客户',
-    'AT_RISK': '流失风险',
-    'ARCHIVED': '归档',
-  };
-
-  (String, bool)? _followUpHint() {
-    final raw = crmValue(row, 'lastFollowUpAt');
-    if (raw.isEmpty) return null;
-    final parsed = DateTime.tryParse(raw);
-    if (parsed == null) return null;
-    final days = DateTime.now().toUtc().difference(parsed.toUtc()).inDays;
-    if (days <= 0) return ('今天跟进', false);
-    if (days >= 30) return ('$days天未跟进', true);
-    return ('$days天前跟进', false);
-  }
-
-  Color _ribbonColor(bool partial, bool enterprise) {
-    if (partial || row['status'] == 'ARCHIVED') return const Color(0xFFD6CCB6);
-    if (row['lifecycleStage'] == 'AT_RISK') return const Color(0xFFD6766C);
-    final tier = crmValue(row, 'tier');
-    if (tier == 'VIP') return CrmTone.yellow;
-    return enterprise ? const Color(0xFF7F9DB8) : const Color(0xFF75A887);
-  }
-
-  Widget _tierPill(String code) {
-    final label = _tierLabels[code];
-    if (label == null) return const SizedBox.shrink();
-    final (bg, fg) = switch (code) {
-      'VIP' => (CrmTone.yellow, CrmTone.ink),
-      _ => (CrmTone.chips, CrmTone.muted),
-    };
-    return _ledgerPill(label, bg, fg);
-  }
-
-  Widget? _stagePill() {
-    final stage = crmValue(row, 'lifecycleStage');
-    final label = _stageLabels[stage];
-    if (label != null) {
-      final (bg, fg) = switch (stage) {
-        'ACTIVE_CUSTOMER' => (const Color(0xFFEAF4ED), CrmTone.green),
-        'AT_RISK' => (const Color(0xFFFBECE7), CrmTone.red),
-        'PROSPECT' => (const Color(0xFFEDF2F7), const Color(0xFF415A70)),
-        _ => (CrmTone.chips, CrmTone.muted),
-      };
-      return _ledgerPill(label, bg, fg);
-    }
-    if (row['status'] == 'ARCHIVED') {
-      return _ledgerPill('归档', CrmTone.chips, CrmTone.muted);
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final partial = !row.containsKey('kind');
-    final enterprise = row['kind'] == 'ENTERPRISE';
-    final name = crmValue(row, 'name').isEmpty
-        ? '已分享客户资料'
-        : crmValue(row, 'name');
-    final industry = crmValue(row, 'industry');
-    final phone = crmValue(row, 'phone');
-    final owner = crmValue(row, 'ownerName');
-    final tier = crmValue(row, 'tier');
-    final tags = row['tags'] is List
-        ? (row['tags'] as List)
-              .whereType<String>()
-              .where((t) => t.isNotEmpty)
-              .toList()
-        : const <String>[];
-    final followUp = _followUpHint();
+    final name = _shown(row, 'name', '已分享客户资料'),
+        org = row['kind'] == 'ENTERPRISE',
+        partial = !row.containsKey('kind'),
+        industry = crmValue(row, 'industry'),
+        due = crmValue(row, 'dueLabel');
+    final stamp = DateTime.tryParse('${row['updatedAt']}');
+    final day = stamp == null ? '' : _businessDay(stamp);
+    final personal = [
+      for (final k in ['employer', 'jobTitle'])
+        if (crmValue(row, k).isNotEmpty) crmValue(row, k),
+    ];
     final subtitle = partial
         ? '仅显示已分享的内容'
-        : enterprise
-        ? (industry.isEmpty ? '企业客户' : '企业客户 · $industry')
-        : (phone.isEmpty ? '个人客户' : '个人客户 · $phone');
-    final stageBadge = partial
-        ? _ledgerPill('部分授权', CrmTone.chips, CrmTone.muted)
-        : _stagePill();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: CrmSurface(
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 5, color: _ribbonColor(partial, enterprise)),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    crmText(
-                                      name,
-                                      15.5,
-                                      bold: true,
-                                      height: 1.35,
-                                    ),
-                                    if (!partial && tier.isNotEmpty)
-                                      _tierPill(tier),
-                                  ],
-                                ),
-                                const SizedBox(height: 3),
-                                crmText(
-                                  subtitle,
-                                  12,
-                                  color: CrmTone.muted,
-                                  height: 1.45,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (stageBadge != null) ...[
-                            const SizedBox(width: 8),
-                            stageBadge,
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 9),
-                      const Divider(height: 1, color: Color(0xFFEDE3CA)),
-                      const SizedBox(height: 8),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (partial && owner.isEmpty)
-                                  crmText('按条目授权可见', 11.5, color: CrmTone.muted)
-                                else ...[
-                                  if (owner.isNotEmpty)
-                                    crmText(
-                                      '负责: $owner',
-                                      11.5,
-                                      color: CrmTone.muted,
-                                    ),
-                                  if (followUp != null)
-                                    crmText(
-                                      owner.isNotEmpty
-                                          ? '· ${followUp.$1}'
-                                          : followUp.$1,
-                                      11.5,
-                                      color: followUp.$2
-                                          ? CrmTone.red
-                                          : CrmTone.muted,
-                                      bold: followUp.$2,
-                                    ),
-                                  if (tags.isNotEmpty)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFF6F1E4),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: crmText(
-                                        '#${tags.first}',
-                                        10.5,
-                                        color: CrmTone.muted,
-                                      ),
-                                    ),
-                                  if (owner.isEmpty &&
-                                      followUp == null &&
-                                      tags.isEmpty)
-                                    crmText(
-                                      '点击查看档案与交付',
-                                      11.5,
-                                      color: CrmTone.muted,
-                                    ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          crmText(
-                            '手帐 ›',
-                            11.5,
-                            color: CrmTone.accent,
-                            bold: true,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        onTap: onTap,
-        radius: 16,
-        padding: EdgeInsets.zero,
+        : org
+        ? '企业客户${industry.isEmpty ? '' : ' · $industry'}'
+        : personal.isNotEmpty
+        ? personal.join(' · ')
+        : [
+            '个人客户',
+            if (crmValue(row, 'ownerName').isNotEmpty)
+              crmValue(row, 'ownerName'),
+          ].join(' · ');
+    return PaperItem(
+      name,
+      subtitle,
+      onTap,
+      leading: PaperAvatar(
+        name,
+        organization: org,
+        tint: org
+            ? PaperTokens.mint
+            : PaperTokens.tints[crmValue(row, 'id').hashCode % 5],
+      ),
+      badge: row['member'] == true
+          ? const PaperBadge('会员')
+          : partial
+          ? const PaperBadge('部分授权')
+          : null,
+      trailing: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (stamp != null)
+            crmText(
+              day == _businessDay(DateTime.now()) ? '今天' : day.substring(5),
+              12,
+              color: CrmTone.muted,
+            ),
+          if (due.isNotEmpty && row['status'] != 'ARCHIVED')
+            crmText(
+              due,
+              12,
+              color: row['late'] == true ? CrmTone.red : CrmTone.green,
+            )
+          else if (row['status'] == 'ARCHIVED')
+            crmSmall('已归档')
+          else
+            const PaperIcon(PaperGlyph.arrow, size: 16),
+        ],
       ),
     );
   }
 }
-
-class _DirectoryEmployeeCard extends StatelessWidget {
-  const _DirectoryEmployeeCard({required this.row, required this.onTap});
-  final CrmRow row;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final disabled = row['status'] == 'DISABLED';
-    final name = crmValue(row, 'name').isEmpty
-        ? '未命名员工'
-        : crmValue(row, 'name');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: CrmSurface(
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                width: 5,
-                color: disabled
-                    ? const Color(0xFFD6CCB6)
-                    : const Color(0xFF75A887),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: crmText(
-                              name,
-                              15.5,
-                              bold: true,
-                              height: 1.35,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          _ledgerPill(
-                            disabled ? '已停用' : '在职',
-                            disabled ? CrmTone.chips : const Color(0xFFEAF4ED),
-                            disabled ? CrmTone.muted : CrmTone.green,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 9),
-                      const Divider(height: 1, color: Color(0xFFEDE3CA)),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: crmText(
-                              '负责与参与的线下业务',
-                              11.5,
-                              color: CrmTone.muted,
-                            ),
-                          ),
-                          crmText(
-                            '查看记录 ›',
-                            11.5,
-                            color: CrmTone.accent,
-                            bold: true,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        onTap: onTap,
-        radius: 16,
-        padding: EdgeInsets.zero,
-      ),
-    );
-  }
-}
-
-Widget _ledgerPill(String label, Color bg, Color fg) => Container(
-  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(7)),
-  child: Text(
-    label,
-    style: TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w700,
-      color: fg,
-      height: 1.3,
-    ),
-  ),
-);
 
 class _DirectoryEmpty extends StatelessWidget {
   const _DirectoryEmpty({
-    required this.employee,
     required this.founder,
     required this.hasCriteria,
     required this.onClear,
   });
-  final bool employee, founder, hasCriteria;
+  final bool founder, hasCriteria;
   final VoidCallback onClear;
 
   @override
@@ -1410,10 +1071,7 @@ class _DirectoryEmpty extends StatelessWidget {
     final String title;
     final String message;
     String? dockGuide;
-    if (employee) {
-      title = '暂无匹配员工';
-      message = hasCriteria ? '试试更换姓名关键词，或清空搜索条件。' : '当前暂无可查看的员工记录。';
-    } else if (hasCriteria) {
+    if (hasCriteria) {
       title = '没有找到匹配客户';
       message = '当前搜索或筛选条件没有命中客户，可清除筛选后查看全部。';
     } else if (founder) {
@@ -1464,7 +1122,7 @@ class _DirectoryEmpty extends StatelessWidget {
             SizedBox(
               width: 168,
               child: CrmButton(
-                employee ? '清空搜索' : '清除筛选',
+                '清除筛选',
                 onClear,
                 primary: true,
                 height: 44,
@@ -1517,108 +1175,32 @@ class _DirectoryDock extends StatelessWidget {
   final VoidCallback onTransfer, onPrimary;
 
   @override
-  Widget build(BuildContext context) {
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final hideIcons = constraints.maxWidth < 330 && textScale > 1.2;
-        final secondary = TextButton(
-          onPressed: onTransfer,
-          style: TextButton.styleFrom(
-            foregroundColor: CrmTone.ink,
-            backgroundColor: CrmTone.surface,
-            minimumSize: const Size(0, 48),
-            padding: EdgeInsets.symmetric(
-              horizontal: hideIcons ? 8 : 10,
-              vertical: 8,
-            ),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            side: const BorderSide(color: CrmTone.outline),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
+  Widget build(BuildContext context) => Row(
+    spacing: 8,
+    children: [
+      Expanded(
+        child: PaperButton(
+          founder ? '待审核' : '申请进度',
+          () => context.push('/me/reviews'),
+          action: PaperAction.secondary,
+          size: 14,
+        ),
+      ),
+      Expanded(
+        flex: 2,
+        child: PaperButton(founder ? '新增客户' : '申请访问客户', onPrimary),
+      ),
+      if (!founder)
+        PaperTap(
+          label: '导出可见客户',
+          onTap: onTransfer,
+          child: const Center(
+            widthFactor: 1,
+            child: Icon(Icons.import_export_rounded, size: 22),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (!hideIcons) ...[
-                Icon(
-                  founder ? Icons.swap_horiz_rounded : Icons.ios_share_rounded,
-                  size: 16,
-                  color: CrmTone.ink,
-                ),
-                const SizedBox(width: 5),
-              ],
-              Flexible(
-                child: Text(
-                  founder ? '导入 / 导出客户' : '导出可见客户',
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  style: crmStyle(13, bold: true, height: 1.25),
-                ),
-              ),
-            ],
-          ),
-        );
-        final primary = DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x24C79A00),
-                blurRadius: 8,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
-          child: TextButton(
-            onPressed: onPrimary,
-            style: TextButton.styleFrom(
-              foregroundColor: CrmTone.ink,
-              backgroundColor: CrmTone.yellow,
-              minimumSize: const Size(0, 48),
-              padding: EdgeInsets.symmetric(
-                horizontal: hideIcons ? 8 : 12,
-                vertical: 8,
-              ),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (!hideIcons) ...[
-                  Icon(
-                    founder ? Icons.add_rounded : Icons.vpn_key_outlined,
-                    size: 17,
-                    color: CrmTone.ink,
-                  ),
-                  const SizedBox(width: 5),
-                ],
-                Flexible(
-                  child: Text(
-                    founder ? '新增客户' : '申请访问客户',
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    style: crmStyle(13.5, bold: true, height: 1.25),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        return Row(
-          children: [
-            Expanded(flex: 100, child: secondary),
-            const SizedBox(width: 9),
-            Expanded(flex: 112, child: primary),
-          ],
-        );
-      },
-    );
-  }
+        ),
+    ],
+  );
 }
 
 class _Records extends StatefulWidget {
@@ -2166,11 +1748,7 @@ class _ChangeState extends State<_Change> {
           controller: controller,
           enabled: !busy,
           maxLength: max,
-          decoration: InputDecoration(
-            labelText: label,
-            counterText: '',
-            border: const OutlineInputBorder(),
-          ),
+          decoration: PaperInput(labelText: label, counterText: ''),
           validator: (value) => (value?.trim().isEmpty ?? true) ? '必填' : null,
         ),
       );
@@ -2245,14 +1823,14 @@ class _ChangeState extends State<_Change> {
               controller: location,
               enabled: !busy,
               maxLength: 500,
-              decoration: const InputDecoration(labelText: '地点（选填）'),
+              decoration: const PaperInput(labelText: '地点（选填）'),
             ),
             TextFormField(
               controller: outcome,
               enabled: !busy,
               maxLength: 4000,
               maxLines: 4,
-              decoration: const InputDecoration(labelText: '实际结果／说明（选填）'),
+              decoration: const PaperInput(labelText: '实际结果／说明（选填）'),
             ),
             input(reason, '申请理由', 500),
           ],
@@ -2432,11 +2010,20 @@ class _EmployeePickerState extends State<_EmployeePicker> {
               );
             }
             final checked = selected.containsKey(id);
-            return CheckboxListTile(
-              value: checked,
-              title: Text(crmValue(row, 'name')),
-              subtitle: Text(_position(row)),
-              onChanged: !checked && selected.length >= limit
+            return PaperFilter(
+              multiple: true,
+              selected: checked,
+              label: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(crmValue(row, 'name')),
+                  Text(
+                    _position(row),
+                    style: PaperTokens.text(12, false, PaperTokens.muted),
+                  ),
+                ],
+              ),
+              onSelected: !checked && selected.length >= limit
                   ? null
                   : (value) => setState(() {
                       if (value == true) {

@@ -41,16 +41,4 @@ class CustomerDraftTest {
         b.put("version",1);b.put("status","DELETED");
         assertEquals("INVALID_STATUS",assertThrows(ApiError.class,()->CustomerDraft.parse(b,true)).code);
     }
-    @Test void benefitRequiresValidWindowAndPositiveCap() {
-        var b=new HashMap<String,Object>(Map.of("kind","annual_card","name","2026演出年卡","validFrom","2026-01-01","validTo","2026-12-31","maxUses",10));
-        var d=BenefitDraft.parse(b);assertEquals("ANNUAL_CARD",d.kind());assertEquals(10,d.maxUses());
-        b.put("validTo","2025-12-31");assertEquals("INVALID_DATE_RANGE",assertThrows(ApiError.class,()->BenefitDraft.parse(b)).code);
-        b.put("validTo","2026-12-31");b.put("maxUses",0);assertEquals("INVALID_MAX_USES",assertThrows(ApiError.class,()->BenefitDraft.parse(b)).code);
-    }
-    @Test void membershipVersionZeroMeansCreate() {
-        var b=new HashMap<String,Object>(Map.of("mallMemberId","mall-1","level","金卡"));
-        var d=MembershipDraft.parse(b);assertEquals("ACTIVE",d.status());assertEquals(0,d.version());
-        b.put("version",3);assertEquals(3,MembershipDraft.parse(b).version());
-        b.put("version",-1);assertEquals("INVALID_VERSION",assertThrows(ApiError.class,()->MembershipDraft.parse(b)).code);
-    }
 }

@@ -21,8 +21,7 @@ public class CustomerFollowupRevision implements ReviewedRevisionApplication {
     public Set<String> kinds(){return Set.of("CUSTOMER_FOLLOWUP");}
 
     static boolean allowed(CustomerSharingRepository sharing,Actor a,String id){
-        return CustomerSharing.founder(a)||sharing.assigned(a,id)||sharing.legacyAccess(a,id)
-            ||sharing.editable(a,id).stream().anyMatch(CustomerSharing::allowsFollowup);
+        return CustomerSharing.founder(a)||sharing.assigned(a,id);
     }
 
     @Override @Transactional(propagation=Propagation.MANDATORY)
@@ -35,6 +34,8 @@ public class CustomerFollowupRevision implements ReviewedRevisionApplication {
         var saved=customers.addProgress(a,id,Db.required(candidate,"stage"),Db.str(candidate,"note"),
             Db.required(candidate,"followUpType"),next,review,approver.userId());
         String progress=Db.str(saved,"id");
+        var details=candidate.get("details") instanceof Map<?,?> map?map:Map.of();
+        sharing.publishDetails(a,id,progress,review,details);
         files.transfer(a,review,progress,CustomerSharing.attachments(candidate.get("attachmentIds")));
         customers.audit(a,"CUSTOMER_PROGRESS_ADDED",progress,null,saved,reason);
     }

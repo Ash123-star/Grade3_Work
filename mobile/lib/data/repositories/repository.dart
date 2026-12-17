@@ -93,7 +93,6 @@ class HttpRepository implements Repository {
             final failure = ApiFailure.fromDio(error);
             final public = [
               '/auth/login',
-              '/auth/register',
               '/auth/departments',
             ].contains(error.requestOptions.path);
             if (!public &&
@@ -1175,13 +1174,6 @@ class HttpRepository implements Repository {
       if (resource == 'auth') {
         final body = switch (command.action) {
           'login' => {'account': v['账号'], 'password': v['密码']},
-          'register' => {
-            'account': v['账号'],
-            'password': v['密码'],
-            'phone': v['手机号'],
-            'name': v['姓名'] ?? v['账号'],
-            'departmentId': v['departmentId'] ?? v['部门'],
-          },
           'password' => {'oldPassword': v['原密码'], 'newPassword': v['新密码']},
           'logout' => null,
           _ => throw const ApiFailure(FailureKind.unavailable, '后端未提供该认证操作'),

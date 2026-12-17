@@ -15,6 +15,9 @@ public final class SpreadsheetFiles {
     public record File(String filename,String contentType,byte[] bytes) {}
     private SpreadsheetFiles() {}
     public static File write(String name,String format,List<String> headers,List<List<String>> rows) {
+        return write(name,format,headers,rows,"资料");
+    }
+    public static File write(String name,String format,List<String> headers,List<List<String>> rows,String sheetName) {
         if(!Set.of("csv","xlsx").contains(format)) throw ApiError.bad("INVALID_FORMAT","请选择Excel或CSV");
         try {
             if(format.equals("csv")) {
@@ -33,7 +36,7 @@ public final class SpreadsheetFiles {
                 return new File(name+".csv","text/csv;charset=UTF-8",text.toString().getBytes(StandardCharsets.UTF_8));
             }
             try(var workbook=new XSSFWorkbook();var bytes=new ByteArrayOutputStream()) {
-                var sheet=workbook.createSheet("资料");
+                var sheet=workbook.createSheet(sheetName);
                 var style=workbook.createCellStyle();style.setDataFormat(workbook.createDataFormat().getFormat("@"));
                 for(int i=0;i<headers.size();i++){sheet.setColumnWidth(i,Math.min(50,Math.max(18,headers.get(i).length()*3))*256);sheet.setDefaultColumnStyle(i,style);}
                 var all=new ArrayList<List<String>>();all.add(headers);all.addAll(rows);
@@ -75,12 +78,20 @@ public final class SpreadsheetFiles {
                 }
             }
             try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+                if(workbook.getNumberOfSheets()==0)throw ApiError.bad("INVALID_IMPORT_FILE","缺少工作表");
                 var sheet=workbook.getSheetAt(0);
                 if(sheetName!=null&&(workbook.getNumberOfSheets()!=1||!sheetName.equals(sheet.getSheetName())))
                     throw ApiError.bad("INVALID_IMPORT_FILE","请仅保留工作表："+sheetName);
-                if(sheet.getLastRowNum()>500) throw ApiError.bad("IMPORT_LIMIT","每批最多500条记录");
+                if(sheetName!=null&&!workbook.getExternalLinksTable().isEmpty())throw ApiError.bad("INVALID_IMPORT_FILE","请移除外部链接");
+                int last=sheet.getLastRowNum();
+                if(last>500) {
+                    last=0;
+                    for(var row:sheet)for(var cell:row)if(cell.getCellType()!=CellType.BLANK &&
+                            (cell.getCellType()!=CellType.STRING||!cell.getStringCellValue().isBlank()))last=Math.max(last,row.getRowNum());
+                    if(last>500)throw ApiError.bad("IMPORT_LIMIT","每批最多500条记录");
+                }
                 var result=new ArrayList<List<String>>();var formatter=new DataFormatter(Locale.ROOT);
-                for(int r=0;r<=sheet.getLastRowNum();r++) {
+                for(int r=0;r<=last;r++) {
                     var source=sheet.getRow(r);var row=new ArrayList<String>();
                     int columns=source==null?0:source.getLastCellNum();
                     if(columns>MAX_COLUMNS) {

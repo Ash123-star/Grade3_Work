@@ -1,19 +1,19 @@
 ## MODIFIED Requirements
 
 ### Requirement: Authentication and organization scope
-服务端 SHALL 注册仅员工、拒绝角色注入、校验唯一手机号并等待归属确认；初始化管理员无默认密码且首次改密。每次读取、修改、导出和 AI 请求 SHALL 校验公司与当前组织范围。认证和组织故事 MUST 以 MVP 分工为范围，覆盖注册、登录、改密、登出、会话失效、组织维护及五角色权限；待确认账号不得读取公司业务数据。
+服务端 SHALL 关闭公开注册，按合同归档入职和唯一管理员要求开通账号。初始化管理员无默认密码、首次改密。每次访问 MUST 校验公司、角色和实时授权，覆盖查询、导出和 AI。
 
 #### Scenario: Pending user and forged role
 - **WHEN** 注册指定管理员或待确认用户读取业务
-- **THEN** 请求被拒绝，普通合法注册保持待确认员工。
+- **THEN** 均拒绝，历史待确认账号不得自动启用。
 
 #### Scenario: Transfer or disable
-- **WHEN** 审核通过调岗或停用
+- **WHEN** 员工调岗或停用生效
 - **THEN** 既有会话下一次请求应用新范围或被拒绝。
 
-#### Scenario: Valid registration and invalid inputs
-- **WHEN** 提交有效员工注册或非法手机号、重复账号/手机号、无效部门
-- **THEN** 合法注册创建待确认员工；无效输入被明确拒绝且不留下部分账号或归属记录。
+#### Scenario: Authorised provisioning
+- **WHEN** 指定管理员核实归档证据并提交完整资料，或遇到重复身份
+- **THEN** 成功时原子入职；无效输入和重复身份不产生部分账号。
 
 #### Scenario: Initial password and logout
 - **WHEN** 初始管理员尚未改密或用户注销当前会话
@@ -24,10 +24,10 @@
 - **THEN** 服务端一致拒绝，不能通过伪造 companyId、departmentId、teamId 或请求角色扩大范围。
 
 ### Requirement: Candidate revisions and independent review
-关键修改 SHALL 保持旧版直到团队、部门、公司复核完成，禁止自审、要求驳回原因和版本校验，记录审计。任务复核策略 SHALL 允许管理员申请配置团队及部门复核层级，策略自身通过独立审核后生效且不能关闭公司独立复核。员工复核职责申请 SHALL 由独立管理员审批且不改变员工角色或业务读取范围。审核故事优先级为 MVP，范围为 B 的审核编排与组织变更应用，任务和日报规则由所属模块提供。
+系统 SHALL 按 multi-founder-review 区分 CRM 创建人和非 CRM 直属单级审核；保留明确的非 CRM 后备和创始人权限内免审。禁止自审，驳回须说明理由，审核复验实时关系和版本，记录审计并保持旧值直到生效。管理员入职、员工维护和公司事项不走业务审批。
 
 #### Scenario: No independent reviewer
-- **WHEN** 无独立公司复核人提交正式修改
+- **WHEN** 无有效业务审核人
 - **THEN** 修改保持待审且旧值仍生效。
 
 #### Scenario: Conflict and self review
@@ -35,12 +35,12 @@
 - **THEN** 拒绝请求且不覆盖生效内容。
 
 #### Scenario: Review policy change
-- **WHEN** 管理员申请变更任务复核层级
-- **THEN** 旧策略继续生效直到独立审核通过，新策略仍要求公司独立复核。
+- **WHEN** 尝试恢复旧多级审核策略
+- **THEN** 不得绕开客户创建人和非 CRM 单级规则。
 
 #### Scenario: Approved and rejected revision
-- **WHEN** 独立审核人完成全部层级通过或填写原因后驳回
-- **THEN** 全部通过后才原子更新生效版本；驳回保留旧值；两种结果都记录申请人、处理人、时间及修改前后内容。
+- **WHEN** 有权人员批准或填写原因后驳回
+- **THEN** 通过后才原子生效；驳回保留旧值；两种结果都记录人员、时间与差异。
 
 #### Scenario: Unauthorized or invalid decision
 - **WHEN** 非当前有资格审核人处理申请、驳回原因空白、处理已结束申请或提交无效决定
@@ -71,7 +71,7 @@
 组织维护 SHALL 校验同公司部门与团队归属、五角色合法性、负责人配置、有效账号状态及汇报关系无环；禁止删除或停用最后一位有效管理员。此 MVP 故事范围为现有公司中的组织维护，不包含新公司开户；组织读取 SHALL 保持当前批准的数据范围，不因重构扩大授权。
 
 #### Scenario: Valid organization revision
-- **WHEN** 管理员申请合法调岗、账号状态或汇报关系变更并经独立审核通过
+- **WHEN** 指定管理员提交合法调岗、状态或汇报变更并写审计
 - **THEN** 新关系与版本一致生效，下一次请求按新范围授权，历史日志和任务仍保留。
 
 #### Scenario: Invalid hierarchy or administrator removal
@@ -83,10 +83,10 @@
 - **THEN** 通过明确分页或完整树契约可访问所有获授权结果，不静默截断，不包含范围外人员或不该暴露的认证字段。
 
 ### Requirement: Member B backend acceptance evidence
-成员 B 后端交付 MUST 提供注册登录、待确认越权、组织隔离、审核通过/驳回、自审拒绝、版本冲突的真实运行证据；核心规则包含正常、边界、异常单元测试，至少一条认证至审核生效的真实数据库集成链路。安全隔离和响应性能分别验证，未实现或未验证项必须如实保留。
+成员 B 后端交付 MUST 提供关闭注册、入职登录、待确认越权、组织隔离、审核通过/驳回、自审拒绝、版本冲突的真实运行证据；核心规则包含正常、边界、异常单元测试，至少一条认证至审核生效的真实数据库集成链路。安全隔离和响应性能分别验证，未实现或未验证项必须如实保留。
 
 #### Scenario: End to end verification
-- **WHEN** 执行注册、登录、管理员发起归属确认、独立审核通过、组织候选修改和最终生效链路
+- **WHEN** 执行归档入职、登录、组织维护、客户提审和创建人批准链路
 - **THEN** 接口返回与数据库状态一致，旧值在通过前有效，审计可追溯，越权及自审请求无法写入。
 
 #### Scenario: Incomplete regression or mock only evidence

@@ -1,16 +1,37 @@
 ## ADDED Requirements
 
-### Requirement: Database-backed task label selection
-P0：任务创建与含标签的编辑表单 SHALL 从当前认证Repository的task-labels资源读取选项，显示返回名称与颜色并提交真实labelId，与任务管理表的数据来源一致。真实模式 MUST 不使用固定ID/名称/颜色选项。
+### Requirement: 创始人维护任务标签
 
-#### Scenario: Custom database label
-- **WHEN** 服务端返回前端未知的有效标签ID、名称及颜色
-- **THEN** SHALL 可选择并按真实ID提交任务，名称与任务列表返回的label一致
+P0。创始人 SHALL 能输入名称并自选颜色，任务表单从可见有效目录选择零个或多个标签，使用真实 ID。
 
-#### Scenario: Unavailable or empty catalog
-- **WHEN** 标签仍加载、加载失败或没有有效标签
-- **THEN** MUST 显示对应状态并阻止无效提交，失败时允许重试，不回退演示选项
+#### Scenario: 选择和回显
+- **WHEN** 创始人新增自选色标签，授权用户创建任务
+- **THEN** 选择器、详情和列表一致回显原色和名称。
 
-#### Scenario: Historical disabled label
-- **WHEN** 编辑任务原标签已停用或不可选
-- **THEN** SHALL 显示原名称作为历史信息并要求重新选择有效标签，不能直接提交失效ID
+#### Scenario: 非法选择
+- **WHEN** 普通员工新建标签或提交停用、跨公司标签
+- **THEN** 拒绝；目录失败可重试，空目录允许无标签创建，不伪造标签。
+
+### Requirement: 同名识别与关联任务
+
+P0。系统 SHALL 自动识别唯一同名客户，关联固定到客户 ID。
+
+#### Scenario: 先有任务或先有客户
+- **WHEN** 同公司出现唯一同名匹配，随后客户改名
+- **THEN** 自动关联且历史保留；多标签命中同一任务只列一次。
+
+#### Scenario: 重名与解除
+- **WHEN** 有多个同名客户或任务移除最后一个关联标签
+- **THEN** 重名由创始人明确选择，未选不自动归属；解除后不再列为当前关联。
+
+### Requirement: 查看授权覆盖后续任务
+
+P0。系统 MUST 对有效授权员工开放该客户全部已有和未来相关任务的只读访问。
+
+#### Scenario: 新任务出现
+- **WHEN** 员工获得客户任务查看权之后新增关联任务
+- **THEN** 无需逐任务授权即可从客户详情查看，无额外编辑或验收权。
+
+#### Scenario: 未授权或撤回
+- **WHEN** 员工只有客户资料权限、任务查看权到期或被撤回
+- **THEN** 仅保留自身独立任务权限，详情和计数不泄露；无客户权不得进入客户页。

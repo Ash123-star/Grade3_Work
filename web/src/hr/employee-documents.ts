@@ -15,10 +15,8 @@ export function profileDocument(profile:Record<string,any>,person:Record<string,
 // Fixed clauses and paper signing lines never create database fields or overwrite saved draft terms.
 export function contractDocument(draft:Record<string,any>):EmployeeDocument{
  const value=(key:string)=>present(draft.fields?.[key]);
- const demo:Record<string,string>={term:'固定期限：2027年1月1日至2029年12月31日',pay:'月工资 8,000 元，每月10日支付'};
- const hasDemo=Object.keys(demo).some(key=>!value(key));
- const term=(key:string,guide:string)=>value(key)?'已填写约定：'+value(key):demo[key]?'演示数据，非实际约定：'+demo[key]:'待填写：'+guide+'。';
- return {title:'劳动合同',subtitle:'未签草稿 · v'+draft.version+(hasDemo?' · 含前端演示数据，非实际约定':'')+' · 请核对并补全具体约定后签署',sections:[
+ const term=(key:string,guide:string)=>value(key)?'已填写约定：'+value(key):guide+'：____________________';
+ return {title:'劳动合同',subtitle:'未签草稿 · v'+draft.version+' · 请核对并补全具体约定后签署',sections:[
  {label:'合同双方',text:'甲方（用人单位）：'+(value('employer')||'待填写')+'\n乙方（劳动者）：'+(value('employee')||'待填写')},
  {label:'订立原则',text:'甲乙双方依据《中华人民共和国劳动法》《中华人民共和国劳动合同法》等规定，在合法、公平、平等自愿、协商一致、诚实信用的基础上订立本合同。双方应如实说明与订立劳动合同直接相关的情况，并在签署前核对本合同内容。'},
  {label:'一、劳动合同期限与试用约定',text:term('term','合同期限类型、起止日期及试用期约定')+'\n双方应明确固定期限、无固定期限或以完成一定工作任务为期限的安排；如约定试用期，其期限与待遇应符合法律规定，不因本草稿自动产生试用期。'},

@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pandora_mobile/shared/calendar/civil_date.dart';
@@ -38,24 +39,13 @@ class CrmSelect extends StatelessWidget {
 }
 
 InputDecoration _inputDecoration({String? placeholder}) {
-  final border = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: const BorderSide(color: CrmTone.outline),
-  );
-  return InputDecoration(
-    filled: true,
-    fillColor: CrmTone.canvas,
+  return PaperInput(
     isDense: true,
     counterText: '',
     hintText: placeholder,
     hintStyle: crmStyle(16, color: CrmTone.muted),
     constraints: const BoxConstraints(minHeight: 48),
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-    border: border,
-    enabledBorder: border,
-    focusedBorder: border.copyWith(
-      borderSide: const BorderSide(color: CrmTone.accent, width: 2),
-    ),
   );
 }
 

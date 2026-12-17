@@ -1,10 +1,10 @@
 ## MODIFIED Requirements
 
 ### Requirement: Candidate revisions and independent review
-除 `MEMBERSHIP` 注册成员确认外，关键修改 SHALL 保持旧版直到唯一直属上级审核通过，禁止普通申请人自审、要求驳回原因和版本校验并记录审计；审核不得再串行经过团队、部门、公司多级。`MEMBERSHIP` 注册确认 SHALL 继续由管理员审批，不转交直属上级且不适用创始人自动免审。有效创始人发起其权限内的其他审核型动作 SHALL 经同样业务及版本校验后自动批准并生效，记录系统免审依据，不需要上级步骤且不扩大其原有发起权限。本人日报24小时内正文修改为无需审核的明确例外。
+系统 SHALL 按 multi-founder-review 区分 CRM 创建人和非 CRM 直属单级审核；保留明确的非 CRM 后备和创始人权限内免审。禁止自审，驳回须说明理由，审核复验实时关系和版本，记录审计并保持旧值直到生效。管理员入职、员工维护和公司事项不走业务审批。
 
 #### Scenario: No independent reviewer
-- **WHEN** 非创始人没有配置有效的直属上级
+- **WHEN** 非 CRM 申请既无有效直属上级也无合规后备
 - **THEN** 保持待审和旧值，不随意选择更高级人员、不自动批准，显示审核人未配置
 
 #### Scenario: Conflict and self review
@@ -16,16 +16,16 @@
 - **THEN** 不再创建团队/部门/公司链，移除可恢复多级链的开关；单级审核人按已确认的组织规则路由，历史记录保留
 
 #### Scenario: Direct manager changed or historical pending request
-- **WHEN** 审核时直属关系改变、上级停用，或旧多级待审申请迁入新规则
-- **THEN** 旧审核人无法继续批准，重路由保留历史且只安排一个当前有效直属上级；无上级保持待审，不能把旧链中间同意当成最终批准
+- **WHEN** 非 CRM 审核时直属关系改变、上级停用或旧多级申请迁入新规则
+- **THEN** 旧审核人失权，按直属优先和显式后备规则重评，均缺失则待审，不以中间决定代替批准。
 
 #### Scenario: Founder automatic approval
 - **WHEN** 当前有效创始人发起其已有权限允许的关键变更
 - **THEN** 同事务业务生效、APPROVED结果、审计与outbox一致，不生成等待上级任务；非法请求失败不产生半完成结果
 
-#### Scenario: Membership confirmation remains administrator-only
-- **WHEN** 待确认员工提交或等待 `MEMBERSHIP` 注册成员确认
-- **THEN** 申请仍由管理员处理，不路由给直属上级，不因申请人或审核人为创始人而自动批准；旧待审成员确认迁移后仍保留一个有效管理员审核步骤，无管理员时保持待审且不应用候选
+#### Scenario: Legacy membership history
+- **WHEN** 旧客户端请求提交或批准入职确认
+- **THEN** 不得新建或启用账号；旧记录只作历史核对。
 
 #### Scenario: Historical founder request and actions without review
 - **WHEN** 系统升级时存在创始人历史待审候选，或创始人执行原本无需审核的动作
@@ -115,7 +115,7 @@
 - **THEN** 日报率 SHALL 返回 `denominatorKnown=false` 和 `rate=null`；按期验收率以区间首次实际验收为分母，最新REVISED后的有效验收不晚于当前deadline才纳入分子；组织分组和派发任务阶段分布明确为当前归属/阶段口径，不宣称历史快照
 
 ### Requirement: Direct-manager review and founder exemption persistence
-除 `MEMBERSHIP` 外，关键变更 SHALL 仅分配一个当前有效直属上级人工审核步骤，按实时同公司 reporting relation 验证审核人、申请人、自审和当前版本；未配置有效直属上级时保持待审且没有可操作步骤。`MEMBERSHIP` 注册成员确认 SHALL 继续分配给管理员，不能被直属关系或创始人身份绕过。有效创始人对其已有权限内的其他新审核型操作 SHALL 在同一事务校验并应用，记录 `APPROVED` 与 `FOUNDER_EXEMPT` 审计/outbox，不产生人工步骤。管理员不自动获得创始人免审。旧已决定步骤 SHALL 保留为历史审计；旧待审步骤失效后按当前规则迁移，历史创始人候选不自动应用。
+系统 SHALL 按 multi-founder-review 区分 CRM 创建人和非 CRM 直属单级审核；保留明确的非 CRM 后备和创始人权限内免审。禁止自审，驳回须说明理由，审核复验实时关系和版本，记录审计并保持旧值直到生效。管理员入职、员工维护和公司事项不走业务审批。
 
 #### Scenario: Direct manager approval and stale relationship
 - **WHEN** 唯一直属上级以当前 expectedVersion 决定申请，或旧审核人已不再是当前直属上级
@@ -125,9 +125,9 @@
 - **WHEN** 创始人发起已有权限的审核型修改，或服务升级时存在创始人历史待审候选
 - **THEN** 新请求按原业务权限和版本校验后原子生效并留下免审审计；迁移不应用历史候选，旧步骤留存但不再可执行
 
-#### Scenario: Membership remains an administrator exception
-- **WHEN** 新注册或存量 `MEMBERSHIP` 申请待确认
-- **THEN** 只由有效管理员审核，迁移后最多有一个有效管理员步骤；直属上级单级路由和创始人免审均不适用
+#### Scenario: CRM and ordinary decisions
+- **WHEN** 直属上级收到未由自己创建的客户申请链接且未正式接任
+- **THEN** 不能因直属关系审核。
 
 #### Scenario: Explicit founder continuation and visible decision history
 - **WHEN** 有效创始人通过 `POST /reviews/{id}/reroute` 明确继续本人非MEMBERSHIP历史待审申请，或仍有当前审核权限的审核人读取已决历史

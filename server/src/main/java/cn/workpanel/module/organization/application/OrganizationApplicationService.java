@@ -42,13 +42,6 @@ public class OrganizationApplicationService {
         requireActive(actor); Business.page(cursor, limit); if (dispatch) actor.requireDispatch();
         return repository.people(actor, search, dispatch, cursor, limit);
     }
-    @Transactional public Map<String, Object> membership(Actor actor, Map<String, Object> body) {
-        Db.fields(body, "departmentId", "version", "reason");
-        if (!actor.status().equals("PENDING")) throw ApiError.conflict();
-        String department = Db.required(body, "departmentId"); repository.department(department, actor.company());
-        if (repository.pendingMembership(actor.id()) > 0) throw ApiError.conflict();
-        return reviews.create(actor, "MEMBERSHIP", actor.id(), Db.version(body), Map.of("status", "PENDING", "departmentId", actor.department()), Map.of("status", "ACTIVE", "departmentId", department), Db.required(body, "reason"));
-    }
     public Map<String, Object> policy(Actor actor) {
         requireActive(actor); actor.requireAdmin();
         var result=new LinkedHashMap<>(repository.policy(actor.company()));
@@ -72,7 +65,9 @@ public class OrganizationApplicationService {
     }
     @Transactional public Map<String, Object> revise(Actor actor, String id, Map<String, Object> body) {
         requireActive(actor); actor.requireAdmin(); Db.fields(body, "version", "reason", "name", "departmentId", "teamId", "role", "status", "dispatchEnabled", "companyReviewer", "managerId");
-        var old = repository.user(id, actor.company()); var candidate = new LinkedHashMap<String, Object>();
+        var old = repository.user(id, actor.company());
+        if("PENDING".equals(old.get("status")))throw ApiError.forbidden();
+        var candidate = new LinkedHashMap<String, Object>();
         candidate.put("name", old.get("name")); candidate.put("departmentId", Db.str(old, "department_id")); candidate.put("teamId", Db.str(old, "team_id"));
         candidate.put("role", old.get("role")); candidate.put("status", old.get("status")); candidate.put("dispatchEnabled", old.get("dispatch_enabled"));
         candidate.put("companyReviewer", old.get("company_reviewer")); candidate.put("managerId", repository.manager(id));

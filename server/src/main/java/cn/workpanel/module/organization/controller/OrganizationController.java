@@ -20,8 +20,6 @@ public class OrganizationController {
     @GetMapping("/departments") public List<Map<String, Object>> departments(HttpServletRequest request) { return service.departments(Actor.current(request)); }
     /** 当前有效账号组织范围内团队目录，返回id/name/department_id/version；沿用组织树范围，越权不返回。只读，无分页、幂等键或版本要求。 */
     @GetMapping("/teams") public List<Map<String, Object>> teams(HttpServletRequest request) { return service.teams(Actor.current(request)); }
-    /** PENDING 员工提交 departmentId/version/reason 归属申请；存在待审409、无效部门404；审核后生效。 */
-    @PostMapping("/membership-application") public Map<String, Object> membership(HttpServletRequest request, @RequestBody Map<String, Object> body) { return service.membership(Actor.current(request), body); }
     /** 管理员读取生效审核策略与 version；非管理员403；只读幂等。 */
     @GetMapping("/review-policy") public Map<String, Object> policy(HttpServletRequest request) { return service.policy(Actor.current(request)); }
     /** 管理员提交 AI 长期授权开关、期限与数量限制及 version/reason；直属单级审核后生效。退役的 taskTeamReview/taskDepartmentReview 字段返回400。 */

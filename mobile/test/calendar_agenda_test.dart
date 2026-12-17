@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/app.dart';
@@ -98,6 +99,17 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      if (period == '月') {
+        for (final day in [1, 13]) {
+          final mark = find.descendant(
+            of: find.byKey(ValueKey('month-day:2026-10-$day')),
+            matching: find.byType(PaperMark),
+          );
+          final widget = t.widget<PaperMark>(mark);
+          expect(widget.kind, PaperMarkKind.date);
+          expect(widget.active, day == 13);
+        }
+      }
       expect(repo.requests, isNotEmpty);
       expect(repo.requests.toSet(), {'tasks'});
       expect(find.textContaining('日志'), findsNothing);

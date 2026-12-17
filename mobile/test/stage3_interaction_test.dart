@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'support/workflow_fixture.dart';
 import 'support/local_test_state.dart';
 import 'package:pandora_mobile/core/state/local_state.dart';
@@ -212,9 +213,9 @@ void main() {
     await t.tap(find.text('保存草稿'));
     await t.pumpAndSettle();
     expect(c.read(aiActionDraftsProvider('u1')).first.title, '确认接口规则');
-    await t.ensureVisible(find.byType(Checkbox).first);
+    await t.ensureVisible(find.byType(PaperChoice).first);
     await t.pumpAndSettle();
-    await t.tap(find.byType(Checkbox).first);
+    await t.tap(find.byType(PaperChoice).first);
     await t.pumpAndSettle();
     expect(c.read(aiActionDraftsProvider('u1')).first.done, true);
     c.read(sessionProvider.notifier).state = const Session(

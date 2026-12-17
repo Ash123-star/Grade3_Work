@@ -21,13 +21,19 @@ const _shareFields = {
   'website': '网站',
   'companyProfile': '企业简介',
   'source': '来源',
-  'tier': '等级',
+  'occupation': '职业',
+  'employer': '单位',
+  'jobTitle': '职务',
+  'preferences': '偏好与注意事项',
+  'cooperation': '合作意向与需求',
   'lifecycleStage': '生命周期',
   'tags': '标签',
   'lastFollowUpAt': '最近跟进时间',
 };
 
 const _shareCollections = {
+  'collection:followup': '允许跟进',
+  'collection:tasks': '关联任务（只读）',
   'collection:entries': '全部补充资料',
   'collection:progress': '全部跟进记录',
   'collection:memberSummary': '会员金额摘要',
@@ -69,240 +75,79 @@ String _crmTime(Object? value) {
   return time == null ? '未填写' : _followupTime(_shanghaiWall(time));
 }
 
-class _ExpandableShareItem extends StatefulWidget {
-  const _ExpandableShareItem(
-    this.title,
-    this.tokens,
-    this.preview,
-    this.selected,
-    this.changed, {
-    super.key,
-    this.covered = false,
-  });
-  final String title, preview;
-  final List<String> tokens;
-  final Set<String> selected;
-  final VoidCallback? changed;
-  final bool covered;
-
-  @override
-  State<_ExpandableShareItem> createState() => _ExpandableShareItemState();
-}
-
-class _ExpandableShareItemState extends State<_ExpandableShareItem> {
-  bool expanded = false;
-  @override
-  Widget build(BuildContext context) {
-    final tokens = widget.tokens;
-    final count = tokens.where(widget.selected.contains).length;
-    final all = count == tokens.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+const _basicFields = [
+  'field:name',
+  'field:kind',
+  'field:status',
+  'field:gender',
+  'field:birthDate',
+  'field:occupation',
+  'field:employer',
+  'field:jobTitle',
+  'field:industry',
+  'field:companyScale',
+  'field:creditCode',
+  'field:website',
+  'field:companyProfile',
+];
+const _linkFields = [
+  'field:phone',
+  'field:email',
+  'field:wechat',
+  'field:address',
+];
+List<PaperNode> _fieldTree(Map<String, String> options) {
+  final groups = {
+    '基础身份信息': _basicFields,
+    '联系方式与地址': _linkFields,
+    '商业属性与备注': [
+      'field:source',
+      'field:lifecycleStage',
+      'field:tags',
+      'field:externalId',
+      'field:note',
+      'field:preferences',
+      'field:cooperation',
+    ],
+    '对接员工': ['field:ownerName', 'field:ownerId', 'field:lastFollowUpAt'],
+    '企业联系人': [
+      'field:contacts',
+      ...options.keys.where((k) => k.startsWith('contact:')),
+    ],
+    '补充资料': [
+      'collection:entries',
+      ...options.keys.where((k) => k.startsWith('entry:')),
+    ],
+    '会员权益': ['collection:memberSummary', 'collection:memberHistory'],
+    '跟进历史': [
+      'collection:progress',
+      ...options.keys.where((k) => k.startsWith('progress:')),
+    ],
+    '跟进与任务': ['collection:followup', 'collection:tasks'],
+  };
+  return [
+    for (final g in groups.entries)
+      if (g.value.any(options.containsKey))
+        PaperNode(
+          'group:${g.key}',
+          g.key,
           children: [
-            Checkbox(
-              semanticLabel: '选择${widget.title}',
-              tristate: true,
-              value: count == 0
-                  ? false
-                  : all
-                  ? true
-                  : null,
-              onChanged: widget.changed == null
-                  ? null
-                  : (_) {
-                      if (all) {
-                        widget.selected.removeAll(tokens);
-                      } else {
-                        widget.selected.addAll(tokens);
-                      }
-                      widget.changed!();
-                    },
-            ),
-            Expanded(
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: crmText(widget.title, 14, bold: true),
-                subtitle: crmSmall(
-                  widget.covered ? '已由全部权限覆盖' : '已选 $count/${tokens.length} 项',
+            for (final k in g.value)
+              if (options.containsKey(k))
+                PaperNode(
+                  k,
+                  options[k]!,
+                  note: switch (k) {
+                    'collection:followup' => '成为对接人，可提交跟进记录',
+                    'collection:progress' ||
+                    'collection:entries' ||
+                    'field:contacts' => '含后续新增条目',
+                    _ => '',
+                  },
                 ),
-                trailing: AnimatedRotation(
-                  turns: expanded ? 0.5 : 0,
-                  duration: const Duration(milliseconds: 160),
-                  child: const Icon(Icons.expand_more),
-                ),
-                onTap: () => setState(() => expanded = !expanded),
-              ),
-            ),
           ],
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 160),
-          alignment: Alignment.topCenter,
-          child: expanded
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 12, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      crmText(widget.preview, 14),
-                      if (tokens.length > 1)
-                        for (final token in tokens)
-                          CheckboxListTile(
-                            title: crmText(
-                              _shareCollections[token] ??
-                                  _shareFields[token.substring(6)]!,
-                              14,
-                            ),
-                            value: widget.selected.contains(token),
-                            controlAffinity: ListTileControlAffinity.leading,
-                            onChanged: widget.changed == null
-                                ? null
-                                : (value) {
-                                    if (value == true) {
-                                      widget.selected.add(token);
-                                    } else {
-                                      widget.selected.remove(token);
-                                    }
-                                    widget.changed!();
-                                  },
-                          ),
-                    ],
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-      ],
-    );
-  }
-}
-
-// A null detail is the discovery flow: only labels, never customer data or row IDs.
-List<Widget> _shareBlocks(
-  Set<String> selected,
-  VoidCallback? changed, {
-  CrmRow? detail,
-}) {
-  final profile = detail?['customer'] as CrmRow?;
-  final fields = {
-    '基础身份信息': [
-      'name',
-      'kind',
-      'status',
-      if (profile?['kind'] != 'ENTERPRISE') ...['gender', 'birthDate'],
-      if (profile?['kind'] != 'INDIVIDUAL') ...[
-        'creditCode',
-        'industry',
-        'companyScale',
-        'website',
-        'companyProfile',
-      ],
-    ],
-    '联系方式与地址': ['phone', 'email', 'wechat', 'address'],
-    '商业属性与备注': [
-      'source',
-      'tier',
-      'lifecycleStage',
-      'tags',
-      'externalId',
-      'note',
-    ],
-    '我方跟进信息': ['ownerName', 'ownerId', 'lastFollowUpAt'],
-  };
-  final result = <Widget>[];
-  void add(
-    String title,
-    List<String> tokens,
-    String preview, {
-    String? parent,
-  }) {
-    if (tokens.isEmpty) return;
-    result.add(
-      _ExpandableShareItem(
-        title,
-        tokens,
-        preview,
-        selected,
-        changed,
-        key: ValueKey(tokens.first),
-        covered: parent != null && selected.contains(parent),
-      ),
-    );
-  }
-
-  String display(String field) {
-    final raw = profile![field];
-    if (field == 'kind') return raw == 'ENTERPRISE' ? '企业客户' : '个人客户';
-    if (field == 'status') return raw == 'ARCHIVED' ? '已归档' : '正常';
-    if (field == 'ownerName') {
-      return _ownerNames(_owners(profile), positions: true);
-    }
-    if (field == 'ownerId') return '关联 ${_owners(profile).length} 位负责人';
-    if (field == 'lastFollowUpAt') return _crmTime(raw);
-    final value =
-        _profileFields.where((f) => f.key == field).firstOrNull?.choices[raw] ??
-        _formText(raw);
-    return value.isEmpty ? '未填写' : value;
-  }
-
-  for (final block in fields.entries) {
-    final keys = block.value.where(
-      (k) => profile == null || profile.containsKey(k),
-    );
-    add(
-      block.key,
-      [for (final k in keys) 'field:$k'],
-      profile == null
-          ? '包含字段：${keys.map((k) => _shareFields[k]).join('、')}'
-          : keys.map((k) => '${_shareFields[k]}：${display(k)}').join('\n'),
-    );
-  }
-  final member = detail?['memberValue'] as CrmRow?;
-  if (detail == null || member != null || detail['membership'] != null) {
-    add(
-      '会员权益信息',
-      ['collection:memberSummary', 'collection:memberHistory'],
-      '包含字段：会员金额摘要、权益流水明细${member == null ? '' : '\n权益总额：${member['total']} 元\n已用：${member['used']} 元\n余额：${member['balance']} 元'}',
-    );
-    if (detail != null) {
-      add('允许登记会员消费', ['collection:memberDebit'], '仅授予登记消费扣减权限，不与只读金额默认捆绑');
-    }
-  }
-  final contacts = crmRows(profile?['contacts']);
-  if (detail == null || contacts.isNotEmpty) {
-    add('全部企业联系人', ['field:contacts'], '包含当前和后续新增的全部企业联系人');
-    for (final c in contacts.where((c) => c['id'] != null)) {
-      add(
-        '联系人 · ${c['name']}',
-        ['contact:${c['id']}'],
-        _contactFields
-            .where((f) => f.key != 'name')
-            .map((f) => '${f.label}：${f.choices[c[f.key]] ?? _shown(c, f.key)}')
-            .join('\n'),
-        parent: 'field:contacts',
-      );
-    }
-  }
-  add('全部补充资料', ['collection:entries'], '包含当前和后续新增的全部补充资料');
-  for (final e in crmRows(detail?['entries'])) {
-    add(
-      '资料 · ${e['title']}',
-      ['entry:${e['id']}'],
-      '${_shown(e, 'content')}\n更新时间：${_crmTime(e['updatedAt'])}',
-      parent: 'collection:entries',
-    );
-  }
-  add('全部跟进记录', ['collection:progress'], '包含当前和后续新增的全部已通过跟进记录');
-  for (final p in crmRows(detail?['progress'])) {
-    add(
-      '跟进 · ${p['stage']} · ${_businessDay(p['createdAt'])}',
-      ['progress:${p['id']}'],
-      '跟进人：${_actor(p)}\n方式：${_FollowupFormState.methods[p['followUpType']] ?? '其他'}\n下次跟进：${_crmTime(p['nextFollowUpAt'])}\n${_shown(p, 'note')}\n附件：${crmRows(p['attachments']).length} 份',
-      parent: 'collection:progress',
-    );
-  }
-  return result;
+  ];
 }
 
 class _SharePage extends StatefulWidget {
@@ -318,6 +163,8 @@ class _SharePageState extends State<_SharePage> {
   final selected = <String>{}, people = <String, CrmRow>{};
   final search = TextEditingController();
   final recipients = <String>{};
+  final opened = <String>{'company'}, scroll = ScrollController();
+  int step = 0, preset = 3;
   final expandedDepartments = <String>{}, expandedTeams = <String>{};
   List<CrmRow> grants = [], windows = [], rows = [];
   DateTime starts = _shanghaiWall(DateTime.now());
@@ -345,6 +192,7 @@ class _SharePageState extends State<_SharePage> {
   @override
   void dispose() {
     debounce?.cancel();
+    scroll.dispose();
     search.dispose();
     reason.dispose();
     super.dispose();
@@ -427,7 +275,7 @@ class _SharePageState extends State<_SharePage> {
 
   Map<String, String> get resources => {
     ..._shareCollections,
-    'collection:memberDebit': '允许登记会员消费',
+
     for (final f in _shareFields.entries)
       if ((detail['customer'] as CrmRow).containsKey(f.key))
         'field:${f.key}': f.value,
@@ -442,6 +290,10 @@ class _SharePageState extends State<_SharePage> {
 
   Future<void> close() async {
     if (busy) return;
+    if (step > 0) {
+      go(step - 1);
+      return;
+    }
     final dirty =
         selected.isNotEmpty ||
         recipients.isNotEmpty ||
@@ -534,171 +386,417 @@ class _SharePageState extends State<_SharePage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: false,
-    onPopInvokedWithResult: (popped, _) {
-      if (!popped) close();
-    },
-    child: CrmFrame(
-      title: '分享资料',
-      subtitle: '客户资料授权',
-      back: close,
-      dock: SizedBox(
-        width: double.infinity,
-        child: CrmButton(
-          busy ? '正在保存…' : '分享给${recipients.length}位同事',
-          busy ||
-                  !loaded ||
-                  loading ||
-                  review ||
-                  blocked ||
-                  recipients.isEmpty ||
-                  selected.isEmpty ||
-                  reason.text.trim().isEmpty
-              ? null
-              : save,
-          primary: true,
+  void go(int next) {
+    FocusScope.of(context).unfocus();
+    if (scroll.hasClients) scroll.jumpTo(0);
+    setState(() {
+      step = next;
+      error = null;
+    });
+  }
+
+  List<PaperNode> staffNodes() {
+    final teams = <String, Map<String, List<PaperNode>>>{};
+    final titles = <String, String>{};
+    for (final r in rows) {
+      final org = PersonOrganization(_organizationPerson(r));
+      titles[org.departmentKey] = org.department;
+      titles[org.branchKey] = org.team;
+      (teams
+              .putIfAbsent(org.departmentKey, () => {})
+              .putIfAbsent(org.branchKey, () => []))
+          .add(
+            PaperNode(
+              crmValue(r, 'id'),
+              crmValue(r, 'name'),
+              note: _position(r),
+            ),
+          );
+    }
+    return [
+      if (teams.isNotEmpty)
+        PaperNode(
+          'company',
+          '全公司',
+          children: [
+            for (final dep in teams.entries)
+              PaperNode(
+                dep.key,
+                titles[dep.key]!,
+                children: [
+                  for (final team in dep.value.entries)
+                    PaperNode(
+                      team.key,
+                      titles[team.key]!,
+                      children: team.value,
+                    ),
+                ],
+              ),
+          ],
+        ),
+    ];
+  }
+
+  void usePreset(int i) => setState(() {
+    preset = i;
+    if (i == 3) return;
+    selected
+      ..clear()
+      ..addAll(
+        [
+          ..._basicFields,
+          if (i > 0) ..._linkFields,
+          if (i == 2) ...['collection:progress', 'collection:followup'],
+        ].where(resources.containsKey),
+      );
+  });
+  Future<void> revoke(CrmRow window) async {
+    var why = '';
+    final accepted = await paperSheet<bool>(
+      context,
+      '收回授权',
+      (c) => StatefulBuilder(
+        builder: (c, refresh) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            crmSmall('仅收回${window['recipientName']}的这次授权，不影响其他有效授权。'),
+            TextField(
+              maxLength: 500,
+              decoration: const PaperInput(labelText: '收回原因 *'),
+              onChanged: (v) => refresh(() => why = v.trim()),
+            ),
+            PaperButton(
+              '确认收回',
+              why.isEmpty ? null : () => Navigator.pop(c, true),
+              action: PaperAction.danger,
+            ),
+          ],
         ),
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (loading) const LinearProgressIndicator(),
-          if (error != null) ...[
-            crmHint(error!, error: true),
-            crmGap,
-            if (review || !loaded) CrmButton(review ? '核对最新权限' : '重新加载', load),
-            if (review) crmSmall('会保留你的选择。核对最新资料后，再确认是否保存。'),
+    );
+    if (!mounted || accepted != true || busy) return;
+    setState(() => busy = true);
+    try {
+      final body = {'version': version, 'reason': why};
+      final id = crmValue(window, 'id');
+      await widget.scope.api.revokeShare(
+        widget.customerId,
+        id,
+        body,
+        keys.putIfAbsent(
+          'revoke:$id:${jsonEncode(body)}',
+          newCalendarCommandKey,
+        ),
+      );
+      if (mounted) {
+        showAppNotice(context, '已收回本次授权', NoticeTone.success);
+        await load();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = _error(e);
+          review = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nodes = step == 0 ? staffNodes() : _fieldTree(resources);
+    final choices = step == 0 ? recipients : selected;
+    final title = ['选择成员', '设置权限', '核对授权'][step];
+    final ready =
+        loaded &&
+        !busy &&
+        !loading &&
+        !review &&
+        !blocked &&
+        recipients.isNotEmpty &&
+        (step == 0 ||
+            selected.isNotEmpty &&
+                reason.text.trim().isNotEmpty &&
+                (ends == null || ends!.isAfter(starts)));
+    final groups = [
+      for (final n in nodes) ...[
+        n.id,
+        for (final child in n.children)
+          if (child.children.isNotEmpty) ...[
+            child.id,
+            for (final team in child.children)
+              if (team.children.isNotEmpty) team.id,
           ],
-          if (!loading && loaded && !blocked) ...[
-            crmSection('选择可见资料'),
-            ..._shareBlocks(
-              selected,
-              busy ? null : () => setState(() {}),
-              detail: detail,
-            ),
-            crmSection('授权期限（上海时间）'),
-            CrmButton(
-              '开始：${_followupTime(starts)}',
-              busy ? null : () => pickTime(true),
-            ),
-            CrmButton(
-              ends == null ? '结束：长期有效' : '结束：${_followupTime(ends!)}',
-              busy ? null : () => pickTime(false),
-            ),
-            if (ends != null)
-              CrmButton(
-                '改为长期',
-                busy ? null : () => setState(() => ends = null),
-              ),
-            TextField(
-              controller: reason,
-              enabled: !busy,
-              maxLength: 500,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: '共享原因'),
-            ),
-            crmSection('选择同事'),
-            TextField(
-              controller: search,
-              enabled: !busy,
-              onSubmitted: (_) => findPeople(),
-              onChanged: (_) {
-                debounce?.cancel();
-                debounce = Timer(const Duration(milliseconds: 150), findPeople);
-              },
-              decoration: InputDecoration(
-                labelText: '搜索姓名、职务、部门或团队',
-                suffixIcon: IconButton(
-                  tooltip: '搜索同事',
-                  onPressed: busy ? null : () => findPeople(),
-                  icon: const Icon(Icons.search),
+      ],
+    ];
+    final anyOpen = groups.any(opened.contains);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) close();
+      },
+      child: CrmFrame(
+        title: '分享授权',
+        subtitle: '',
+        scroll: scroll,
+        back: close,
+        dock: Row(
+          spacing: 8,
+          children: [
+            Expanded(
+              child: PaperTap(
+                onTap: () => paperSheet<void>(
+                  context,
+                  '已选内容',
+                  (c) => Column(
+                    children: [
+                      for (final id in recipients)
+                        crmText(crmValue(people[id] ?? {}, 'name'), 15),
+                      if (step > 0)
+                        for (final k in selected)
+                          crmSmall(resources[k] ?? '条目已失效'),
+                    ],
+                  ),
+                ),
+                child: Center(
+                  child: crmText(
+                    step == 0
+                        ? '已选 ${recipients.length} 人'
+                        : '${recipients.length} 人 · ${selected.length} 项',
+                    13,
+                  ),
                 ),
               ),
             ),
-            if (recipients.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final id in recipients)
-                      InputChip(
-                        label: Text(crmValue(people[id] ?? {}, 'name')),
-                        onDeleted: busy
-                            ? null
-                            : () => setState(() => recipients.remove(id)),
-                      ),
+            Expanded(
+              flex: 2,
+              child: PaperButton(
+                step == 0
+                    ? '下一步'
+                    : step == 1
+                    ? '核对授权'
+                    : '分享给${recipients.length}位同事',
+                ready
+                    ? () {
+                        if (step == 2) {
+                          save();
+                        } else {
+                          go(step + 1);
+                        }
+                      }
+                    : null,
+                busy: busy,
+              ),
+            ),
+          ],
+        ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (loading) const PaperFeedback(PaperState.loading, '正在读取权限'),
+            if (error != null)
+              PaperFeedback(
+                PaperState.error,
+                error!,
+                action: review
+                    ? '核对最新权限'
+                    : !loaded
+                    ? '重新加载'
+                    : null,
+                onTap: load,
+              ),
+            if (!loading && loaded && !blocked) ...[
+              PaperItem(
+                _shown(detail['customer'], 'name'),
+                title,
+                null,
+                leading: PaperAvatar(_shown(detail['customer'], 'name')),
+              ),
+              PaperProgress((step + 1) / 3),
+              crmGap,
+              Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  for (final (i, label) in ['选择成员', '设置权限', '核对授权'].indexed)
+                    PaperBrush(
+                      '${i + 1} $label',
+                      selected: step == i,
+                      size: 13,
+                    ),
+                ],
+              ),
+              crmGap,
+              if (step == 0) ...[
+                PaperField(
+                  '',
+                  search,
+                  search: true,
+                  hint: '搜索姓名、部门或岗位',
+                  enabled: !busy,
+                  onChanged: (_) {
+                    debounce?.cancel();
+                    debounce = Timer(const Duration(milliseconds: 150), () {
+                      if (!mounted) return;
+                      expandedDepartments.clear();
+                      expandedTeams.clear();
+                      findPeople();
+                      opened.addAll({
+                        'company',
+                        ...expandedDepartments,
+                        ...expandedTeams,
+                      });
+                    });
+                  },
+                ),
+                if (rows.isEmpty) crmHint('没有匹配的同事'),
+                if (search.text.trim().isNotEmpty)
+                  crmSmall('仅勾选搜索结果，其他已选成员保留。'),
+              ],
+              if (step == 1) ...[
+                PaperOptions(
+                  const ['基础查看', '客户联络', '客户跟进', '自定义'],
+                  preset,
+                  busy ? null : usePreset,
+                  hints: const [
+                    '仅含基础身份信息',
+                    '基础信息和联系方式',
+                    '含联络信息、全部跟进历史和跟进权，不含任务',
+                    '逐项勾选资料或操作权限',
                   ],
                 ),
-              ),
-            if (rows.isEmpty) crmHint('没有匹配的同事'),
-            OrganizationDirectory(
-              keyPrefix: 'share-colleagues',
-              people: rows.map(_organizationPerson).toList(),
-              expandedDepartments: expandedDepartments,
-              expandedTeams: expandedTeams,
-              showCounts: true,
-              onDepartmentToggle: (id) => setState(() {
-                if (!expandedDepartments.remove(id)) {
-                  expandedDepartments.add(id);
-                }
-              }),
-              onTeamToggle: (id) => setState(() {
-                if (!expandedTeams.remove(id)) expandedTeams.add(id);
-              }),
-              personBuilder: (record) {
-                final person = record.fields;
-                return CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: crmText(crmValue(person, 'name'), 14),
-                  subtitle: Text(
-                    [
-                          _position(person),
-                          PersonOrganization(record).department,
-                          PersonOrganization(record).team,
-                        ]
-                        .whereType<String>()
-                        .where((v) => v.isNotEmpty)
-                        .join(' / '),
-                  ),
-                  value: recipients.contains(person['id']),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: busy
+                crmGap,
+              ],
+              if (step < 2) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: PaperLabel(
+                        step == 0 ? '分享成员' : '可见字段与操作',
+                        requiredField: true,
+                      ),
+                    ),
+                    CrmButton(
+                      anyOpen ? '全部收起' : '全部展开',
+                      () => setState(() {
+                        if (anyOpen) {
+                          opened.removeAll(groups);
+                        } else {
+                          opened.addAll(groups);
+                        }
+                      }),
+                      plain: true,
+                    ),
+                  ],
+                ),
+                PaperTree(
+                  nodes,
+                  choices,
+                  opened,
+                  update: busy
                       ? null
                       : (v) => setState(() {
-                          v == true
-                              ? recipients.add(crmValue(person, 'id'))
-                              : recipients.remove(person['id']);
+                          choices
+                            ..clear()
+                            ..addAll(v);
+                          if (step == 1) preset = 3;
                         }),
-                );
-              },
-            ),
-            crmSection('共享记录'),
-            if (grants.isEmpty && windows.isEmpty) crmHint('还没有分享给同事'),
-            for (final user
-                in grants.map((g) => crmValue(g, 'recipientId')).toSet())
-              ListTile(
-                title: Text(crmValue(people[user] ?? {}, 'name')),
-                subtitle: Text(
-                  '历史永久授权：${existing(user).map((r) => resources[r] ?? r).join('、')}',
+                  toggle: (k) => setState(() {
+                    if (!opened.remove(k)) opened.add(k);
+                  }),
                 ),
-              ),
-            for (final w in windows)
-              ListTile(
-                title: Text(crmValue(w, 'recipientName')),
-                subtitle: Text(
-                  '${(w['resources'] as List).map((r) => resources[r] ?? r).join('、')}\n'
-                  '${_followupTime(_shanghaiWall(DateTime.parse(w['startsAt'])))} 至 '
-                  '${w['endsAt'] == null ? '长期' : _followupTime(_shanghaiWall(DateTime.parse(w['endsAt'])))}（上海时间）',
+                crmGap,
+              ],
+              if (step == 0) ...[
+                crmSection('已有授权'),
+                if (grants.isEmpty && windows.isEmpty) crmHint('还没有分享给同事'),
+                for (final user
+                    in grants.map((g) => crmValue(g, 'recipientId')).toSet())
+                  PaperFold(
+                    crmValue(people[user] ?? {}, 'name'),
+                    crmSmall(
+                      '历史授权：${existing(user).map((r) => resources[r] ?? '历史条目').join('、')}',
+                    ),
+                  ),
+                for (final w in windows)
+                  PaperFold(
+                    crmValue(w, 'recipientName'),
+                    Column(
+                      children: [
+                        crmSmall(
+                          (w['resources'] as List)
+                              .map((k) => resources[k] ?? '历史条目')
+                              .join('、'),
+                        ),
+                        crmSmall(
+                          '${_followupTime(_shanghaiWall(DateTime.parse(w['startsAt'])))} 至 ${w['endsAt'] == null ? '长期' : _followupTime(_shanghaiWall(DateTime.parse(w['endsAt'])))}',
+                        ),
+                        if (w['revokedAt'] == null)
+                          PaperButton(
+                            '收回授权',
+                            busy || review ? null : () => revoke(w),
+                            action: PaperAction.danger,
+                          )
+                        else
+                          crmSmall('已收回'),
+                      ],
+                    ),
+                  ),
+              ],
+              if (step == 1) ...[
+                crmSection('授权期限（上海时间）'),
+                CrmButton(
+                  '开始：${_followupTime(starts)}',
+                  busy ? null : () => pickTime(true),
                 ),
-              ),
+                CrmButton(
+                  ends == null ? '结束：长期有效' : '结束：${_followupTime(ends!)}',
+                  busy ? null : () => pickTime(false),
+                ),
+                if (ends != null)
+                  CrmButton(
+                    '改为长期',
+                    () => setState(() => ends = null),
+                    plain: true,
+                  ),
+                crmGap,
+                TextField(
+                  controller: reason,
+                  enabled: !busy,
+                  maxLength: 500,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const PaperInput(
+                    labelText: '共享原因',
+                    suffixText: '*',
+                  ),
+                ),
+                if (ends != null && !ends!.isAfter(starts))
+                  crmHint('结束时间必须晚于开始时间', error: true),
+              ],
+              if (step == 2) ...[
+                crmFields([
+                  (
+                    '分享给',
+                    recipients.map((id) => people[id]?['name']).join('、'),
+                  ),
+                  ('授权范围', selected.map((k) => resources[k]).join('、')),
+                  ('开始', _followupTime(starts)),
+                  ('结束', ends == null ? '长期' : _followupTime(ends!)),
+                  ('共享原因', reason.text.trim()),
+                ]),
+                if (selected.contains('collection:followup'))
+                  crmHint('所选成员将成为对接人，可提交跟进记录。'),
+                if (recipients.isEmpty || selected.isEmpty)
+                  crmHint('请返回重新选择成员和权限。'),
+              ],
+            ],
           ],
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _FollowupUpload {
@@ -818,46 +916,33 @@ class _FollowupFileViewState extends ConsumerState<_FollowupFileView> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        minVerticalPadding: 12,
-        leading: image
-            ? SizedBox(
-                width: 46,
-                height: 46,
-                child: FutureBuilder(
-                  future: thumbnail,
-                  builder: (_, snapshot) => snapshot.hasData
-                      ? Image.memory(
-                          snapshot.requireData.bytes,
-                          fit: BoxFit.cover,
-                          cacheWidth: 128,
-                          errorBuilder: (_, _, _) =>
-                              const Icon(Icons.image_outlined),
-                        )
-                      : const Icon(Icons.image_outlined),
-                ),
-              )
-            : const Icon(
-                Icons.insert_drive_file_outlined,
-                color: CrmTone.accent,
-              ),
-        title: crmText(crmValue(widget.file, 'filename'), 14),
-        subtitle: crmSmall(
-          busy
-              ? '正在读取…'
-              : image
-              ? '图片预览'
-              : '下载并保存',
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: PaperAttachment(
+          crmValue(widget.file, 'filename'),
+          busy: busy,
+          open: image ? download : null,
+          download: image ? null : download,
+          status: busy ? '正在读取…' : null,
+          preview: image
+              ? SizedBox(
+                  width: 46,
+                  height: 46,
+                  child: FutureBuilder(
+                    future: thumbnail,
+                    builder: (_, snapshot) => snapshot.hasData
+                        ? Image.memory(
+                            snapshot.requireData.bytes,
+                            fit: BoxFit.cover,
+                            cacheWidth: 128,
+                            errorBuilder: (_, _, _) =>
+                                const Icon(Icons.image_outlined),
+                          )
+                        : const Icon(Icons.image_outlined),
+                  ),
+                )
+              : null,
         ),
-        trailing: busy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(image ? Icons.zoom_in : Icons.download_outlined),
-        onTap: busy ? null : download,
       ),
       if (message != null) crmHint(message!),
     ],
@@ -871,7 +956,9 @@ String _followupTime(DateTime date) =>
     date.toIso8601String().replaceFirst('T', ' ').substring(0, 16);
 
 class _FollowupForm extends ConsumerStatefulWidget {
-  const _FollowupForm(this.scope, this.customer);
+  const _FollowupForm(this.scope, this.customer, this.draft, this.period);
+  final CrmRow draft;
+  final CrmRow? period;
   final _Scope scope;
   final String customer;
   @override
@@ -883,12 +970,51 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     'PHONE': '电话',
     'WECHAT': '微信',
     'VISIT': '拜访',
-    'BANQUET': '宴请',
-    'EVENT': '活动',
+
     'CALLBACK': '回访',
     'OTHER': '其他',
   };
-  String method = 'OTHER';
+  String method = 'WECHAT';
+  final extra = {
+    for (final k in ['feedback', 'outcome', 'nextPlan', 'followUpOther'])
+      k: TextEditingController(),
+  };
+  bool meal = false;
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.draft;
+    if (d.isEmpty) return;
+    stage.text = crmValue(d, 'stage');
+    note.text = crmValue(d, 'note');
+    method = crmValue(d, 'method');
+    next = d['next'] as DateTime?;
+    for (final e in extra.entries) {
+      e.value.text = crmValue(d, e.key);
+    }
+  }
+
+  Future<void> chooseMethod() async {
+    final pick = await paperSheet<String>(
+      context,
+      '沟通方式',
+      (c) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final e in methods.entries)
+            PaperButton(
+              e.value,
+              () => Navigator.pop(c, e.key),
+              action: method == e.key
+                  ? PaperAction.primary
+                  : PaperAction.secondary,
+            ),
+        ],
+      ),
+    );
+    if (mounted && pick != null) setState(() => method = pick);
+  }
+
   DateTime? next;
   Future<void> chooseNext() async {
     final value = await showPremiumDateTimePicker(
@@ -916,21 +1042,34 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     for (final f in files) {
       f.token?.cancel();
     }
+    for (final c in extra.values) {
+      c.dispose();
+    }
     stage.dispose();
     note.dispose();
     super.dispose();
   }
 
   Future<void> close() async {
-    if (saving) return;
-    if ((stage.text.isNotEmpty || note.text.isNotEmpty || files.isNotEmpty) &&
-        !await _confirmClose(
-          context,
-          '放弃这次跟进？',
-          '已填写的内容尚未提交，退出后不会保存。',
-          '放弃跟进',
-        )) {
-      return;
+    if (saving || picking) return;
+    if (stage.text.isNotEmpty ||
+        note.text.isNotEmpty ||
+        files.isNotEmpty ||
+        meal ||
+        next != null ||
+        extra.values.any((v) => v.text.isNotEmpty)) {
+      final result = await _leaveDraft(context, '保留这次跟进？', '放弃跟进');
+      if (!mounted || result == null) return;
+      widget.draft.clear();
+      if (result) {
+        widget.draft.addAll({
+          'stage': stage.text,
+          'note': note.text,
+          'next': next,
+          'method': method,
+          for (final e in extra.entries) e.key: e.value.text,
+        });
+      }
     }
     if (mounted) {
       Navigator.of(context).pop();
@@ -1022,6 +1161,12 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
       'stage': stage.text.trim(),
       'note': note.text.trim(),
       'followUpType': method,
+      for (final e in extra.entries)
+        if (e.value.text.trim().isNotEmpty &&
+            (e.key != 'followUpOther' || method == 'OTHER'))
+          e.key: e.value.text.trim(),
+      if (meal && widget.period != null)
+        'banquetPeriodId': widget.period!['id'],
       if (next != null) 'nextFollowUpAt': next!.toUtc().toIso8601String(),
       'attachmentIds': files.map((f) => f.saved!.id).toList()..sort(),
     };
@@ -1036,6 +1181,7 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
         keys.putIfAbsent(jsonEncode(body), newCalendarCommandKey),
       );
       if (mounted) {
+        widget.draft.clear();
         Navigator.of(context).pop(receipt);
       }
     } catch (e) {
@@ -1049,6 +1195,10 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
                 FailureKind.unauthorized,
               ].contains(e.kind);
           if (denied) {
+            widget.draft.clear();
+            for (final c in extra.values) {
+              c.clear();
+            }
             stage.clear();
             note.clear();
             for (final file in files) {
@@ -1072,7 +1222,7 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     },
     child: CrmFrame(
       title: '写跟进',
-      subtitle: widget.scope.founder ? '即时保存，不修改客户正式档案' : '直属上级审核通过后加入跟进记录',
+      subtitle: widget.scope.founder ? '即时保存，不修改客户正式档案' : '客户创建人审核通过后加入跟进记录',
       back: close,
       dock: SizedBox(
         width: double.infinity,
@@ -1095,18 +1245,65 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (error != null) ...[crmHint(error!, error: true), crmGap],
-            PremiumDropdownField<String>(
-              initialValue: method,
-              sheetTitle: '跟进方式',
-              decoration: const InputDecoration(labelText: '跟进方式'),
-              items: [
-                for (final m in methods.entries)
-                  DropdownMenuItem(value: m.key, child: Text(m.value)),
-              ],
-              onChanged: saving || denied
-                  ? null
-                  : (v) => setState(() => method = v ?? 'OTHER'),
+            const PaperLabel('沟通方式', requiredField: true),
+            PaperButton(
+              '${methods[method]}',
+              saving || denied ? null : chooseMethod,
+              action: PaperAction.secondary,
             ),
+            crmGap,
+            if (method == 'OTHER')
+              _field(
+                const _ValueField('followUpOther', '请说明跟进方式', 100),
+                extra['followUpOther']!,
+                !saving && !denied,
+              ),
+            _field(
+              const _ValueField('stage', '本次跟进', 100, required: true),
+              stage,
+              !saving && !denied,
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final label in ['电话沟通', '到访接待', '后续回访'])
+                  PaperChip(
+                    label,
+                    stage.text == label,
+                    saving || denied
+                        ? null
+                        : () => setState(() => stage.text = label),
+                  ),
+              ],
+            ),
+            crmGap,
+            _field(
+              const _ValueField(
+                'note',
+                '跟进内容',
+                1000,
+                required: true,
+                multiline: true,
+              ),
+              note,
+              !saving && !denied,
+            ),
+            if (!widget.scope.founder && widget.period?['banquetUsed'] == false)
+              PaperChoice(
+                '报告宴请权益已使用',
+                meal,
+                saving || denied ? null : (v) => setState(() => meal = v),
+              ),
+            for (final e in const {
+              'feedback': '客户反馈',
+              'outcome': '合作结果',
+              'nextPlan': '下一步计划',
+            }.entries)
+              _field(
+                _ValueField(e.key, e.value, 1000),
+                extra[e.key]!,
+                !saving && !denied,
+              ),
             CrmButton(
               next == null ? '选择下次跟进时间' : '下次跟进：${_followupTime(next!)}',
               saving || denied ? null : chooseNext,
@@ -1117,30 +1314,7 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
                 saving || denied ? null : () => setState(() => next = null),
                 plain: true,
               ),
-            _field(
-              const _ValueField('stage', '本次跟进', 100, required: true),
-              stage,
-              !saving && !denied,
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final label in ['电话沟通', '到访接待', '活动服务', '后续回访'])
-                  ActionChip(
-                    label: Text(label),
-                    onPressed: saving || denied
-                        ? null
-                        : () => setState(() => stage.text = label),
-                  ),
-              ],
-            ),
-            crmGap,
-            _field(
-              const _ValueField('note', '跟进内容', 1000, multiline: true),
-              note,
-              !saving && !denied,
-            ),
-            crmSection('附件（选填）'),
+            crmSection('附件'),
             crmSmall('最多5份，每份不超过10MB。上传完成后，随本次跟进一起提交。'),
             crmGap,
             Wrap(
@@ -1162,8 +1336,9 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
             ),
             for (final file in files) ...[
               crmGap,
-              CrmSurface(
-                Column(
+              PaperAttachment(
+                safeAttachmentName(file.file.name),
+                preview: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_isFollowupImage(file.file.name))
@@ -1177,7 +1352,7 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
                               const Icon(Icons.image_outlined),
                         ),
                       ),
-                    crmText(safeAttachmentName(file.file.name), 14, bold: true),
+
                     crmSmall(
                       '${(file.file.bytes.length / 1024).toStringAsFixed(1)} KB · ${file.saved != null
                           ? '已上传'
@@ -1188,31 +1363,17 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
                     if (file.sending)
                       LinearProgressIndicator(value: file.progress),
                     if (file.error != null) crmHint(file.error!, error: true),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        if (file.error != null)
-                          CrmButton(
-                            '重试上传',
-                            saving || file.sending || denied
-                                ? null
-                                : () => upload(file),
-                            plain: true,
-                          ),
-                        CrmButton(
-                          '移除',
-                          saving
-                              ? null
-                              : () => setState(() {
-                                  file.token?.cancel();
-                                  files.remove(file);
-                                }),
-                          plain: true,
-                        ),
-                      ],
-                    ),
                   ],
                 ),
+                retry: file.error != null && !saving && !file.sending && !denied
+                    ? () => upload(file)
+                    : null,
+                remove: saving
+                    ? null
+                    : () => setState(() {
+                        file.token?.cancel();
+                        files.remove(file);
+                      }),
               ),
             ],
           ],

@@ -80,14 +80,12 @@ class EssentialPushIntegrationTest extends IntegrationTestSupport {
   reminders.run(deadline.plusSeconds(10));reminders.run(deadline.plusSeconds(10));assertEquals(6,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='DEADLINE'",task));
   db.update("UPDATE tasks SET phase='ACCEPTED' WHERE id=?",task);reminders.run(deadline.plusSeconds(120));assertEquals(6,db.count("SELECT count(*) FROM outbox_events WHERE object_id=? AND type='DEADLINE'",task));
  }
- @Test void pendingMembershipMayBindAndReceiveOwnResultButNotBusinessData() throws Exception {
-  db.update("UPDATE users SET status='PENDING' WHERE id=?",employee);String lease=device(employee,"device-pending-12345");
+ @Test void pendingMembershipCannotBindOrReadBusinessData() throws Exception {
+  db.update("UPDATE users SET status='PENDING' WHERE id=?",employee);
+  call(403,"GET","/push/preferences",employee,null);
   call(403,"GET","/tasks",employee,null);
-  String review=Db.id();db.update("INSERT INTO review_requests(id,company_id,applicant_id,kind,target_id,expected_version,before_value,candidate,reason,status) VALUES (?,?,?,'MEMBERSHIP',?,1,'{}','{}','申请','REJECTED')",review,company,employee,employee);
-  db.notify(Actor.from(db.one("SELECT * FROM users WHERE id=?",admin)),employee,"REVIEW_REJECTED",review,"membership-result-"+review);messages.deliverNow();pushes.dispatchNow();
-  var n=db.one("SELECT id FROM notifications WHERE object_id=? AND recipient_id=?",review,employee);
-  var opened=call(200,"GET","/push/open/"+n.get("id")+"?deviceId=device-pending-12345&binding="+lease,employee,null);assertEquals("membership",opened.get("resource").asText());
-  call(403,"GET","/tasks",employee,null);
+  call(403,"GET","/notifications",employee,null);
+  call(403,"GET","/push/open/invalid?deviceId=device-pending-12345&binding=invalid",employee,null);
  }
  @Test void rollbackKeepsOutboxStationAndPushAtomic() throws Exception {
   device(employee,"device-rollback-12345");String task=task();

@@ -26,6 +26,7 @@ public class AttachmentController {
     }
     /** 下载附件。客户跟进附件必须有当前跟进权限（撤权404，包括上传者）；其他附件沿用原权限。读取前后重新鉴权，不缓存、不提供公开URL。 */
     @GetMapping("/{id}") public ResponseEntity<byte[]> download(HttpServletRequest r,@PathVariable String id) {
+        if(!Boolean.TRUE.equals(r.getAttribute("webAdmin"))) service.requireNonContract(id);
         var f=service.read(Actor.current(r),id);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM).header("X-Content-Type-Options","nosniff").header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(Db.str(f,"filename"),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body((byte[])f.get("data"));
     }

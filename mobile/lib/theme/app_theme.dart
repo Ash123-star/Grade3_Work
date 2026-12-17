@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'sunshine_palette.dart';
 import 'package:pandora_mobile/shared/widgets/cute_components.dart';
@@ -367,31 +368,7 @@ ThemeData appTheme() {
       hoverElevation: 0,
       highlightElevation: 0,
     ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: SunnyPalette.surface,
-      contentPadding: const EdgeInsets.all(16),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFDDCFAC), width: 1),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(
-          color: SunnyPalette.primaryStrong,
-          width: 2,
-        ),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFC94E5B), width: 2),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFB33643), width: 2),
-      ),
-    ),
+    inputDecorationTheme: PaperInput.theme,
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: SunnyPalette.surface,
       indicatorColor: SunnyPalette.primaryContainer,

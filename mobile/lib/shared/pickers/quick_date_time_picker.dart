@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -116,16 +117,13 @@ class _QuickDateTimePickerState extends State<QuickDateTimePicker> {
             baseOffset: 0,
             extentOffset: controller.text.length,
           ),
-          decoration: InputDecoration(
+          decoration: PaperInput(
             labelText: label,
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 10,
               vertical: 14,
             ),
-            filled: true,
-            fillColor: SunshinePalette.surface,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
       );
@@ -289,19 +287,28 @@ class _QuickDateTimePickerState extends State<QuickDateTimePicker> {
                         child: Container(
                           margin: const EdgeInsets.all(2),
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: active ? SunshinePalette.yellow : null,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '$n',
-                            style: TextStyle(
-                              color: allowed(date)
-                                  ? SunshinePalette.ink
-                                  : SunshinePalette.outline,
-                              fontWeight: active
-                                  ? FontWeight.w700
-                                  : FontWeight.normal,
+                          child: PaperMark(
+                            kind: PaperMarkKind.date,
+                            active: active,
+                            child: SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '$n',
+                                    style: TextStyle(
+                                      color: allowed(date)
+                                          ? SunshinePalette.ink
+                                          : SunshinePalette.outline,
+                                      fontWeight: active
+                                          ? FontWeight.w700
+                                          : FontWeight.normal,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),

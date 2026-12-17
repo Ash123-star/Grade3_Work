@@ -217,6 +217,18 @@ class _CustomerContent extends StatefulWidget {
 
 class _CustomerContentState extends State<_CustomerContent> {
   int tab = 0;
+  final followDraft = <String, dynamic>{}, editDraft = <String, dynamic>{};
+  @override
+  void didUpdateWidget(_CustomerContent old) {
+    super.didUpdateWidget(old);
+    if (widget.data['canAppendProgress'] != true && !widget.scope.founder) {
+      followDraft.clear();
+    }
+    if (widget.data['customer']['version'] != old.data['customer']['version']) {
+      editDraft.clear();
+    }
+  }
+
   final scroll = ScrollController();
   String get id => widget.id;
 
@@ -236,7 +248,12 @@ class _CustomerContentState extends State<_CustomerContent> {
   Future<void> edit(CrmRow row) async {
     final saved = await widget.scope.open<CrmRow>(
       context,
-      _ProfileForm(widget.scope, profile: row, refreshDetail: refreshDetail),
+      _ProfileForm(
+        widget.scope,
+        draft: editDraft,
+        profile: row,
+        refreshDetail: refreshDetail,
+      ),
     );
     if (!mounted || saved == null) return;
     widget.profileChanged();
@@ -266,7 +283,12 @@ class _CustomerContentState extends State<_CustomerContent> {
   Future<void> progress() async {
     final saved = await widget.scope.open<CrmRow>(
       context,
-      _FollowupForm(widget.scope, id),
+      _FollowupForm(
+        widget.scope,
+        id,
+        followDraft,
+        widget.data['memberPeriod'] as CrmRow?,
+      ),
     );
     if (!mounted || saved == null) return;
     if (saved['status'] == 'PENDING_REVIEW') {
@@ -304,8 +326,14 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 
   Future<void> share(CrmRow data) async {
-    await widget.scope.open<bool>(context, _SharePage(widget.scope, id, data));
-    if (mounted) refresh();
+    final changed = await widget.scope.open<bool>(
+      context,
+      _SharePage(widget.scope, id, data),
+    );
+    if (mounted) {
+      if (changed == true) paperNotice(context, '已确认授权');
+      await refreshDetail();
+    }
   }
 
   Future<void> requestChange(CrmRow data, String type, [CrmRow? entry]) async {
@@ -396,7 +424,7 @@ class _CustomerContentState extends State<_CustomerContent> {
       ),
     );
     if (mounted && submitted == true) {
-      showAppNotice(context, '申请已提交，正式档案尚未改变。', NoticeTone.success);
+      paperNotice(context, '申请已提交，正式档案尚未改变。');
       refresh();
     }
   }
@@ -468,7 +496,7 @@ class _CustomerContentState extends State<_CustomerContent> {
       ),
     );
     if (mounted && submitted == true) {
-      showAppNotice(context, '申请已提交，正式档案尚未改变。', NoticeTone.success);
+      paperNotice(context, '申请已提交，正式档案尚未改变。');
       refresh();
     }
   }
@@ -476,62 +504,74 @@ class _CustomerContentState extends State<_CustomerContent> {
   Widget archive(CrmRow row, CrmRow data) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (row['kind'] != 'INDIVIDUAL' && row.containsKey('contacts')) ...[
-        crmSection('企业联系人'),
-        if (crmRows(row['contacts']).isEmpty) crmHint('暂无可见的企业联系人'),
-        for (final primary in [true, false])
-          for (final (index, contact) in crmRows(row['contacts']).indexed)
-            if ((contact['isPrimary'] == true) == primary) ...[
-              CrmSurface(
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          crmText(_shown(contact, 'name'), 18, bold: true),
-                          if (primary) crmStatusPill('主联系人', accent: true),
-                          if (contact['decisionRole'] != null)
-                            crmStatusPill(
-                              _contactFields
-                                      .firstWhere(
-                                        (f) => f.key == 'decisionRole',
-                                      )
-                                      .choices[contact['decisionRole']] ??
-                                  '未指定',
+      if (row['kind'] != 'INDIVIDUAL' && row.containsKey('contacts'))
+        PaperFold(
+          '企业联系人',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (crmRows(row['contacts']).isEmpty) crmHint('暂无可见的企业联系人'),
+              for (final primary in [true, false])
+                for (final (index, contact) in crmRows(row['contacts']).indexed)
+                  if ((contact['isPrimary'] == true) == primary) ...[
+                    CrmSurface(
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                crmText(
+                                  _shown(contact, 'name'),
+                                  18,
+                                  bold: true,
+                                ),
+                                if (primary)
+                                  crmStatusPill('主联系人', accent: true),
+                                if (contact['decisionRole'] != null)
+                                  crmStatusPill(
+                                    _contactFields
+                                            .firstWhere(
+                                              (f) => f.key == 'decisionRole',
+                                            )
+                                            .choices[contact['decisionRole']] ??
+                                        '未指定',
+                                  ),
+                              ],
                             ),
-                        ],
-                      ),
-                      _contactLine('职务', _shown(contact, 'role')),
-                      _contactLine('电话', _shown(contact, 'phone')),
-                      _contactLine('邮箱', _shown(contact, 'email')),
-                      if (contact['wechat'] != null)
-                        _contactLine('微信', _shown(contact, 'wechat')),
-                      if (contact['note'] != null)
-                        _contactLine('备注', _shown(contact, 'note')),
-                      if (!widget.scope.founder &&
-                          row['status'] != 'ARCHIVED' &&
-                          (data['editableContactIds'] as List? ?? []).contains(
-                            contact['id'],
-                          ))
-                        CrmButton(
-                          '申请修改此联系人',
-                          () => requestContact(data, index),
-                          plain: true,
+                            _contactLine('职务', _shown(contact, 'role')),
+                            _contactLine('电话', _shown(contact, 'phone')),
+                            _contactLine('邮箱', _shown(contact, 'email')),
+                            if (contact['wechat'] != null)
+                              _contactLine('微信', _shown(contact, 'wechat')),
+                            if (contact['note'] != null)
+                              _contactLine('备注', _shown(contact, 'note')),
+                            if (!widget.scope.founder &&
+                                row['status'] != 'ARCHIVED' &&
+                                (data['editableContactIds'] as List? ?? [])
+                                    .contains(contact['id']))
+                              CrmButton(
+                                '申请修改此联系人',
+                                () => requestContact(data, index),
+                                plain: true,
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
-                ),
-              ),
-              crmGap,
+                      ),
+                    ),
+                    crmGap,
+                  ],
             ],
-      ],
+          ),
+          open: true,
+          count: crmRows(row['contacts']).length,
+        ),
       crmSection(
-        row['kind'] == 'ENTERPRISE' ? '企业资料' : '客户资料',
+        '客户档案',
         action: widget.scope.founder && data['canEditProfile'] != false
             ? CrmButton('编辑档案', () => edit(row), plain: true)
             : row['status'] != 'ARCHIVED' &&
@@ -545,44 +585,65 @@ class _CustomerContentState extends State<_CustomerContent> {
               )
             : null,
       ),
-      if (['phone', 'email', 'externalId', 'note'].any(row.containsKey))
-        crmFields([
-          if (row.containsKey('phone'))
-            (
-              row['kind'] == 'ENTERPRISE' ? '企业联系电话' : '联系电话',
-              _shown(row, 'phone'),
-            ),
-          if (row.containsKey('email'))
-            (
-              row['kind'] == 'ENTERPRISE' ? '企业联系邮箱' : '联系邮箱',
-              _shown(row, 'email'),
-            ),
-          if (row.containsKey('externalId'))
-            ('商城外部 ID', _shown(row, 'externalId', '未设置')),
-          if (row.containsKey('note')) ('备注', _shown(row, 'note', '无')),
-        ])
-      else
-        crmHint('暂无其他已分享的基础资料'),
-      if (_profileFields.any(
-        (f) =>
-            !{'name', 'phone', 'email', 'externalId', 'note'}.contains(f.key) &&
-            _formText(row[f.key]).isNotEmpty,
-      ))
+
+      PaperFold(
+        '基本信息',
         crmFields([
           for (final f in _profileFields)
             if (!{
-                  'name',
                   'phone',
                   'email',
-                  'externalId',
                   'note',
+                  'externalId',
+                  'preferences',
+                  'cooperation',
                 }.contains(f.key) &&
                 _formText(row[f.key]).isNotEmpty)
               (f.label, f.choices[row[f.key]] ?? _formText(row[f.key])),
+          if (!row.containsKey('name') && row.containsKey('kind'))
+            ('类型', row['kind'] == 'ENTERPRISE' ? '企业' : '个人'),
         ]),
+        open: true,
+      ),
+      if ([
+        'preferences',
+        'cooperation',
+      ].any((k) => crmValue(row, k).isNotEmpty)) ...[
+        const SizedBox(height: 16),
+        PaperFold(
+          '偏好与需求',
+          crmFields([
+            if (crmValue(row, 'preferences').isNotEmpty)
+              ('偏好', crmValue(row, 'preferences')),
+            if (crmValue(row, 'cooperation').isNotEmpty)
+              ('合作需求', crmValue(row, 'cooperation')),
+          ]),
+        ),
+      ],
+      if (['phone', 'email', 'externalId', 'note'].any(row.containsKey)) ...[
+        const SizedBox(height: 16),
+        PaperFold(
+          '联系方式',
+          crmFields([
+            for (final f in _profileFields)
+              if ({'phone', 'email', 'externalId', 'note'}.contains(f.key) &&
+                  row.containsKey(f.key))
+                (f.label, _shown(row, f.key)),
+          ]),
+          count: [
+            'phone',
+            'email',
+            'externalId',
+            'note',
+          ].where(row.containsKey).length,
+        ),
+      ],
       if (row.containsKey('ownerName')) ...[
-        crmSection('我方跟进信息'),
-        crmFields([('我方跟进负责人', _ownerNames(_owners(row), positions: true))]),
+        const SizedBox(height: 16),
+        PaperFold(
+          '对接与审核',
+          crmFields([('对接员工', _ownerNames(_owners(row), positions: true))]),
+        ),
       ],
       crmSection(
         '补充资料',
@@ -626,11 +687,6 @@ class _CustomerContentState extends State<_CustomerContent> {
         ),
         crmGap,
       ],
-      if (widget.scope.founder) ...[
-        crmGap,
-        CrmButton('分享资料', () => share(data), primary: true),
-      ],
-      if (!widget.scope.founder) CrmButton('我的修改申请', requests, plain: true),
     ],
   );
 
@@ -696,58 +752,33 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 
   Widget membership(CrmRow data, bool active) {
-    if (data['memberValueEnabled'] == true) {
-      final value = data['memberValue'] as CrmRow?;
-      final end = value == null ? '' : crmValue(value, 'expiresOn');
+    final period = data['memberPeriod'] as CrmRow?;
+    final value = data['memberValue'] as CrmRow?;
+    if (period != null || value != null) {
+      final end =
+          (value?['endsOn'] ?? value?['expiresOn'] ?? period?['endsOn'] ?? '')
+              .toString();
+      final expired =
+          end.isNotEmpty && end.compareTo(_businessDay(DateTime.now())) < 0;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (value != null) ...[
-            crmSection('会员权益'),
-            crmFields([
-              ('会员期限', end.isEmpty ? '待补' : end),
-              if (end.isNotEmpty &&
-                  end.compareTo(_businessDay(DateTime.now())) < 0)
-                ('状态', '期限已结束，余额仍可用'),
-              ('权益总额（元）', crmValue(value, 'total')),
-              ('累计已用（元）', crmValue(value, 'used')),
-              ('可用余额（元）', crmValue(value, 'balance')),
-            ]),
-            if (active && value['canDebit'] == true)
-              CrmButton('登记权益消费', debitMemberValue, primary: true),
-          ],
-          if (data['canReadMemberHistory'] == true) ...[
-            crmSection('权益流水'),
-            _Paged(
-              query: data,
-              load: (cursor) => widget.scope.api.memberHistory(id, cursor),
-              empty: '暂无权益流水',
-              row: (row) => crmFields([
-                (
-                  '交易类型',
-                  const {
-                        'CREDIT': '订单入账',
-                        'OPENING_USED': '期初已用',
-                        'DEBIT': '消费',
-                        'REVERSAL': '冲正',
-                      }[row['kind']] ??
-                      '其他',
-                ),
-                ('金额（元）', crmValue(row, 'amount')),
-                ('业务日期', _businessDay(row['businessAt'])),
-                ('经办人', crmValue(row, 'actorName')),
-                if (row['detail'] case final CrmRow detail)
-                  for (final field in [
-                    ('内容', 'content'),
-                    ('原因', 'reason'),
-                    ('来源订单', 'orderNo'),
-                  ])
-                    if (crmValue(detail, field.$2).isNotEmpty)
-                      (field.$1, crmValue(detail, field.$2)),
-                ('交易编号', crmValue(row, 'id')),
-              ]),
-            ),
-          ],
+          crmFields([
+            if (value?['memberNo'] != null)
+              ('会员编号', crmValue(value!, 'memberNo')),
+            ('有效期至', end.isEmpty ? '待补' : end),
+            if (expired) ('状态', '已到期'),
+            if (value != null) ...[
+              if (value['total'] != null) ('权益总额（元）', crmValue(value, 'total')),
+              if (value['used'] != null) ('累计已用（元）', crmValue(value, 'used')),
+              if (!expired && value['balance'] != null)
+                ('可用余额（元）', crmValue(value, 'balance')),
+            ],
+            if (!expired && period?['banquetUsed'] is bool)
+              ('宴请权益', period!['banquetUsed'] == true ? '已使用' : '剩余 1 次'),
+          ]),
+          if (active && !expired && value?['canDebit'] == true)
+            CrmButton('登记权益消费', debitMemberValue, primary: true),
         ],
       );
     }
@@ -797,107 +828,368 @@ class _CustomerContentState extends State<_CustomerContent> {
     );
   }
 
-  Widget followups(CrmRow data, bool active) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (data['customer']['ownerName'] != null ||
-          data['customer']['owners'] != null)
-        crmFields([
-          ('我方跟进负责人', _ownerNames(_owners(data['customer']), positions: true)),
-        ]),
-      if (crmRows(data['pendingProgress']).isNotEmpty) crmSection('待审与近期驳回'),
-      for (final p in crmRows(data['pendingProgress']))
-        _tile(
-          '${p['status'] == 'REJECTED' ? '已驳回' : '待审核'} · ${p['stage']}',
-          '${_actor(p)} · ${_crmTime(p['createdAt'])}\n${p['status'] == 'REJECTED' ? '驳回原因：${p['rejectReason']}' : '审核人：${p['reviewerName'] ?? '待分配'}'}',
-          () async {
-            await context.push(
-              '/me/reviews/${Uri.encodeComponent(crmValue(p, 'reviewId'))}',
-            );
-            if (mounted) refresh();
-          },
-        ),
-      crmSection(
-        '跟进记录',
-        action:
-            active &&
-                (widget.scope.founder || data['canAppendProgress'] == true)
-            ? CrmButton('写跟进', progress, plain: true)
-            : null,
-      ),
-      if (crmRows(data['progress']).isEmpty) crmHint('暂无跟进记录'),
-      for (final stage in crmRows(data['progress'])) ...[
-        CrmSurface(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              crmText(crmValue(stage, 'stage'), 16, bold: true),
-              crmSmall('跟进人：${_actor(stage)}'),
-              if (stage['approvedByName'] != null)
-                crmSmall('审核人：${stage['approvedByName']}'),
-              crmSmall(_crmTime(stage['createdAt'])),
-              if (stage['followUpType'] != null)
-                crmSmall(
-                  _FollowupFormState.methods[stage['followUpType']] ?? '其他',
-                ),
-              if (DateTime.tryParse('${stage['nextFollowUpAt']}')
-                  case final next?)
-                crmSmall('下次跟进：${_followupTime(_shanghaiWall(next))}'),
-              if (crmValue(stage, 'note').isNotEmpty) ...[
-                crmGap,
-                SelectableText(crmValue(stage, 'note'), style: crmStyle(14)),
+  String actorFilter = '', methodFilter = '';
+  DateTime? fromDay, toDay;
+  Future<void> filterLogs(List<CrmRow> rows) async {
+    var actor = actorFilter,
+        method = methodFilter,
+        start = fromDay,
+        end = toDay;
+    final actors = {
+      for (final r in rows)
+        if (crmValue(r, 'actorId').isNotEmpty)
+          crmValue(r, 'actorId'): _actor(r),
+    };
+    final apply = await paperSheet<bool>(
+      context,
+      '筛选跟进记录',
+      (c) => StatefulBuilder(
+        builder: (c, update) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (actors.isNotEmpty) ...[
+              const PaperLabel('跟进人'),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final e in {'': '全部', ...actors}.entries)
+                    PaperChip(
+                      e.value,
+                      actor == e.key,
+                      () => update(() => actor = e.key),
+                    ),
+                ],
+              ),
+            ],
+            const PaperLabel('沟通方式'),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final e in {
+                  '': '不限',
+                  ..._FollowupFormState.methods,
+                }.entries)
+                  PaperChip(
+                    e.value,
+                    method == e.key,
+                    () => update(() => method = e.key),
+                  ),
               ],
-              for (final file in crmRows(stage['attachments']))
-                _FollowupFileView(file, onUnavailable: refresh),
+            ),
+            const PaperLabel('提交日期（上海时间）'),
+            PaperDateRange(
+              start: start,
+              end: end,
+              pick: (ctx, day, label) => showPremiumDatePicker(
+                ctx,
+                initial: day,
+                firstDate: DateTime(1900),
+                lastDate: DateTime(2100, 12, 31),
+                title: label,
+              ),
+              changed: (a, b) => update(() {
+                start = a;
+                end = b;
+              }),
+            ),
+            crmGap,
+            crmActions(
+              PaperButton(
+                '重置',
+                () => update(() {
+                  actor = method = '';
+                  start = end = null;
+                }),
+                action: PaperAction.secondary,
+              ),
+              PaperButton(
+                '应用筛选',
+                PaperDateRange.valid(start, end)
+                    ? () => Navigator.pop(c, true)
+                    : null,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && apply == true) {
+      setState(() {
+        actorFilter = actor;
+        methodFilter = method;
+        fromDay = start;
+        toDay = end;
+      });
+    }
+  }
+
+  Widget followups(CrmRow data, bool active) {
+    final all = crmRows(data['progress']);
+    final filtered = all.where((r) {
+      final day = _businessDay(r['createdAt']);
+      return (actorFilter.isEmpty || r['actorId'] == actorFilter) &&
+          (methodFilter.isEmpty || r['followUpType'] == methodFilter) &&
+          (fromDay == null ||
+              day.compareTo(fromDay!.toIso8601String().split('T').first) >=
+                  0) &&
+          (toDay == null ||
+              day.compareTo(toDay!.toIso8601String().split('T').first) <= 0);
+    }).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (data['customer']['ownerName'] != null ||
+            data['customer']['owners'] != null)
+          crmFields([
+            (
+              '我方跟进负责人',
+              _ownerNames(_owners(data['customer']), positions: true),
+            ),
+          ]),
+        if (crmRows(data['pendingProgress']).isNotEmpty) crmSection('待审与近期驳回'),
+        for (final p in crmRows(data['pendingProgress']))
+          _tile(
+            '${p['status'] == 'REJECTED' ? '已驳回' : '待审核'} · ${p['stage']}',
+            '${_actor(p)} · ${_crmTime(p['createdAt'])}\n${p['status'] == 'REJECTED' ? '驳回原因：${p['rejectReason']}' : '审核人：${p['reviewerName'] ?? '待分配'}'}',
+            () async {
+              await context.push(
+                '/me/reviews/${Uri.encodeComponent(crmValue(p, 'reviewId'))}',
+              );
+              if (mounted) refresh();
+            },
+          ),
+        crmSection(
+          '已通过 · ${filtered.length} 条',
+          action: CrmButton('筛选记录', () => filterLogs(all), plain: true),
+        ),
+        if (filtered.isEmpty) crmHint(all.isEmpty ? '暂无跟进记录' : '没有符合条件的记录'),
+        PaperTimeline([for (final stage in filtered) _summary(stage)]),
+      ],
+    );
+  }
+
+  Widget _summary(CrmRow stage) {
+    final count = crmRows(stage['attachments']).length;
+    final method = _FollowupFormState.methods[stage['followUpType']];
+    final meta = [
+      _actor(stage),
+      ?method,
+      _crmTime(stage['createdAt']),
+    ].join(' · ');
+    return PaperTap(
+      onTap: () => widget.scope.open<void>(
+        context,
+        _FollowupDetail(
+          stage,
+          _shown(widget.data['customer'] as CrmRow, 'name', '已分享客户资料'),
+          refresh,
+        ),
+      ),
+      fill: Colors.white,
+      border: PaperTokens.edge,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          Text(
+            crmValue(stage, 'stage'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: PaperTokens.text(16, true),
+          ),
+          Text(
+            meta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: PaperTokens.text(13, false, PaperTokens.muted),
+          ),
+          if (crmValue(stage, 'note').isNotEmpty)
+            Text(
+              crmValue(stage, 'note'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: PaperTokens.text(14),
+            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  count == 0 ? '' : '附件 $count 份',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: PaperTokens.text(13, false, PaperTokens.muted),
+                ),
+              ),
+              Text('查看详情', style: PaperTokens.text(13, true)),
+              const PaperIcon(PaperGlyph.arrow, size: 16),
             ],
           ),
-        ),
-        crmGap,
-      ],
-    ],
-  );
+        ],
+      ),
+    );
+  }
+
+  bool archiving = false;
+  Future<void> archiveCustomer(CrmRow profile) async {
+    if (archiving ||
+        !widget.scope.founder ||
+        profile['createdBy'] != widget.scope.actorId) {
+      return;
+    }
+    if (!await _confirmClose(context, '确认归档客户？', '归档后停止跟进，保留历史资料。', '确认归档') ||
+        !mounted) {
+      return;
+    }
+    setState(() => archiving = true);
+    try {
+      // PUT replaces core fields. Carry them over; omit contacts and extensions
+      // so their current IDs and grants are preserved. Never send owner IDs.
+      await widget.scope.api.updateCustomer(id, {
+        for (final k in [
+          'kind',
+          'name',
+          'phone',
+          'email',
+          'externalId',
+          'note',
+          'version',
+        ])
+          k: profile[k],
+        'status': 'ARCHIVED',
+      });
+      if (mounted) {
+        widget.profileChanged();
+        widget.back();
+      }
+    } catch (e) {
+      if (mounted) {
+        paperNotice(context, _error(e));
+        await refreshDetail();
+      }
+    } finally {
+      if (mounted) setState(() => archiving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
     final profile = data['customer'] as CrmRow;
     final active = profile['status'] != 'ARCHIVED';
-    final sections = [
-      '档案',
-      if (data['memberValue'] != null ||
-          data['canReadMemberHistory'] == true ||
-          (data['memberValueEnabled'] != true &&
-              data.containsKey('membership')))
-        '会员',
-      '跟进',
-    ];
-    final section = sections[tab.clamp(0, sections.length - 1)];
+    final name = _shown(profile, 'name', '已分享客户资料');
+    final org = profile['kind'] == 'ENTERPRISE';
+    final member =
+        data['memberPeriod'] != null ||
+        data['memberValue'] != null ||
+        data['membership'] != null ||
+        crmRows(data['benefits']).isNotEmpty;
+    final canWrite =
+        active &&
+        (data['canAppendProgress'] == true ||
+            widget.scope.founder && data['canAppendProgress'] == null);
     return CrmFrame(
-      title: _shown(profile, 'name', '已分享客户资料'),
-      subtitle: widget.scope.founder
-          ? '${profile['kind'] == 'ENTERPRISE' ? '企业客户' : '个人客户'} · ${active ? '正常' : '已归档'}'
-          : '仅显示已向你分享的内容',
+      title: '客户详情',
+      subtitle: '',
       back: widget.back,
+      backLabel: '返回客户目录',
       scroll: scroll,
       onRefresh: refreshDetail,
-      dock: CrmSegments(sections, tab.clamp(0, sections.length - 1), (next) {
-        if (next == tab) return;
-        if (scroll.hasClients) scroll.jumpTo(0);
-        setState(() => tab = next);
-      }, dock: true),
-      body: AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
-        switchInCurve: Curves.easeOutCubic,
-        child: KeyedSubtree(
-          key: ValueKey(section),
-          child: switch (section) {
-            '会员' => membership(data, active),
-            '跟进' => followups(data, active),
-            _ => archive(profile, data),
-          },
-        ),
+      header: Column(
+        children: [
+          Row(
+            spacing: 14,
+            children: [
+              PaperAvatar(
+                name,
+                size: 58,
+                organization: org,
+                tint: org ? PaperTokens.mint : PaperTokens.lemon,
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: PaperTokens.text(20, true),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    crmSmall(
+                      !profile.containsKey('kind')
+                          ? '仅显示已分享的内容'
+                          : org
+                          ? '企业客户'
+                          : '个人客户',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          PaperTabs(const ['客户资料', '跟进记录', '关联任务'], tab, (next) {
+            if (scroll.hasClients) scroll.jumpTo(0);
+            setState(() => tab = next);
+          }, size: 14),
+          const Divider(height: 1, color: CrmTone.line),
+        ],
+      ),
+      dock: Row(
+        spacing: 10,
+        children: [
+          Expanded(
+            child: CrmButton(
+              widget.scope.founder ? '分享授权' : '我的修改申请',
+              widget.scope.founder ? () => share(data) : requests,
+            ),
+          ),
+          if (canWrite)
+            Expanded(child: CrmButton('写跟进', progress, primary: true)),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          crmGap,
+          if (tab == 0) ...[
+            if (member) ...[
+              PaperFold('会员权益', membership(data, active), open: true),
+              const SizedBox(height: 16),
+            ],
+            archive(profile, data),
+            if (active &&
+                widget.scope.founder &&
+                profile['createdBy'] == widget.scope.actorId)
+              PaperButton(
+                '归档客户',
+                archiving ? null : () => archiveCustomer(profile),
+                action: PaperAction.danger,
+              ),
+          ] else if (tab == 1)
+            followups(data, active)
+          else ...[
+            crmHint('关联任务仅供查看'),
+            crmGap,
+            _Paged(
+              query: data,
+              load: (cursor) => widget.scope.api.linkedTasks(id, cursor),
+              empty: '暂无可查看的关联任务',
+              row: (r) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: PaperFold(
+                  _shown(r, 'title', '关联任务'),
+                  crmFields([
+                    ('负责人', _shown(r, 'ownerName')),
+                    ('截止日期', _businessDay(r['deadline'])),
+                    ('状态', _shown(r, 'phase')),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -909,6 +1201,111 @@ String _benefitStatus(CrmRow row) {
   if (crmValue(row, 'validFrom').compareTo(today) > 0) return '未生效';
   if (crmValue(row, 'validTo').compareTo(today) < 0) return '已到期';
   return '有效';
+}
+
+class _FollowupDetail extends StatelessWidget {
+  const _FollowupDetail(this.stage, this.customer, this.refresh);
+  final CrmRow stage;
+  final String customer;
+  final VoidCallback refresh;
+  @override
+  Widget build(BuildContext context) {
+    final files = crmRows(stage['attachments']);
+    final details = stage['details'] as Map? ?? const {};
+    final note = crmValue(stage, 'note').trim();
+    final method = _FollowupFormState.methods[stage['followUpType']] ?? '其他';
+    return CrmFrame(
+      title: '跟进详情',
+      subtitle: customer,
+      back: () => Navigator.pop(context),
+      backLabel: '返回跟进记录',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          PaperCard(
+            note: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                Text(
+                  crmValue(stage, 'stage'),
+                  style: PaperTokens.text(19, true),
+                ),
+                Text(
+                  _crmTime(stage['createdAt']),
+                  style: PaperTokens.text(13, false, PaperTokens.muted),
+                ),
+              ],
+            ),
+          ),
+          PaperCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                Text('跟进人：${_actor(stage)}', style: PaperTokens.text(14)),
+                if (stage['approvedByName'] != null)
+                  Text(
+                    '审核人：${stage['approvedByName']}',
+                    style: PaperTokens.text(14),
+                  ),
+                if (stage['followUpType'] != null)
+                  Text(
+                    '沟通方式：${details['followUpOther'] ?? method}',
+                    style: PaperTokens.text(14),
+                  ),
+                if (DateTime.tryParse('${stage['nextFollowUpAt']}')
+                    case final next?)
+                  Text(
+                    '下次跟进：${_followupTime(_shanghaiWall(next))}',
+                    style: PaperTokens.text(14),
+                  ),
+              ],
+            ),
+          ),
+          for (final entry in {
+            '跟进内容': note,
+            '客户反馈': details['feedback'],
+            '合作结果': details['outcome'],
+            '下一步计划': details['nextPlan'],
+          }.entries)
+            if ((entry.value ?? '').toString().trim().isNotEmpty)
+              PaperCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PaperLabel(entry.key),
+                    SelectableText(
+                      entry.value.toString(),
+                      style: PaperTokens.text(15),
+                    ),
+                  ],
+                ),
+              ),
+          if (files.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PaperLabel('附件 · ${files.length} 份'),
+                for (final file in files)
+                  _FollowupFileView(
+                    file,
+                    onUnavailable: () {
+                      if (context.mounted &&
+                          ModalRoute.of(context)?.isCurrent == true) {
+                        Navigator.pop(context);
+                      }
+                      refresh();
+                    },
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Benefit extends StatefulWidget {

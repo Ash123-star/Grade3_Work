@@ -46,30 +46,22 @@ public class ReviewRoutingService {
         String reviewer;
         boolean fallbackUsed = false;
         switch (mode) {
-            case "ADMIN_MEMBERSHIP" -> reviewer = reviews.membershipReviewer(applicant.company(), applicant.id());
+            case "ADMIN_MEMBERSHIP" -> throw ApiError.notFound();
             case "CUSTOMER_TEAM" -> reviewer = reviews.customerReviewer(id);
             case "FOUNDER_PEER" -> throw new ApiError(409, "REVIEW_RULE_RETIRED", "旧创始人互审已停用，请重新提交");
             default -> {
-                if (ReviewPolicy.OFFLINE_DELIVERY.equals(kind)) {
-                    reviewer = reviews.offlineReviewer(applicant.company(), id);
-                } else {
-                    reviewer = reviews.directManager(applicant.company(), applicant.id());
-                    if (reviewer.isBlank()) {
-                        reviewer = fallbacks.configuredReviewer(applicant.company(), applicant.id());
-                        fallbackUsed = !reviewer.isBlank();
-                    }
+                reviewer = reviews.directManager(applicant.company(), applicant.id());
+                if (reviewer.isBlank()) {
+                    reviewer = fallbacks.configuredReviewer(applicant.company(), applicant.id());
+                    fallbackUsed = !reviewer.isBlank();
                 }
             }
         }
         int position = Math.toIntExact(reviews.lastPosition(id) + 1);
         if (reviewer.isBlank()) {
             reviews.clearFallback(id);
-            boolean customer = ReviewPolicy.customerChange(kind);
-            String cause = customer ? "请创始人配置客户服务团队" : switch (mode) {
-                case "ADMIN_MEMBERSHIP" -> "缺少有效的入职审核人";
-                default -> ReviewPolicy.OFFLINE_DELIVERY.equals(kind) ? "缺少合资格的交付审核人"
-                        : "请核对员工直属关系或配置后备审核人";
-            };
+            boolean customer = ReviewPolicy.customerRequest(kind);
+            String cause = customer ? "请核实客户创建人或接任创始人" : "请核对员工直属关系或配置后备审核人";
             recovery.open(id, position, cause);
             var recipients = new LinkedHashSet<>(recovery.recipients(applicant.company(), applicant.id(), customer));
             recipients.add(applicant.id());
@@ -127,10 +119,9 @@ public class ReviewRoutingService {
 
     private void restoreLocked(Map<String,Object> row,Actor editor,boolean force) {
         String id = Db.str(row,"id"), kind = Db.str(row,"kind"), current = Db.str(row,"approval_mode");
-        if ("LOG".equals(kind) || Set.of("TASK_RECIPIENT","FOUNDER_PEER").contains(current)) return;
+        if (Set.of("LOG","MEMBERSHIP","OFFLINE_DELIVERY").contains(kind) || Set.of("TASK_RECIPIENT","FOUNDER_PEER").contains(current)) return;
         Actor applicant = reviews.actor(Db.str(row,"company_id"),Db.str(row,"applicant_id"));
-        if (!"MEMBERSHIP".equals(kind) && (!"ACTIVE".equals(applicant.status()) || applicant.mustChange())) return;
-        if (ReviewPolicy.OFFLINE_DELIVERY.equals(kind) && !ReviewPolicy.eligibleOfflineOperator(applicant)) return;
+        if (!"ACTIVE".equals(applicant.status()) || applicant.mustChange()) return;
         String desired = "TASK_MANAGER".equals(current) ? current : ReviewPolicy.mode(applicant,kind);
         if (desired == null) return; // Only the applicant may explicitly continue an exempt historical request.
         String direct = "DIRECT_MANAGER".equals(desired)

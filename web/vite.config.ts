@@ -1,7 +1,10 @@
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 export default defineConfig(({ mode }) => ({
-  plugins: [vue()],
+  plugins: [vue(), tailwindcss()],
+  optimizeDeps: { include: ['pdfjs-dist'] },
+  worker: { format: 'es' },
   server: {
     proxy: {
       '/api': {

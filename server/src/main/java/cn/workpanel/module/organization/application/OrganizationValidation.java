@@ -14,6 +14,11 @@ public class OrganizationValidation {
     public void user(String company, String id, Map<String, Object> candidate) {
         repository.lockCompany(company);
         OrganizationPolicy.userFields(candidate);
+        if ("ACTIVE".equals(candidate.get("status"))
+                && "DISABLED".equals(repository.user(id, company).get("status"))
+                && !repository.hasReactivationProof(company, id, "FOUNDER".equals(candidate.get("role")))) {
+            throw cn.workpanel.core.ApiError.bad("SIGNED_PROOF_REQUIRED", "请先归档该员工当前有效的已签劳动合同或创始人任职证明");
+        }
         if (!Db.str(candidate, "departmentId").isBlank()) repository.department(Db.str(candidate, "departmentId"), company);
         if (!Db.str(candidate, "teamId").isBlank()) repository.team(Db.str(candidate, "teamId"), company, candidate.get("departmentId"));
         String manager = Db.str(candidate, "managerId"); var seen = new HashSet<String>(); seen.add(id);

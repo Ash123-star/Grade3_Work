@@ -12,6 +12,12 @@ public class ContractDraftRepository {
     private final Db db;
     public ContractDraftRepository(Db db) { this.db = db; }
 
+    public void rememberUnsigned(Actor actor,String version,String... hashes){
+        for(String hash:hashes) db.update("""
+            INSERT INTO unsigned_contract_hashes(company_id,file_hash,template_version) VALUES (?,?,?)
+            ON CONFLICT DO NOTHING
+            """,actor.company(),hash,version);
+    }
     public Map<String,Object> get(String company, String employee, boolean lock) {
         return db.one("""
             SELECT d.employee_id,d.version,d.template_version,d.fields,d.status,d.title,d.starts_on,d.ends_on,
@@ -48,7 +54,7 @@ public class ContractDraftRepository {
         Db.conflict(db.update("""
             WITH saved AS (
                 UPDATE employee_contract_drafts d SET
-                    status='PENDING_SIGNATURE',generated_version=?,docx_attachment_id=?,pdf_attachment_id=?,
+                    status='PENDING_SIGNATURE',template_version='general-pds-2020-b5de5d49',generated_version=?,docx_attachment_id=?,pdf_attachment_id=?,
                     submitted_at=now(),submitted_by=?,version=d.version+1
                 WHERE d.company_id=? AND d.employee_id=? AND d.version=? AND d.status='DRAFT'
                   AND d.title IS NOT NULL AND d.starts_on IS NOT NULL AND d.ends_on IS NOT NULL

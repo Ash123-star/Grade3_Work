@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'calendar_schedule.dart';
@@ -71,7 +72,7 @@ class _CalendarMoveConfirmationState extends State<CalendarMoveConfirmation> {
               controller: reason,
               autofocus: true,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: '移动原因（1–1000 字）'),
+              decoration: const PaperInput(labelText: '移动原因（1–1000 字）'),
               validator: (value) {
                 final text = (value ?? '').trim();
                 return text.isEmpty || text.runes.length > 1000

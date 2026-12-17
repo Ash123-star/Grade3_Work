@@ -191,7 +191,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('task-date-filter-picker')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('25').last);
-    await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('task-date-filter-apply')));
     await tester.pumpAndSettle();
@@ -217,7 +216,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('task-date-filter-picker')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('21').last);
-    await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('task-date-filter-apply')));
     await tester.pumpAndSettle();

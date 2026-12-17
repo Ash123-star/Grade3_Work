@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:math' as math;
 import 'package:pandora_mobile/theme/sunshine_palette.dart';
 
@@ -298,7 +299,7 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
                   controller: _searchController,
                   focusNode: _searchFocus,
                   onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
+                  decoration: PaperInput(
                     hintText: '搜索任务名称、标签、参与人或日期',
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: _searchController.text.isEmpty
@@ -516,7 +517,7 @@ class _TaskFilterSheetState extends State<_TaskFilterSheet> {
             TextField(
               controller: _controller,
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
+              decoration: PaperInput(
                 hintText: '搜索候选值',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _controller.text.isEmpty

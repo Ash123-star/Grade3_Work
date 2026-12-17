@@ -34,6 +34,7 @@ public class AttachmentApplicationService {
             actors.fresh(a);var receipt=files.save(a,name,bytes);actors.fresh(a);return receipt;
         }catch(java.io.IOException e){throw new ApiError(422,"FILE_UNREADABLE","文件暂时无法读取");}
     }
+    public void requireNonContract(String id){if(hr.isContract(id))throw ApiError.notFound();}
     public byte[] download(ActorContext a,String id){return (byte[])read(actors.fresh(a),id).get("data");}
     public Map<String,Object> read(Actor actor,String id){var f=metadata(actor,id);byte[] bytes=files.bytes(f);metadata(actor,id);f.put("data",bytes);return f;}
     public Map<String,Object> metadata(Actor actor,String id){

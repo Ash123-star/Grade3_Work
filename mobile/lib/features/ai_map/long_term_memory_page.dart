@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -171,14 +172,14 @@ class _AiPageState extends ConsumerState<AiPage> {
                   maxLength: 2000,
                   minLines: 2,
                   maxLines: 5,
-                  decoration: const InputDecoration(labelText: '希望发展的方向'),
+                  decoration: const PaperInput(labelText: '希望发展的方向'),
                 ),
                 TextField(
                   controller: prefs,
                   maxLength: 2000,
                   minLines: 2,
                   maxLines: 4,
-                  decoration: const InputDecoration(labelText: '建议偏好与可投入时间'),
+                  decoration: const PaperInput(labelText: '建议偏好与可投入时间'),
                 ),
                 const Text('更新后，下一次分析会使用新目标。'),
               ],
@@ -290,7 +291,11 @@ class _AiPageState extends ConsumerState<AiPage> {
                                               await load();
                                             } catch (e) {
                                               if (mounted) {
-                                                notice(context, e.toString(), tone: NoticeTone.error);
+                                                notice(
+                                                  context,
+                                                  e.toString(),
+                                                  tone: NoticeTone.error,
+                                                );
                                               }
                                             }
                                           },
@@ -343,11 +348,11 @@ class _AiPageState extends ConsumerState<AiPage> {
                   minLines: 3,
                   maxLines: 6,
                   maxLength: 4000,
-                  decoration: const InputDecoration(labelText: '经历与成果'),
+                  decoration: const PaperInput(labelText: '经历与成果'),
                 ),
                 TextField(
                   controller: reason,
-                  decoration: const InputDecoration(labelText: '说明理由（组织变更需审核）'),
+                  decoration: const PaperInput(labelText: '说明理由（组织变更需审核）'),
                 ),
               ],
             ),
@@ -528,7 +533,7 @@ class _AiPageState extends ConsumerState<AiPage> {
                 runSpacing: 8,
                 children: [
                   for (final option in scopes)
-                    ChoiceChip(
+                    PaperFilter(
                       label: Text(option['label'].toString()),
                       selected:
                           scope['domain'] == option['domain'] &&
@@ -666,10 +671,20 @@ class _AiPageState extends ConsumerState<AiPage> {
                                 },
                               );
                               if (mounted) {
-                                notice(this.context, '反馈已记录，可调整目标后重新分析', success: true);
+                                notice(
+                                  this.context,
+                                  '反馈已记录，可调整目标后重新分析',
+                                  success: true,
+                                );
                               }
                             } catch (e) {
-                              if (mounted) notice(this.context, e.toString(), tone: NoticeTone.error);
+                              if (mounted) {
+                                notice(
+                                  this.context,
+                                  e.toString(),
+                                  tone: NoticeTone.error,
+                                );
+                              }
                             }
                           },
                           child: const Text('这条建议不合适'),

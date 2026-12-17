@@ -1,6 +1,16 @@
-> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 须由独立合资格人员审批，禁止创始人免审或自审。非CRM申请优先当前有效直属上级，缺失时仅可采用指定管理账号显式配置的有业务资格后备，其他人员不可自行代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
-
 # 后端数据库字段说明
+
+## v4.0 工作区迁移 V68–V76
+
+- V68–V69：`sessions.web_admin` 默认 false。`customers.created_by` 保留有证据的创建人，`review_founder_id` 记录审核责任；历史注册和线下待审单作废。`customer_share_windows.revoked_at` 仅撤销单个来源。`customer_personal_plans` 按客户、提交人、提交时间取最新正式记录。`customer_member_periods` 保存独立会员期和核销引用，金额未知时保留 NULL，不迁移旧 VIP 余额。
+- V70–V71：`attachments.signed_for` 绑定已有员工；`employee_contract_versions.original_id` 只关联同公司快照中的原件。`unsigned_contract_hashes` 记录入职前待签件摘要，`employee_contracts.proof_type` 区分劳动合同与任职证明，历史未知留空。
+- V72 固定标签及会员期触发器的架构搜索路径。V73–V74 的 `pdf_id` 分别关联正式版本和待核对批次文件。PDF 原件复用原文件，其他格式以独立私有附件保存转换件。已归档的原件和 PDF 不随暂存批次过期删除。
+
+- V75：`signed_original_previews` 将已有员工的非 PDF 原件和转换件一一配对，两个附件与员工均以公司内复合外键校验。原始 PDF 仍使用 V70 的 `signed_for`。配对不代表归档；签署、换版前需复查员工、上传人、文件状态及两份内容的摘要。归档后按版本引用读取，未归档对象仍按暂存策略清理。
+
+- V76：`customer_member_periods.allowance` 保存授权额度，区别于实付 `paid`。新期额度为 10000.00，实付为 0；`redeemed + remaining = allowance`。历史额度不自动填充。`member_import_batches` 保存文件摘要、操作者、行数及回执，`member_import_orders` 以公司和订单编号为主键，关联批次及会员期，保存来源行、中奖、订单金额、实际扣减和前后余额。文件正文、备注、电话、物流不写入流水。沿用 `CommandKeys` 记录确认请求，操作类型 `MEMBER_IMPORT_V4`。
+
+以下历史模型与上述变更冲突时，以 Flyway 已应用版本及[运行契约](backend-interface.md)为准。
 
 本文说明当前运行 Spring Boot 后端使用的 PostgreSQL 数据库。实际启动时使用 `server/src/main/resources/db/migration/` 的 Flyway 迁移；`deploy/postgresql/` 是独立的数据基础设施包，字段模型和 ID 类型不同，不能把两套脚本混合执行。
 

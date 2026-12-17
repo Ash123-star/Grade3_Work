@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
@@ -86,7 +87,7 @@ class WorkTargetPickerState extends ConsumerState<WorkTargetPicker> {
                 children: [
                   TextField(
                     controller: search,
-                    decoration: InputDecoration(
+                    decoration: PaperInput(
                       hintText: '搜索名称',
                       suffixIcon: IconButton(
                         tooltip: '搜索',
@@ -250,7 +251,7 @@ class _WorkSettingsPageState extends ConsumerState<WorkSettingsPage> {
                 const SizedBox(height: 16),
                 PremiumDropdownField<int>(
                   initialValue: days,
-                  decoration: const InputDecoration(labelText: '有效期'),
+                  decoration: const PaperInput(labelText: '有效期'),
                   items: [
                     for (final d in {1, 7, maxDays}.where((d) => d <= maxDays))
                       DropdownMenuItem(value: d, child: Text('$d 天')),
@@ -260,7 +261,7 @@ class _WorkSettingsPageState extends ConsumerState<WorkSettingsPage> {
                 const SizedBox(height: 16),
                 PremiumDropdownField<int>(
                   initialValue: actions,
-                  decoration: const InputDecoration(labelText: '每批最多办理'),
+                  decoration: const PaperInput(labelText: '每批最多办理'),
                   items: [
                     for (var n = 1; n <= maxActions; n++)
                       DropdownMenuItem(value: n, child: Text('$n 项')),
@@ -351,7 +352,7 @@ class _WorkSettingsPageState extends ConsumerState<WorkSettingsPage> {
                     padding: const EdgeInsets.only(top: 12),
                     child: PremiumDropdownField<int>(
                       initialValue: (values[entry.key] as num).toInt(),
-                      decoration: InputDecoration(labelText: entry.value.$1),
+                      decoration: PaperInput(labelText: entry.value.$1),
                       items: [
                         for (var n = 1; n <= entry.value.$2; n++)
                           DropdownMenuItem(value: n, child: Text('$n')),
@@ -363,7 +364,7 @@ class _WorkSettingsPageState extends ConsumerState<WorkSettingsPage> {
                 const Text('修改通过复核后生效，已有自动授权需要重新开启。'),
                 TextField(
                   controller: reason,
-                  decoration: const InputDecoration(labelText: '修改原因'),
+                  decoration: const PaperInput(labelText: '修改原因'),
                   maxLength: 500,
                   onChanged: (_) => state(() {}),
                 ),
@@ -600,7 +601,7 @@ class _ProcedureScopeEditorState extends ConsumerState<_ProcedureScopeEditor> {
       children: [
         PremiumDropdownField<String>(
           initialValue: kind,
-          decoration: const InputDecoration(labelText: '适用范围'),
+          decoration: const PaperInput(labelText: '适用范围'),
           items: const [
             DropdownMenuItem(value: 'COMPANY', child: Text('全公司')),
             DropdownMenuItem(value: 'DEPARTMENT', child: Text('指定部门')),
@@ -619,7 +620,7 @@ class _ProcedureScopeEditorState extends ConsumerState<_ProcedureScopeEditor> {
             key: ValueKey(kind),
             initialValue: units.any((u) => u['id'] == unit) ? unit : null,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: '选择组织'),
+            decoration: const PaperInput(labelText: '选择组织'),
             items: [
               for (final u in units)
                 DropdownMenuItem(
@@ -748,7 +749,7 @@ class _ProcedurePageState extends ConsumerState<ProcedurePage> {
               children: [
                 TextField(
                   controller: title,
-                  decoration: const InputDecoration(labelText: '标题'),
+                  decoration: const PaperInput(labelText: '标题'),
                 ),
                 const SizedBox(height: 12),
                 PremiumDropdownField<String>(
@@ -765,12 +766,12 @@ class _ProcedurePageState extends ConsumerState<ProcedurePage> {
                   controller: content,
                   minLines: 5,
                   maxLines: 10,
-                  decoration: const InputDecoration(labelText: '正文'),
+                  decoration: const PaperInput(labelText: '正文'),
                 ),
                 _ProcedureScopeEditor(old ?? {}, (value) => scope = value),
                 PremiumDropdownField<String>(
                   initialValue: workflow,
-                  decoration: const InputDecoration(labelText: '关联办理'),
+                  decoration: const PaperInput(labelText: '关联办理'),
                   items: const [
                     DropdownMenuItem(value: '', child: Text('仅提供资料')),
                     DropdownMenuItem(value: 'CREATE_TASK', child: Text('创建任务')),
@@ -904,7 +905,7 @@ class _ProcedurePageState extends ConsumerState<ProcedurePage> {
           controller: reason,
           minLines: 2,
           maxLines: 4,
-          decoration: const InputDecoration(labelText: '撤回原因'),
+          decoration: const PaperInput(labelText: '撤回原因'),
         ),
         actions: [
           TextButton(
@@ -956,7 +957,7 @@ class _ProcedurePageState extends ConsumerState<ProcedurePage> {
           minLines: 3,
           maxLines: 6,
           maxLength: 2000,
-          decoration: const InputDecoration(labelText: '事由'),
+          decoration: const PaperInput(labelText: '事由'),
         ),
         actions: [
           TextButton(
@@ -1056,7 +1057,7 @@ class _ProcedurePageState extends ConsumerState<ProcedurePage> {
                 padding: const EdgeInsets.only(bottom: 16),
                 child: TextField(
                   controller: search,
-                  decoration: InputDecoration(
+                  decoration: PaperInput(
                     labelText: '查找制度和模板',
                     suffixIcon: IconButton(
                       onPressed: loading ? null : () => load(),
@@ -1603,7 +1604,7 @@ class _DeliveryCheckPageState extends ConsumerState<DeliveryCheckPage>
               minLines: 3,
               maxLines: 6,
               maxLength: 2000,
-              decoration: const InputDecoration(labelText: '成果说明'),
+              decoration: const PaperInput(labelText: '成果说明'),
             ),
             const SizedBox(height: 16),
             FilledButton(

@@ -23,6 +23,13 @@ public class ContractIntakeController {
         return ResponseEntity.status(e.status).body(Map.of("itemId",e.itemId,"fieldErrors",e.fieldErrors,"code",e.code,
             "message",e.getMessage(),"traceId",String.valueOf(r.getAttribute("traceId"))));
     }
+    /** v1 指定 Web 管理员为本公司员工上传私有签署件 file（PDF、PNG、JPEG、WebP 或 DOCX，最多 10 MiB），返回 id、文件名、大小和摘要。
+     * 独立暂存，不切换合同；无版本、非幂等。404 员工不可见，413 超限，415/422 格式或解析失败。 */
+    @PostMapping(value="/employees/{employeeId}/signed-originals",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String,Object> signedOriginal(HttpServletRequest r,@PathVariable String employeeId,
+            @RequestParam("file") MultipartFile file)throws IOException{
+        return service.signedOriginal(Actor.current(r),employeeId,file);
+    }
     /** 上传1至20个独立合同原件 files[]，限10MiB/份、50MiB/批；202返回批次与文件队列。无版本、非幂等；400/413/415/422。 */
     @PostMapping(value=BASE,consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -67,7 +74,16 @@ public class ContractIntakeController {
         stream.onCompletion(thread::interrupt);
         return stream;
     }
-    /** 按batchId、items[].itemId/version及编辑字段原子开户或关联、归档，返回员工和合同ID。必传Idempotency-Key；400字段、409版本/重复字段冲突。 */
+    /** v1 指定 Web 管理员按本人未过期批次与项目 ID 下载核对原件。只读幂等，无版本；403 失权、404 不可见、502 校验失败。 */
+    @GetMapping(BASE+"/{batchId}/items/{itemId}/original")
+    public ResponseEntity<byte[]> original(HttpServletRequest request,@PathVariable String batchId,@PathVariable String itemId){
+        var file=service.original(Actor.current(request),batchId,itemId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM)
+            .header("X-Content-Type-Options","nosniff").header(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(Db.str(file,"filename"),java.nio.charset.StandardCharsets.UTF_8).build().toString())
+            .body((byte[])file.get("data"));
+    }
+    /** 按batchId、items[].itemId/version/signedOn/signedConfirmed=true 及编辑字段原子开户或关联、归档，返回员工和合同ID。必传Idempotency-Key；400字段、409版本/重复字段冲突。 */
     @PostMapping(BASE+"/{batchId}/commit")
     public Map<String,Object> commit(HttpServletRequest r,@PathVariable String batchId,@RequestBody Map<String,Object> body,
         @RequestHeader("Idempotency-Key") String key){

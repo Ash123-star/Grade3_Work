@@ -16,7 +16,7 @@ Web SHALL 使用独立的侧栏工作台、卡片与详情抽屉，采用卡通�
 
 #### Scenario: Use desktop workspace
 - **WHEN** 用户通过 Web 登录
-- **THEN** 默认显示导图工作台并遵循与 Android 相同的业务权限，不强制照搬手机底栏
+- **THEN** 仅指定管理员进入三项管理导航，默认公司重要事项；移动身份不获得管理会话。
 
 #### Scenario: Load illustrations
 - **WHEN** 页面使用 OpenMoji 插图

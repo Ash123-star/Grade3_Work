@@ -31,7 +31,7 @@ class Week6AccessIntegrationTest extends IntegrationTestSupport {
     }
     @Test void workspaceDenialsArePersistedWithoutCredentialsOrPayloads() throws Exception {
         var missing=call(401,"GET","/admin/workspace/auth/me?secret=never-store-this","missing",null);
-        var denied=call(403,"GET","/admin/workspace/auth/me",employee,null);
+        var denied=call(403,"GET","/admin/console/employees",employee,null);
         var anonymous=db.one("SELECT * FROM workspace_access_audit WHERE trace_id=?",missing.get("traceId").asText());
         assertNull(anonymous.get("actor_id")); assertEquals(401,((Number)anonymous.get("status")).intValue());
         var authenticated=db.one("SELECT * FROM workspace_access_audit WHERE trace_id=?",denied.get("traceId").asText());
@@ -73,7 +73,7 @@ class Week6AccessIntegrationTest extends IntegrationTestSupport {
         db.audit(actor,"REVIEW_REQUESTED",request,Map.of(),Map.of("title","待批准"),"申请");
         db.audit(actor,"REVISION_APPLIED",task,Map.of("title","旧"),Map.of("title","新"),"批准");
         db.audit(actor,"LOG_SUBMITTED",Db.id(),Map.of(),Map.of(),"不应返回");
-        var page=call(200,"GET","/admin/workspace/organization/task-audit?limit=2",admin,null);
+        var page=call(200,"GET","/organization/task-audit?limit=2",admin,null);
         assertEquals(3,page.get("total").asInt()); assertEquals(2,page.get("items").size());
         assertEquals(task,page.get("items").get(0).get("task_id").asText());
         assertEquals("REVISION_APPLIED",page.get("items").get(0).get("type").asText());
@@ -82,7 +82,7 @@ class Week6AccessIntegrationTest extends IntegrationTestSupport {
         String otherAdmin=user(Db.str(db.one("SELECT company_id FROM users WHERE id=?",foreign),"company_id"),Db.str(db.one("SELECT department_id FROM users WHERE id=?",foreign),"department_id"),"","ADMIN",false);
         assertEquals(0,call(200,"GET","/organization/task-audit?taskId="+task,otherAdmin,null).get("total").asInt());
         call(403,"GET","/organization/task-audit",founder,null);
-        call(403,"GET","/admin/workspace/organization/task-audit",employee,null);
+        call(403,"GET","/organization/task-audit",employee,null);
         call(400,"GET","/organization/task-audit?cursor=-1",admin,null);
     }
     String log(String owner,boolean submitted,Instant time) {
@@ -128,15 +128,15 @@ class Week6AccessIntegrationTest extends IntegrationTestSupport {
         call(400,"GET","/logs/subordinates?search="+"a".repeat(101),director,null);
     }
     @Test void adminWorkspaceRejectsFounderEmployeeAndRevokedSessionWithoutBreakingMobile() throws Exception {
-        call(200,"GET","/admin/workspace/auth/me",admin,null);
-        call(200,"GET","/admin/workspace/organization/audit",admin,null);
-        call(200,"GET","/admin/workspace/ai-memories?domain=PERSONAL",admin,null);
+        call(404,"GET","/admin/workspace/auth/me",admin,null);
+        call(404,"GET","/admin/workspace/organization/audit",admin,null);
+        call(404,"GET","/admin/workspace/ai-memories?domain=PERSONAL",admin,null);
         for(String who:List.of(employee,founder)) {
-            call(403,"GET","/admin/workspace/auth/me",who,null);
+            call(404,"GET","/admin/workspace/auth/me",who,null);
             call(200,"GET","/auth/me",who,null);
         }
         db.update("UPDATE users SET role='EMPLOYEE' WHERE id=?",admin);
-        call(403,"GET","/admin/workspace/auth/me",admin,null);
+        call(404,"GET","/admin/workspace/auth/me",admin,null);
         db.update("UPDATE users SET status='DISABLED' WHERE id=?",admin);
         call(401,"GET","/admin/workspace/auth/me",admin,null);
         call(401,"GET","/admin/workspace/auth/me","missing",null);

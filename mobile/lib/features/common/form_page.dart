@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import '../calendar/calendar_schedule.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -67,7 +68,6 @@ class _FormPageState extends ConsumerState<FormPage> {
   Future<void> saveQueue = Future.value();
   String? error;
   String? selectedOwner;
-  String? selectedDepartment;
   final collaborators = <String, Record>{};
   final participants = <String, Record>{};
   List<UploadedAttachment> uploadedAttachments = [];
@@ -807,12 +807,9 @@ class _FormPageState extends ConsumerState<FormPage> {
         controller: controller,
         maxLines: label == '任务内容' ? 4 : 1,
         style: textStyle,
-        decoration: InputDecoration(
+        decoration: PaperInput(
           hintText: label == '任务名称' ? '输入任务名称' : '补充任务说明',
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          prefixIcon: const PaperPencil(),
         ),
         validator: (value) => validate(label, value),
         onChanged: (_) => setState(() {}),
@@ -843,33 +840,6 @@ class _FormPageState extends ConsumerState<FormPage> {
     if (widget.kind == 'dispatch') return _taskField(label);
     final controller = controllers[label]!;
     if (label == '标签') return _taskLabelField(controller);
-    if (widget.kind == 'register' && label == '部门' && !AppConfig.mock) {
-      return ref
-          .watch(registrationDepartmentsProvider)
-          .when(
-            loading: () => const SunnyLoadingIndicator(),
-            error: (e, _) => ErrorPanel(
-              '无法加载注册部门：$e',
-              retry: () => ref.invalidate(registrationDepartmentsProvider),
-            ),
-            data: (page) => PremiumDropdownField<String>(
-              initialValue: page.items.any((r) => r.id == selectedDepartment)
-                  ? selectedDepartment
-                  : null,
-              decoration: const InputDecoration(hintText: '请选择申请部门'),
-              items: page.items
-                  .map(
-                    (r) => DropdownMenuItem(value: r.id, child: Text(r.title)),
-                  )
-                  .toList(),
-              onChanged: (id) {
-                selectedDepartment = id;
-                controller.text = id ?? '';
-              },
-              validator: (id) => id == null ? '请选择申请部门' : null,
-            ),
-          );
-    }
     final options = switch (label) {
       '部门' || '上级部门' => ['产品部', '市场部', '技术部'],
       '角色' => UserRole.values.map((r) => r.label).toList(),
@@ -882,11 +852,9 @@ class _FormPageState extends ConsumerState<FormPage> {
         initialValue: options.contains(controller.text)
             ? controller.text
             : null,
-        decoration: InputDecoration(
-          labelText: ['login', 'register'].contains(widget.kind) ? null : label,
-          hintText: ['login', 'register'].contains(widget.kind)
-              ? '请选择$label'
-              : null,
+        decoration: PaperInput(
+          labelText: widget.kind == 'login' ? null : label,
+          hintText: widget.kind == 'login' ? '请选择$label' : null,
         ),
         items: options
             .map((v) => DropdownMenuItem(value: v, child: Text(v)))
@@ -1039,18 +1007,14 @@ class _FormPageState extends ConsumerState<FormPage> {
     return TextFormField(
       controller: controller,
       focusNode: passwordFocus[label],
-      enabled: ['login', 'register'].contains(widget.kind) ? !busy : null,
-      autocorrect: !['login', 'register'].contains(widget.kind),
+      enabled: widget.kind == 'login' ? !busy : null,
+      autocorrect: widget.kind != 'login',
       enableSuggestions: !label.contains('密码'),
-      autofillHints: ['login', 'register'].contains(widget.kind)
+      autofillHints: widget.kind == 'login'
           ? label == '账号'
                 ? const [AutofillHints.username]
                 : label == '密码'
-                ? [
-                    widget.kind == 'register'
-                        ? AutofillHints.newPassword
-                        : AutofillHints.password,
-                  ]
+                ? [AutofillHints.password]
                 : label == '手机号'
                 ? const [AutofillHints.telephoneNumber]
                 : null
@@ -1063,24 +1027,18 @@ class _FormPageState extends ConsumerState<FormPage> {
               if (!busy) submit();
             }
           : null,
-      decoration: InputDecoration(
-        labelText: ['login', 'register'].contains(widget.kind)
+      decoration: PaperInput(
+        labelText: widget.kind == 'login'
             ? null
             : document
             ? null
             : '$label${requiredField(label) ? ' *' : ''}',
-        hintText: ['login', 'register'].contains(widget.kind)
+        hintText: widget.kind == 'login'
             ? '请输入$label'
             : document
             ? '填写$label'
             : null,
-        filled: document ? false : null,
-        border: document ? InputBorder.none : null,
-        enabledBorder: document ? InputBorder.none : null,
-        focusedBorder: document ? InputBorder.none : null,
-        contentPadding: document
-            ? const EdgeInsets.symmetric(vertical: 8)
-            : null,
+        prefixIcon: document || person ? null : const PaperPencil(),
         suffixIcon: label.contains('密码')
             ? ValueListenableBuilder<TextEditingValue>(
                 valueListenable: controller,
@@ -1213,15 +1171,9 @@ class _FormPageState extends ConsumerState<FormPage> {
       setState(() => error = '日志提交已满24小时，已锁定');
       return;
     }
-    if (!['login', 'register', 'password'].contains(widget.kind) &&
+    if (!['login', 'password'].contains(widget.kind) &&
         (ref.read(sessionProvider).id != accountId ||
             !ref.read(sessionProvider).canReadBusiness)) {
-      return;
-    }
-    if (widget.kind == 'register' &&
-        !AppConfig.mock &&
-        selectedDepartment == null) {
-      setState(() => error = '请先加载并选择申请部门');
       return;
     }
     if (!form.currentState!.validate()) return;
@@ -1283,7 +1235,6 @@ class _FormPageState extends ConsumerState<FormPage> {
                 ? '${businessDate.toIso8601String().split('T').first} 工作日报'
                 : spec.title),
       if (selectedOwner != null) 'ownerId': selectedOwner,
-      if (selectedDepartment != null) 'departmentId': selectedDepartment,
       if (startAt != null) 'startAt': startAt!.toUtc().toIso8601String(),
       if (deadline != null) 'deadline': deadline!.toUtc().toIso8601String(),
       if (log) 'businessDate': businessDate.toIso8601String().split('T').first,
@@ -1360,17 +1311,6 @@ class _FormPageState extends ConsumerState<FormPage> {
                 : '/auth/pending',
           );
         }
-      } else if (widget.kind == 'register') {
-        ref.read(sessionProvider.notifier).state = Session(
-          id: result.id,
-          name: controllers['账号']!.text,
-          active: false,
-          role: UserRole.employee,
-          dispatch: false,
-          status: 'PENDING',
-          departmentId: selectedDepartment,
-        );
-        context.go('/auth/pending');
       } else if (widget.kind == 'password') {
         if (!AppConfig.mock && result.fields['reloginRequired'] != true) {
           throw const ApiFailure(FailureKind.server, '改密响应未确认，请重新登录确认账号状态');
@@ -1442,8 +1382,6 @@ class _FormPageState extends ConsumerState<FormPage> {
           ? '当前规则'
           : widget.kind == 'login'
           ? '登录'
-          : widget.kind == 'register'
-          ? '申请加入团队'
           : error != null
           ? '重试提交'
           : document
@@ -1577,7 +1515,6 @@ class _FormPageState extends ConsumerState<FormPage> {
   }
 
   Widget _authPage() {
-    final register = widget.kind == 'register';
     return Scaffold(
       body: SafeArea(
         child: Align(
@@ -1641,7 +1578,7 @@ class _FormPageState extends ConsumerState<FormPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              register ? '加入你的团队' : '欢迎回来',
+                              '欢迎回来',
                               style: const TextStyle(
                                 fontSize: 30,
                                 fontWeight: FontWeight.w700,
@@ -1650,7 +1587,7 @@ class _FormPageState extends ConsumerState<FormPage> {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              register ? '创建账号，让协作从这里开始' : '把工作理清，把每一天安排好。',
+                              '把工作理清，把每一天安排好。',
                               style: const TextStyle(
                                 fontSize: 13,
                                 height: 1.7,
@@ -1685,53 +1622,8 @@ class _FormPageState extends ConsumerState<FormPage> {
                       ],
                     ),
                   ),
-                  if (register) ...[
-                    const PaperSurface(
-                      color: Color(0xFFFFF6D5),
-                      padding: EdgeInsets.all(12),
-                      child: Text(
-                        '注册后需等待管理员确认部门，确认前无法查看公司内容。',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.6,
-                          color: SunnyPalette.primaryStrong,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
                   if (error != null) ...[failure(), const SizedBox(height: 12)],
                   submitButton(),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        register ? '已有账号？' : '还没有账号？',
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => context.go(
-                                register ? '/auth/login' : '/auth/register',
-                              ),
-                        child: Text(register ? '立即登录' : '申请加入'),
-                      ),
-                    ],
-                  ),
-                  if (register) const SizedBox(height: 26),
-                  if (register)
-                    Text(
-                      '账号归属由管理员确认',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        height: 1.8,
-                        color: SunnyPalette.muted,
-                      ),
-                    ),
                   const DemoLabel(),
                 ],
               ),
@@ -1759,7 +1651,7 @@ class _FormPageState extends ConsumerState<FormPage> {
       );
     }
     final user = ref.watch(sessionProvider);
-    if (!['login', 'register', 'password'].contains(widget.kind) &&
+    if (!['login', 'password'].contains(widget.kind) &&
         (user.id != accountId || !user.canReadBusiness)) {
       return const PageFrame(
         title: '编辑已停止',
@@ -1780,7 +1672,7 @@ class _FormPageState extends ConsumerState<FormPage> {
         ((spec.manager && !user.manager) ||
             (spec.admin && !user.administrator) ||
             (['dispatch', 'ai-draft'].contains(widget.kind) && !user.dispatch));
-    final auth = ['login', 'register'].contains(widget.kind);
+    final auth = widget.kind == 'login';
     if (auth) return _authPage();
     if (denied) {
       return PageFrame(
@@ -2243,16 +2135,7 @@ class _PersonPickerState extends ConsumerState<PersonPicker> {
               style: paper.body(11, color: paper.muted, height: 1.6),
             ),
       trailing: widget.multiSelect
-          ? Checkbox(
-              value: checked,
-              visualDensity: VisualDensity.compact,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
-              activeColor: paper.accent,
-              checkColor: HomePaperTokens.accentInk,
-              onChanged: (_) => choose(),
-            )
+          ? PaperCheckMark(checked)
           : Icon(Icons.chevron_right_rounded, color: paper.muted, size: 20),
       selected: widget.multiSelect && checked,
       onTap: choose,
@@ -2408,7 +2291,7 @@ class _PersonPickerState extends ConsumerState<PersonPicker> {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: TextField(
                         controller: searchController,
-                        decoration: InputDecoration(
+                        decoration: PaperInput(
                           hintText: '搜索姓名、部门或团队',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: _searching

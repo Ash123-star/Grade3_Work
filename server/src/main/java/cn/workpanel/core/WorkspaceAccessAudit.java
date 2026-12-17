@@ -14,7 +14,7 @@ public class WorkspaceAccessAudit {
     private final Db db;
     public WorkspaceAccessAudit(Db db) { this.db=db; }
     public void denied(HttpServletRequest request,int status) {
-        if(!request.getRequestURI().startsWith("/api/admin/workspace/")||(status!=401&&status!=403)) return;
+        if(!request.getRequestURI().startsWith("/api/admin/")||(status!=401&&status!=403)) return;
         Actor actor=(Actor)request.getAttribute("actor");
         String method=request.getMethod();
         if(!java.util.Set.of("GET","POST","PUT","DELETE","PATCH","HEAD","OPTIONS").contains(method)) method="OTHER";

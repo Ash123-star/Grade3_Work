@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'sunshine_palette.dart';
@@ -164,22 +165,6 @@ ThemeData homePaperTheme(BuildContext context) {
       titleTextStyle: paper.heading(18),
       contentTextStyle: paper.body(13),
     ),
-    inputDecorationTheme: base.inputDecorationTheme.copyWith(
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.all(12),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFCABB96)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFCABB96)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: paper.green, width: 2),
-      ),
-    ),
+    inputDecorationTheme: PaperInput.theme,
   );
 }

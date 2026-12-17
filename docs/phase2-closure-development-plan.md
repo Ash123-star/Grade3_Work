@@ -1,5 +1,7 @@
 # 二期全链路闭环与管理端重构详细开发方案
 
+> 历史设计，供核对旧实现与迁移使用。当前需求、待办和验收以[方案 v4.0 及其活动规格索引](../方案.md)为准。本文不构成新一轮 UI 或开发授权。
+
 > - **文档定位**：对齐 [统一产品需求规格说明书（方案.md）](../方案.md) 与 [仓库开发规范（AGENTS.md）](../AGENTS.md)。本页是二期设计维护入口；“业务修订设计”区记录本次客户权益金额台账、动态限时共享、事后活动汇总与统一员工管理设计，后续编号章节保留前一轮实施背景。
 > - **对齐日期**：2026-12-05（Asia/Shanghai）
 > - **适用范围**：Web 管理端（`web/`）、Android 移动端（`mobile/`）、Spring Boot 后端与 Flyway 迁移（`server/`）、OpenSpec 活动变更同步。
@@ -322,7 +324,7 @@ MVP 只设计普通直接用工的通用模板，不混用劳务派遣、非全�
 
 | 级别 | 所属模块 / 链路 | 现象与根因（精确代码位置） |
 | --- | --- | --- |
-| **阻断** | **需求 1：Web 导航与登录** | [web/src/main.ts](../web/src/main.ts) 将前端硬拆为 4 个独立 Vue 应用，使用 3 个隔离 `sessionStorage` Key（`workpanel-token` / `hr-token` / `workpanel-crm-token`）。[AdminConsole.vue](../web/src/console/AdminConsole.vue#L168-L194) 仅允许 `ADMIN` 登录；[HrConsole.vue](../web/src/hr/HrConsole.vue#L129-L143) 与 [CrmWorkspace.vue](../web/src/crm/CrmWorkspace.vue#L14-L18) 无左侧导航且各自内嵌独立登录框，跨页跳转强制重新登录。 |
+| **阻断** | **需求 1：Web 导航与登录** | [web/src/main.ts](../web/src/main.ts) 将前端硬拆为 4 个独立 Vue 应用，使用 3 个隔离 `sessionStorage` Key（`workpanel-token` / `hr-token` / `workpanel-crm-token`）。[AdminConsole.vue](../web/src/console/AdminConsole.vue#L168-L194) 仅允许 `ADMIN` 登录；[HrConsole.vue](../web/src/hr/HrConsole.vue#L129-L143) 与 `CrmWorkspace.vue`（旧文件） 无左侧导航且各自内嵌独立登录框，跨页跳转强制重新登录。 |
 | **阻断** | **需求 1 + 功能一：商城表格导入** | 1. [OrderSheet.vue](../web/src/commerce/OrderSheet.vue#L28-L38) 中「确认导入」按钮包在 `v-if="preview"` 内部，上传前看不到保存按钮；`<input type="file">` 选完不清空 `.value`（[OrderSheet.vue#L15-L20](../web/src/commerce/OrderSheet.vue#L15-L20)），修改同一文件重选或二次提交后无法再触发 `@change`。<br>2. [console.css](../web/src/console/console.css#L1) 全局规则 `input { width: 100%; min-height: 46px; display: block; }` 将「跳过问题行」复选框拉伸为整行高度。<br>3. **删除 JSON 导入后会员订单外键断链**：`commerce_orders.external_member_id` 外键依赖 `commerce_members`，而仅 JSON 接口写 `commerce_members`；表格导入带会员号订单必报「当前公司未导入此会员」。<br>4. [CommerceSpreadsheetService.java](../server/src/main/java/cn/workpanel/module/commerce/application/CommerceSpreadsheetService.java#L43-L91) 省略 `sourceUpdatedAt` 时用 `Instant.now()` 填充，导致复传同一文件预检错判为 `READY`；`confirm` 命中 `repo.replay` 时未返回 `replayed: true`；全问题行跳过导致 0 写入时仍占用 `file_sha256` 阻止后续修正重试。 |
 | **阻断** | **功能五：线下业务双态审批** | [DeliveryPolicy.java](../server/src/main/java/cn/workpanel/module/delivery/domain/DeliveryPolicy.java#L15-L21)、[ReviewPolicy.java](../server/src/main/java/cn/workpanel/module/review/domain/ReviewPolicy.java#L14-L16)、[ReviewApplicationService.java](../server/src/main/java/cn/workpanel/module/review/application/ReviewApplicationService.java#L129-L130)、[ReviewRepository.java](../server/src/main/java/cn/workpanel/module/review/infrastructure/ReviewRepository.java#L89) 与 [DeliveryReviewedRevision.java](../server/src/main/java/cn/workpanel/module/delivery/application/DeliveryReviewedRevision.java) 全部硬编码仅允许 `ADMIN`。在仅 1 位管理员且其直属上级为 `boss`（`FOUNDER`）时，`admin` 发起申请会因上级非 `ADMIN` 被置空成永久 `REVIEW_UNASSIGNED`，而 `boss` / `boss2` 连发起或审批都报 `403`。 |
 | **高** | **需求 2 + 需求 3：活动库与手机端选择器** | 后端尚无活动主数据表与管理员导入接口；Android 端 [crm_live_forms.dart](../mobile/lib/features/crm/crm_live_forms.dart)、[crm_live_customer.dart](../mobile/lib/features/crm/crm_live_customer.dart)、[crm_live_workspace.dart](../mobile/lib/features/crm/crm_live_workspace.dart) 中 `birthDate`、`joinedAt`、`expiresAt`、`validFrom`、`validTo`、`businessDate`、`title`、`tags`、`silentDays` 等仍需手填字符；[crm_live_sharing.dart](../mobile/lib/features/crm/crm_live_sharing.dart#L519-L543) 跟进时间用两次原生弹出框且展示裸 `.000` 时间字符串；参与员工一次只能选一人。 |
@@ -358,7 +360,7 @@ flowchart TD
    - 登录后拉取一次基础身份（`/api/auth/me` 或既有 `/me` 契约）及 `/api/hr/me` 探测 HR 授权状态；任意接口返回 `401` 统一清会话并跳 `/login`；`mustChangePassword = true` 强制锁在 `/change-password`。
    - 保留 `/admin/*` 与 `/legacy` 在 [web/src/main.ts](../web/src/main.ts) 中的独立分流，保证既有 Legacy E2E 零回归。
 2. **统一路由与左侧并排导航栏 `web/src/shell/AppShell.vue`**：
-   - 彻底移除 [AdminConsole.vue](../web/src/console/AdminConsole.vue)、[HrConsole.vue](../web/src/hr/HrConsole.vue)、[CrmWorkspace.vue](../web/src/crm/CrmWorkspace.vue) 内部的内嵌登录卡片和改密表单，并移除 [CrmPages.vue](../web/src/crm/CrmPages.vue#L6) 的横向二级导航条与 [HrConsole.vue](../web/src/hr/HrConsole.vue#L129) 的顶栏外链按钮。
+   - 彻底移除 [AdminConsole.vue](../web/src/console/AdminConsole.vue)、[HrConsole.vue](../web/src/hr/HrConsole.vue)、`CrmWorkspace.vue`（旧文件） 内部的内嵌登录卡片和改密表单，并移除 [CrmPages.vue](../web/src/crm/CrmPages.vue#L6) 的横向二级导航条与 [HrConsole.vue](../web/src/hr/HrConsole.vue#L129) 的顶栏外链按钮。
    - **左侧并排导航菜单清单**（全部分类平级并排，当前激活项高亮）：
 
 | 菜单名称 | 路由路径 | 兼容旧路由 | 侧栏显示条件与权限说明 |
@@ -378,7 +380,7 @@ flowchart TD
 ### 3.2 模块二：Web 商城订单表格导入闭环修复与删去 JSON（对应需求 1 + 功能一）
 
 1. **前端彻底移除 JSON 导入**：
-   - 删除静态样例文件 [web/public/commerce-import-example.json](../web/public/commerce-import-example.json)。
+   - 删除静态样例文件 `web/public/commerce-import-example.json`（旧文件）。
    - 修改 [CommerceView.vue](../web/src/commerce/CommerceView.vue)：移除 `mode`（`sheet`/`json` 切换栏）、`chooseFile`、`importFile`、`importFields` 及整块 JSON 上传模板，进入「文件导入」直接展示 [OrderSheet.vue](../web/src/commerce/OrderSheet.vue)。
 2. **修复表格导入操作闭环与样式缺陷**：
    - **常驻「确认导入」保存按钮（[OrderSheet.vue](../web/src/commerce/OrderSheet.vue)）**：不再藏在 `v-if="preview"` 中；未选择文件、正在请求、存在无效/冲突行且未勾选「跳过问题行」、或可导入有效条数为 `0` 时保持 `disabled` 禁用态，并在按钮旁给出简洁提示。

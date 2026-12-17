@@ -20,15 +20,18 @@ public class BinaryFiles {
     }
     /** 先独立保存上传意图，再写OSS并读回校验；只有READY提交成功才返回附件ID。 */
     public Map<String,Object> save(Actor a,String name,byte[] bytes){
-        return save(a,name,bytes,"application/octet-stream",false);
+        return save(a,name,bytes,"application/octet-stream",false,null);
     }
     public Map<String,Object> saveContract(Actor a,String name,byte[] bytes,String mime){
-        return save(a,name,bytes,mime,true);
+        return save(a,name,bytes,mime,true,null);
     }
-    private Map<String,Object> save(Actor a,String name,byte[] bytes,String mime,boolean contract){
+    public Map<String,Object> saveSignedPdf(Actor a,String employee,String name,byte[] bytes){
+        return save(a,name,bytes,"application/pdf",true,employee);
+    }
+    private Map<String,Object> save(Actor a,String name,byte[] bytes,String mime,boolean contract,String employee){
         if(bytes.length<1||bytes.length>MAX_BYTES)throw ApiError.bad("INVALID_FILE","文件大小应在1字节至10MB之间");
         String id=Db.id(),key=storage.key("business/"+a.company()+"/"+id),hash=AttachmentApplicationService.hash(bytes);
-        tx.executeWithoutResult(s->db.update("INSERT INTO attachments(id,company_id,owner_id,filename,content_type,file_hash,storage_provider,object_key,size_bytes,storage_state,contract_intake) VALUES (?,?,?,?,?,?,'OSS',?,?,'PENDING',?)",id,a.company(),a.id(),name,mime,hash,key,bytes.length,contract));
+        tx.executeWithoutResult(s->db.update("INSERT INTO attachments(id,company_id,owner_id,filename,content_type,file_hash,storage_provider,object_key,size_bytes,storage_state,contract_intake,signed_for) VALUES (?,?,?,?,?,?,'OSS',?,?,'PENDING',?,?)",id,a.company(),a.id(),name,mime,hash,key,bytes.length,contract,employee));
         storage.put(key,bytes,mime);
         verify(storage.get(key,MAX_BYTES),bytes.length,hash);
         tx.executeWithoutResult(s->Db.conflict(db.update("UPDATE attachments SET storage_state='READY',storage_updated_at=now(),storage_version=storage_version+1 WHERE id=? AND storage_state='PENDING'",id)));
