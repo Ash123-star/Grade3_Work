@@ -27,6 +27,17 @@ import static org.junit.jupiter.api.Assertions.*;
     "app.admin-account=integration-admin", "app.admin-password=Initial-test-password-2026", "app.admin-phone=13900000001"
 })
 public class OrganizationIntegrationTest extends IntegrationTestSupport {
+    @Test void reviewedReactivationDoesNotRequireNewContract() throws Exception {
+        var disabled=revision(employee,Map.of("status","DISABLED"));
+        approve(disabled.path("id").asText(),admin);
+        call(401,"GET","/auth/me",employee,null);
+        assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE employee_id=?",employee));
+        var enabled=call(200,"POST","/organization/users/"+employee+"/revisions",admin,
+            Map.of("version",2,"reason","恢复已入职账号","status","ACTIVE"));
+        approve(enabled.path("id").asText(),admin);
+        assertEquals("ACTIVE",db.one("SELECT status FROM users WHERE id=?",employee).get("status"));
+        call(401,"GET","/auth/me",employee,null);
+    }
     @Test void fiveRolesAndCompanyDepartmentTeamScopes() throws Exception {
         for (String global : List.of(admin, founder)) { assertEquals(8, visible(global).size()); assertFalse(visible(global).contains(foreign)); }
         assertEquals(7, visible(director).size()); assertFalse(visible(director).contains(outside));

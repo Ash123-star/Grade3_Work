@@ -81,17 +81,29 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         call(404,"GET","/admin/console/employees?departmentId=other-company-department",admin,null);
         assertEquals(0,db.count("SELECT count(*) FROM users WHERE account IN (?,?)",wrongTeam.get("account"),wrongManager.get("account")));
     }
-    @Test void disabledAccountRequiresCurrentSignedProof() throws Exception {
-        db.update("UPDATE users SET status='DISABLED' WHERE id=?",employee);
-        String path="/admin/console/employees/"+employee+"/revisions";
-        var enable=Map.of("version",1,"reason","复职","status","ACTIVE");
-        assertEquals("SIGNED_PROOF_REQUIRED",call(400,"POST",path,admin,enable).path("code").asText());
-        String file=Db.id(),contract=Db.id();
-        db.update("INSERT INTO attachments(id,company_id,owner_id,filename,content_type,data,file_hash,contract_intake,signed_for) VALUES (?,?,?,'test.pdf','application/pdf',?,?,true,?)",file,company,admin,new byte[]{1},Db.hash("fixture"),employee);
-        db.update("INSERT INTO employee_contracts(id,company_id,employee_id,title,starts_on,ends_on,attachment_id,created_by,status,signed_on,proof_type) VALUES (?,?,?,'劳动合同',current_date-1,current_date+2,?,?,'SIGNED',current_date-1,'EMPLOYMENT_CONTRACT')",contract,company,employee,file,admin);
-        db.update("INSERT INTO employee_contract_versions(contract_id,version,snapshot,changed_by,original_id,pdf_id) VALUES (?,1,'{}',?,?,?)",contract,admin,file,file);
-        call(200,"POST",path,admin,enable);
-        assertEquals(1,db.count("SELECT count(*) FROM users WHERE id=? AND status='ACTIVE'",employee));
+    @Test void employedAccountsCanBeReenabledWithoutNewProofButMustLoginAgain() throws Exception {
+        String password="Reenabled-password-2026";
+        for(String id:List.of(employee,founder)) {
+            db.update("UPDATE users SET password_hash=? WHERE id=?",new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4).encode(password),id);
+            assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE employee_id=?",id));
+            String path="/admin/console/employees/"+id+"/revisions";
+            call(200,"POST",path,admin,Map.of("version",1,"reason","暂时停用","status","DISABLED"));
+            call(401,"GET","/auth/me",id,null);
+            assertEquals("ACCOUNT_DISABLED",call(403,"POST","/auth/login",id,Map.of("account","org-"+id,"password",password)).path("code").asText());
+            var enable=Map.of("version",2,"reason","恢复已入职账号","status","ACTIVE");
+            call(403,"POST",path,colleague,enable);
+            call(409,"POST",path,admin,Map.of("version",1,"reason","过期版本","status","ACTIVE"));
+            assertEquals("DISABLED",db.one("SELECT status FROM users WHERE id=?",id).get("status"));
+            assertEquals("APPLIED",call(200,"POST",path,admin,enable).path("status").asText());
+            assertEquals("ACTIVE",db.one("SELECT status FROM users WHERE id=?",id).get("status"));
+            call(401,"GET","/auth/me",id,null);
+            var login=call(200,"POST","/auth/login",id,Map.of("account","org-"+id,"password",password));
+            tokens.put(id,login.path("token").asText());
+            assertEquals(id,call(200,"GET","/auth/me",id,null).path("id").asText());
+            call(200,"GET","/dashboard",id,null);
+            assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE employee_id=?",id));
+            assertEquals(2,db.count("SELECT count(*) FROM audit_records WHERE object_id=? AND type='ADMIN_EMPLOYEE_UPDATED'",id));
+        }
     }
     @Test void deniesOtherRolesAndSeparatesCompaniesAndPagination() throws Exception {
         for(String who:List.of(employee,founder)) { call(403,"GET","/admin/console/employees",who,null);call(403,"POST","/admin/console/contracts/intake/missing/commit",who,Map.of()); }

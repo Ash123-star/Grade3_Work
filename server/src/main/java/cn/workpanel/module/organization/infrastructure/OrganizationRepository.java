@@ -12,23 +12,6 @@ public class OrganizationRepository {
     private final Db db;
     public OrganizationRepository(Db db) { this.db = db; }
     public Map<String, Object> user(String id, String company) { return db.one("SELECT * FROM users WHERE id=? AND company_id=?", id, company); }
-    /** Only signed, current evidence for this employee can support reactivation. */
-    public boolean hasReactivationProof(String company, String employee, boolean founder) {
-        return !db.rows("""
-            SELECT c.id FROM employee_contracts c
-            JOIN employee_contract_versions v ON v.contract_id=c.id AND v.version=c.version
-                AND v.original_id=c.attachment_id
-            JOIN attachments f ON f.id=v.original_id AND f.company_id=c.company_id
-            WHERE c.company_id=? AND c.employee_id=? AND c.status='SIGNED'
-              AND c.signed_on IS NOT NULL AND c.proof_type=?
-              AND (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date BETWEEN c.starts_on AND c.ends_on
-              AND f.storage_state='READY' AND f.contract_intake
-              AND (CASE WHEN f.storage_provider='DATABASE' THEN octet_length(f.data) ELSE f.size_bytes END)>0
-              AND NOT EXISTS (SELECT 1 FROM unsigned_contract_hashes h
-                              WHERE h.company_id=c.company_id AND h.file_hash=f.file_hash)
-            LIMIT 1 FOR SHARE OF c,f
-            """, company, employee, founder ? "FOUNDER_APPOINTMENT" : "EMPLOYMENT_CONTRACT").isEmpty();
-    }
     public List<Map<String, Object>> departments(String company) { return db.rows("SELECT id,name FROM departments WHERE company_id=? ORDER BY id", company); }
     public List<Map<String, Object>> treeDepartments(Actor actor) {
         return actor.global() ? db.rows("SELECT * FROM departments WHERE company_id=? ORDER BY id", actor.company())
