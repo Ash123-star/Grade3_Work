@@ -9,7 +9,9 @@
 - Windows、JDK 21、隔离 PostgreSQL/Redis/Neo4j：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests TaskManagementServiceTest,TaskManagementIntegrationTest,CustomerV4IntegrationTest,TaskPinIntegrationTest`，16 项通过，退出码 0；覆盖分页无重叠、个人置顶、授权筛选选项、上海日期、非法 JSON/分页、客户任务只读授权、过期与未关联拒绝、跨公司隔离及基础任务权限不受额外授权失效影响。日志 `output/issue172-backend.log`。
 - `flutter analyze` 无问题。移动专项与客户回归共 48 项全部通过；初次验收失败的两项在修复后重验，新增客户任务详情打开/返回链路另行通过。命令、结果见 `output/issue172-mobile-test.log`、`issue172-mobile-repair.log`、`issue172-linked-detail-test.log`。HTTP 替身与 Widget 测试覆盖只读入口、保页重试、迟到响应、切号隔离、筛选和 360dp/1.5 倍文字，不能替代实体设备验收。
 - 本机实际 PostgreSQL，临时验证 API 8186：951 条可见任务首屏和次页各 50 条，无重复；`limit=51` 返回 400。五次当前页查询为 238.0、222.1、207.6、219.6、225.2 毫秒，属于当前本机数据与负载的测量，不代表并发容量。安全隔离由后端集成用例验证。`output/issue172-live-local.json`。本机没有绑定客户的标签，客户关联实连留待云端复验。
-- 运行时 OpenAPI 已确认新增三条 GET 路径，任务管理列表引用 `TaskPage`；快照保留原有 104 个模型，并同步到 `docs/openapi.json`。本地重新打包通过；云端切换、APK 签名、公开下载及安装状态待本批发布后更新，规格不归档。
+- 运行时 OpenAPI 已确认新增三条 GET 路径，任务管理列表引用 `TaskPage`；快照保留原有 104 个模型，并同步到 `docs/openapi.json`。本地重新打包通过，规格不归档。
+- 2026-12-17，功能提交 `96042d0` 通过原发布脚本部署到云端 `hcj-96042d0`，备份为 `/root/workpanel-backups/cd-20261217-180927-hcj-96042d0`，健康 UP。保留 V76 的 72 份现有迁移，无新迁移；Web 与业务数据不切换。公网 HTTPS 实测 951 条可见任务每页 50 条、次页无重叠、超限 400、客户关联正式只读详情 200，见 `output/issue172-live-cloud.json`。
+- APK `0.1.15`（`versionCode=2026121704`）、非 Mock、`https://39.96.84.51/api`，75522145 字节；SHA256 `d4601e9df373bbb62ab2aff364f39655d21e767460bcfc3261209163788f2cac`，签名与 0.1.14 相同。公开下载全文哈希及 Range 206 通过，固定文件为 `/downloads/pandora-0.1.15-96042d0-cloud.apk`，`pandora-latest.apk` 已指向该版。Pixel_8_Pro 以 `adb install -r -d` 保留数据安装成功（模拟器原有本地调试版号更大），登录页正常显示；实体设备和 TalkBack 未验。见 `output/issue172-apk-verified.json`、`issue172-installed.png`。
 
 ## 已入职账号启停（#168）
 

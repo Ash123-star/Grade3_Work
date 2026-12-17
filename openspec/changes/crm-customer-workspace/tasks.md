@@ -28,4 +28,4 @@ Pixel_8_Pro 安装调试包 2026121702，`USE_MOCK=false`，经 ADB 转发到本
 ## 已确认原型增量（#172）
 
 - [x] 实现客户关联只读任务详情与移动端移除跟进负责人，通过对应单元/集成及移动界面测试。验证命令与边界见 #172 和 `docs/backend-validation.md`。
-- [ ] 完成云端真实链路复验、APK签名/下载/模拟器验收，更新发布记录。
+- [x] 完成云端真实分页及客户关联只读详情复验；APK 0.1.15签名连续、公开下载全文SHA256与Range206通过，Pixel_8_Pro保留数据安装成功。界面链路由Widget/HTTP测试覆盖，实体设备与TalkBack未验；记录见 #172、#173 和 `docs/backend-validation.md`。

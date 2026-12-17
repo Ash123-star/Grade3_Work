@@ -4,6 +4,12 @@
 
 关联 Issue：#44（文档维护，延续 #42 的云端更新）。
 
+## 任务分页与客户详情发布（2026-12-17，#172）
+
+运行功能提交 `96042d0`，目录 `/opt/Grade3_Work-releases/hcj-96042d0`；按现有脚本备份并切换后端，健康检查及真实分页、客户关联只读详情通过。保留 V76 现有迁移和 Web，未追加数据库迁移。回滚配置和数据库备份在 `/root/workpanel-backups/cd-20261217-180927-hcj-96042d0`。
+
+云端 APK 为 `0.1.15`，`/downloads/pandora-0.1.15-96042d0-cloud.apk`，最新包链接已切换；非 Mock、HTTPS API，沿用原签名。完整测试、哈希和未验设备范围见[验证入口](backend-validation.md#移动任务分页与客户任务详情172)。本轮云端按用户要求发布功能分支，代码审阅在 #173，尚未合并。
+
 ## 合同转换的运行依赖（Issue #166）
 
 Word 转 PDF 需要 LibreOffice、中文字体和与 JAR 配套的 `deploy/parser/sandbox.c`。普通解析模式拒绝网络系统调用；合同转换显式使用 `--isolated-network`，先创建没有外部网卡和路由的网络命名空间，再启动 LibreOffice，允许其本机进程通信。两种模式都保留 CPU、内存、文件及句柄限额，禁止 ptrace、mount、unshare 和 setns。不能创建网络命名空间时返回失败，不绕过隔离。
