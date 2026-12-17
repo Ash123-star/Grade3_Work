@@ -4,6 +4,22 @@
 
 关联 Issue：#44（文档维护，延续 #42 的云端更新）。
 
+## 合同转换的运行依赖（Issue #166）
+
+Word 转 PDF 需要 LibreOffice、中文字体和与 JAR 配套的 `deploy/parser/sandbox.c`。普通解析模式拒绝网络系统调用；合同转换显式使用 `--isolated-network`，先创建没有外部网卡和路由的网络命名空间，再启动 LibreOffice，允许其本机进程通信。两种模式都保留 CPU、内存、文件及句柄限额，禁止 ptrace、mount、unshare 和 setns。不能创建网络命名空间时返回失败，不绕过隔离。
+
+当前 systemd 服务以 root 运行，可以创建网络命名空间。普通 Docker 容器通常没有这项权限；本修复不为容器添加特权，容器内 Word 转 PDF 的可用性须另行验收。镜像中的默认解析沙箱测试不代表 Office 模式通过。升级时同时安装新版沙箱并更新 `AI_PARSER_SANDBOX`，不能只替换 JAR；环境文件中的同名变量会覆盖 unit 的 `Environment` 配置。
+
+在实际服务主机编译后，至少执行以下检查，并在 Issue/PR 中记录结果。测试文档使用虚构内容，不能把签署合同作为命令输出：
+
+```bash
+cc -O2 -Wall -Wextra -Werror deploy/parser/sandbox.c -o /tmp/pandora-sandbox
+cc -O2 -Wall -Wextra -Werror deploy/parser/sandbox-test.c -o /tmp/pandora-sandbox-test
+/tmp/pandora-sandbox /tmp/pandora-sandbox-test
+/tmp/pandora-sandbox --isolated-network /tmp/pandora-sandbox-test isolated
+# 再通过合同转换入口核对一份含中文的虚构 DOCX，确认生成的 PDF 可读。
+```
+
 ## 华为通道配置与验收（Issue #86）
 
 本项目沿用阿里云移动推送聚合通道，由 EMAS 保存华为应用的 Client Secret 和回执配置；服务端只使用专用 RAM 身份发送，不直接集成另一套华为发送接口。Android Application 在用户开启通知后初始化 SDK，冷启动通道进程沿用同意状态；关闭通知或退出会话后撤销本地同意及服务端绑定。

@@ -64,7 +64,7 @@ public class ContractPdfRenderer {
         try{
             Path source=dir.resolve("signed."+extension),pdf=dir.resolve("signed.pdf");
             Files.write(source,bytes);
-            var builder=new ProcessBuilder(sandbox.toString(),office.toString(),"--headless","--norestore","--nodefault",
+            var builder=new ProcessBuilder(sandbox.toString(),"--isolated-network",office.toString(),"--headless","--norestore","--nodefault",
                 "-env:UserInstallation="+dir.resolve("profile").toUri(),"--convert-to","pdf","--outdir",dir.toString(),source.toString());
             builder.directory(dir.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
             builder.environment().clear();builder.environment().putAll(Map.of("HOME",dir.toString(),"TMPDIR",dir.toString(),"PATH","/usr/bin:/bin","LANG","C.UTF-8"));
