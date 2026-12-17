@@ -36,7 +36,7 @@ class _Adapter implements HttpClientAdapter {
 
 void main() {
   test(
-    'registration reads public department IDs and sends selected ID',
+    'public departments expose IDs while self-registration stays disabled',
     () async {
       final repository = HttpRepository('http://10.0.2.2:8080/api', null);
       final adapter = _Adapter();
@@ -47,19 +47,19 @@ void main() {
       );
       expect(departments.items.single.id, 'dept-tech');
       expect(departments.items.single.title, '技术部');
-      await repository.execute(
-        'auth',
-        const Command('register', {
-          '账号': 'employee',
-          '密码': 'test-password-12',
-          '手机号': '13900000000',
-          '部门': '技术部',
-          'departmentId': 'dept-tech',
-        }),
+      await expectLater(
+        repository.execute('auth', const Command('register', {})),
+        throwsA(
+          isA<ApiFailure>().having(
+            (failure) => failure.kind,
+            'kind',
+            FailureKind.unavailable,
+          ),
+        ),
       );
       expect(adapter.requests.first.path, '/auth/departments');
-      expect((adapter.requests.last.data as Map)['departmentId'], 'dept-tech');
-      expect((adapter.requests.last.data as Map).containsKey('role'), isFalse);
+      expect(adapter.requests, hasLength(1));
+      expect(adapter.requests.single.method, 'GET');
     },
   );
   test(
