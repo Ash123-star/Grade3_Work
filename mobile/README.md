@@ -32,7 +32,7 @@ powershell -ExecutionPolicy Bypass -File scripts/prepare-flutter-sqlite.ps1
 
 ## 代码与素材
 
-移动端共用 `lib/shared/paper/` 的手绘贴纸组件（v02 r7）。表单、搜索和下拉字段使用 `PaperInput`，由应用主题和 `PaperScope` 共用暖白底色、聚焦笔触与错误状态。原生文本控件负责输入法、自动填充和校验。单选使用 `PaperFilter`，多选使用 `PaperFilterGrid` 和 `PaperFilter(multiple: true)`，业务页保留原有选中值、权限和提交回调。标签配色由业务传入。客户目录快捷筛选用 `PaperRail` 单行横滑，其他多选网格在窄屏或大字号下改为单列。导航、标签和普通单选用横向荧光笔，只有选择日期时使用 `PaperMarkKind.date` 手绘圈。
+移动端共用 `lib/shared/paper/` 的手绘贴纸组件（v02 r8）。表单、搜索和下拉字段使用 `PaperInput`，由应用主题和 `PaperScope` 共用暖白底色、聚焦笔触与错误状态。原生文本控件负责输入法、自动填充和校验。单选使用 `PaperFilter`，多选使用 `PaperFilterGrid` 和 `PaperFilter(multiple: true)`，业务页保留原有选中值、权限和提交回调。任务标签用 `PaperPalette` 提供 12 个推荐色、HSV 色盘和六位 HEX 输入，按 `#RRGGBB` 提交。派发任务时，多行编辑框的图标与首行对齐；附件入口显示单文件 10 MB 上限。客户目录快捷筛选用 `PaperRail` 单行横滑，其他多选网格在窄屏或大字号下改为单列。导航、标签和普通单选用横向荧光笔，只有选择日期时使用 `PaperMarkKind.date` 手绘圈。
 
 现有页面仍有专用按钮、弹窗和卡片，尚未逐页完成视觉验收。重点回归 `test/paper_test.dart`、`test/task_label_selector_test.dart`、`test/crm_sharing_test.dart` 和 `test/attachment_assignment_http_test.dart`。模拟器检查不能代替真机输入法、TalkBack 和真实附件上传验收。
 

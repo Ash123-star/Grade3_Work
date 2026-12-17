@@ -562,3 +562,64 @@ class PaperDateRange extends StatelessWidget {
     ],
   );
 }
+
+/// Align a multiline editor's pencil with the first line, even with errors.
+class PaperWritingField extends StatefulWidget {
+  const PaperWritingField({
+    super.key,
+    required this.controller,
+    required this.hint,
+    this.lines = 1,
+    this.validator,
+    this.onChanged,
+  });
+  final TextEditingController controller;
+  final String hint;
+  final int lines;
+  final FormFieldValidator<String>? validator;
+  final ValueChanged<String>? onChanged;
+  @override
+  State<PaperWritingField> createState() => _PaperWritingFieldState();
+}
+
+class _PaperWritingFieldState extends State<PaperWritingField> {
+  bool focused = false;
+  @override
+  Widget build(BuildContext context) {
+    final line = MediaQuery.textScalerOf(context).scale(15) * 1.5;
+    return Focus(
+      canRequestFocus: false,
+      onFocusChange: (v) => setState(() => focused = v),
+      child: Stack(
+        children: [
+          TextFormField(
+            controller: widget.controller,
+            maxLines: widget.lines,
+            style: PaperTokens.text(15),
+            textAlignVertical: TextAlignVertical.top,
+            decoration: PaperInput(
+              hintText: widget.hint,
+              hintStyle: PaperTokens.text(15, false, PaperTokens.muted),
+              isDense: true,
+              contentPadding: const EdgeInsets.fromLTRB(40, 14, 12, 14),
+            ),
+            validator: widget.validator,
+            onChanged: widget.onChanged,
+          ),
+          Positioned(
+            left: 12,
+            top: 14 + (line - 19) / 2,
+            child: IgnorePointer(
+              child: IconTheme(
+                data: IconThemeData(
+                  color: focused ? const Color(0xff955900) : PaperTokens.muted,
+                ),
+                child: const PaperPencil(),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

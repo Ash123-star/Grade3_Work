@@ -1,4 +1,4 @@
-/// Native port of Style/卡通风格/v02-手绘贴纸 r7 (paper.js + forms.js + motion.js).
+/// Native port of Style/卡通风格/v02-手绘贴纸 r8 (paper.js + forms.js + motion.js).
 /// No ambient button/text theme, asset URL or filesystem dependency.
 library;
 
@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 part 'art.dart';
 part 'controls.dart';
 part 'motion.dart';
+part 'palette.dart';
 part 'feedback.dart';
 
 @immutable
