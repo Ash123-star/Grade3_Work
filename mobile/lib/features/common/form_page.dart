@@ -603,70 +603,72 @@ class _FormPageState extends ConsumerState<FormPage> {
     });
   }
 
-  /// 市面通用写法：必填字段在名称前加红色星号，未标注即为选填。
-  Widget _taskLabel(String label) {
-    final required = requiredField(label);
-    return Text.rich(
-      TextSpan(
-        children: [
-          if (required)
-            TextSpan(
-              text: '* ',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          TextSpan(text: label),
-        ],
-      ),
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: SunnyPalette.ink,
-      ),
-    );
-  }
-
-  Widget _taskRow(String label, Widget value, {bool topAligned = false}) =>
-      Padding(
-        key: ValueKey('dispatch-field:$label'),
-        padding: const EdgeInsets.symmetric(vertical: 8),
+  Widget _taskRow(String label, Widget value) => LayoutBuilder(
+    key: ValueKey('dispatch-field:$label'),
+    builder: (context, box) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final stacked = box.maxWidth < 312 || scale > 1.15;
+      final compact = box.maxWidth < 348;
+      final title = ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 50),
         child: Row(
-          crossAxisAlignment: topAligned
-              ? CrossAxisAlignment.start
-              : CrossAxisAlignment.center,
           children: [
             TuantuanIconTile(
-              icon: label == '任务内容'
-                  ? 'log'
-                  : label == '参与人'
-                  ? 'members'
-                  : 'task',
-              color: SunnyPalette.orange,
-              size: 38,
+              icon: switch (label) {
+                '任务内容' => 'log',
+                '参与人' => 'members',
+                '开始时间' || '截止时间' => 'calendar',
+                _ => 'task',
+              },
+              color: PaperTokens.lemon,
+              size: compact ? 30 : 34,
             ),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 72,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 38),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _taskLabel(label),
+            SizedBox(width: compact ? 6 : 8),
+            Flexible(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: label),
+                    if (requiredField(label))
+                      const TextSpan(
+                        text: '*',
+                        semanticsLabel: '必填',
+                        style: TextStyle(color: PaperTokens.red),
+                      ),
+                  ],
                 ),
+                style: PaperTokens.text(compact ? 13 : 14, true),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(child: value),
           ],
         ),
       );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [title, value],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width:
+                        (compact ? 104 : 116) + (scale - 1).clamp(0, .15) * 70,
+                    child: title,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: value),
+                ],
+              ),
+      );
+    },
+  );
 
   Widget _taskField(String label) {
     final controller = controllers[label]!;
     final icon = _taskFieldIcon(label);
-    final textStyle = const TextStyle(fontSize: 15, height: 1.45);
     if (label == '参与人') {
       return FormField<void>(
         validator: (_) => participants.isEmpty ? '至少选择一名参与人' : null,
@@ -703,6 +705,11 @@ class _FormPageState extends ConsumerState<FormPage> {
                             }),
                     ),
                   ActionChip(
+                    backgroundColor: PaperTokens.lemon,
+                    side: BorderSide.none,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     avatar: const Icon(Icons.add, size: 18),
                     label: const Text('添加'),
                     onPressed: busy
@@ -727,107 +734,87 @@ class _FormPageState extends ConsumerState<FormPage> {
                 ),
             ],
           ),
-          topAligned: true,
         ),
       );
     }
     if (label == '附件') {
       return _taskRow(
         label,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AttachmentEditor(
-              key: ValueKey('$accountId:$label'),
-              enabled: !busy && !loadingExisting && !loadFailed,
-              onChanged: (selection) {
-                if (!mounted || ref.read(sessionProvider).id != accountId) {
-                  return;
-                }
-                setState(() {
-                  uploadedAttachments = selection.files;
-                  attachmentsReady = selection.ready;
-                  controller.text = selection.files
-                      .map((f) => f.name)
-                      .join('、');
-                });
-              },
-            ),
-            if (controller.text.isNotEmpty)
-              Text(controller.text, style: const TextStyle(fontSize: 12)),
-          ],
+        AttachmentEditor(
+          key: ValueKey('$accountId:$label'),
+          task: true,
+          enabled: !busy && !loadingExisting && !loadFailed,
+          onChanged: (selection) {
+            if (!mounted || ref.read(sessionProvider).id != accountId) {
+              return;
+            }
+            setState(() {
+              uploadedAttachments = selection.files;
+              attachmentsReady = selection.ready;
+              controller.text = selection.files.map((f) => f.name).join('、');
+            });
+          },
         ),
-        topAligned: true,
       );
     }
     if (label == '开始时间' || label == '截止时间') {
       return FormField<String>(
         initialValue: controller.text,
         validator: (_) => validate(label, controller.text),
-        builder: (state) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _taskRow(
-              label,
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
+        builder: (state) => _taskRow(
+          label,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PaperTap(
+                fill: PaperTokens.soft,
+                height: 50,
+                radius: 16,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 onTap: busy ? null : () => pickTaskDate(label),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          controller.text.isEmpty ? '选择日期和时间' : controller.text,
-                          style: controller.text.isEmpty
-                              ? const TextStyle(
-                                  color: CuteTokens.muted,
-                                  fontSize: 14,
-                                )
-                              : textStyle,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        controller.text.isEmpty ? '选择日期和时间' : controller.text,
+                        style: PaperTokens.text(
+                          14,
+                          false,
+                          controller.text.isEmpty
+                              ? PaperTokens.muted
+                              : PaperTokens.ink,
                         ),
                       ),
-                      Icon(icon, size: 20, color: CuteTokens.muted),
-                    ],
-                  ),
+                    ),
+                    Icon(icon, size: 19, color: PaperTokens.muted),
+                  ],
                 ),
               ),
-            ),
-            if (state.hasError) _taskError(state.errorText!),
-          ],
+              if (state.hasError)
+                Text(
+                  state.errorText!,
+                  style: PaperTokens.text(12, false, PaperTokens.red),
+                ),
+            ],
+          ),
         ),
       );
     }
-    if (label == '标签') {
-      return _taskRow(label, _taskLabelField(controller), topAligned: true);
-    }
+    if (label == '标签') return _taskRow(label, _taskLabelField(controller));
     return _taskRow(
       label,
-      TextFormField(
+      PaperWritingField(
         controller: controller,
-        maxLines: label == '任务内容' ? 4 : 1,
-        style: textStyle,
-        decoration: PaperInput(
-          hintText: label == '任务名称' ? '输入任务名称' : '补充任务说明',
-          prefixIcon: const PaperPencil(),
-        ),
+        lines: label == '任务内容' ? 3 : 1,
+        hint: label == '任务名称' ? '输入任务名称' : '补充任务说明',
         validator: (value) => validate(label, value),
         onChanged: (_) => setState(() {}),
       ),
-      topAligned: label == '任务内容',
     );
   }
-
-  Widget _taskError(String message) => Padding(
-    padding: const EdgeInsets.only(left: 88, top: 2),
-    child: Text(
-      message,
-      style: TextStyle(
-        color: Theme.of(context).colorScheme.error,
-        fontSize: 12,
-      ),
-    ),
-  );
 
   Widget _taskLabelField(TextEditingController controller) => TaskLabelSelector(
     controller: controller,
@@ -900,6 +887,7 @@ class _FormPageState extends ConsumerState<FormPage> {
           AttachmentEditor(
             key: ValueKey('$accountId:$label'),
             avatar: label == '头像',
+            task: label == '附件',
             enabled: !busy && !loadingExisting && !loadFailed,
             onChanged: (selection) {
               if (mounted && ref.read(sessionProvider).id == accountId) {
@@ -1903,7 +1891,9 @@ class _FormPageState extends ConsumerState<FormPage> {
                             ),
                           for (final label in group.$2)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 22),
+                              padding: EdgeInsets.only(
+                                bottom: widget.kind == 'dispatch' ? 4 : 22,
+                              ),
                               child: field(label),
                             ),
                         ],
@@ -1911,14 +1901,6 @@ class _FormPageState extends ConsumerState<FormPage> {
                     ),
             ),
           ),
-          if (widget.kind == 'dispatch')
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: Text(
-                '附件需上传完成后随任务提交；上传失败可重试或移除。',
-                style: TextStyle(fontSize: 12, color: CuteTokens.muted),
-              ),
-            ),
           if (widget.kind == 'policy') ...[
             const SectionHeader('审核方式'),
             const PaperSurface(

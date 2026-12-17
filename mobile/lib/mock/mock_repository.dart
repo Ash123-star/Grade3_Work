@@ -1224,6 +1224,9 @@ class MockRepository implements Repository {
               .toLowerCase()
               .contains(query.search.toLowerCase()),
     );
+    if (resource == 'task-labels') {
+      items = items.where((r) => r.fields['status'] == 'ACTIVE');
+    }
     if (resource == 'organization') {
       items = items.where((r) => visiblePeople.contains(r.id));
     }
@@ -2270,6 +2273,22 @@ class MockRepository implements Repository {
     }
     if (key != null && store.responses.containsKey(key)) {
       return store.responses[key]!;
+    }
+    if (resource == 'task-labels' && action == 'update' && v['status'] == 'DISABLED') {
+      if (session.role != UserRole.founder || !session.canReadBusiness) {
+        throw const ApiFailure(FailureKind.forbidden, '仅创始人可停用标签');
+      }
+      final catalog = rows(resource);
+      final index = catalog.indexWhere((label) => label.id == v['id']);
+      if (index < 0) throw const ApiFailure(FailureKind.notFound, '标签不存在');
+      final old = catalog[index];
+      if (old.version != command.version || old.fields['status'] != 'ACTIVE') {
+        throw const ApiFailure(FailureKind.conflict, '标签已变化，请重新选择');
+      }
+      return catalog[index] = Record(
+        id: old.id, title: old.title, version: old.version + 1,
+        fields: {...old.fields, 'status': 'DISABLED'},
+      );
     }
     if (resource == 'task-labels' && action == 'create') {
       if (session.role != UserRole.founder) throw const ApiFailure(FailureKind.forbidden, '仅创始人可创建标签');

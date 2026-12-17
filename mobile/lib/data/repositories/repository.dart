@@ -30,6 +30,35 @@ abstract interface class Repository {
   });
 }
 
+/// Disable using the existing full update, preserving department scope and version.
+extension TaskLabelMaintenance on Repository {
+  Future<Record> disableTaskLabel(Record label, Session actor) async {
+    if (!actor.canReadBusiness || actor.role != UserRole.founder) {
+      throw const ApiFailure(FailureKind.forbidden, '仅创始人可停用标签');
+    }
+    final fields = label.fields;
+    final department = fields['departmentId'] ?? fields['department_id'];
+    if (fields['status'] != 'ACTIVE' || label.id.isEmpty ||
+        label.title.trim().isEmpty || label.version < 1 ||
+        (fields['category']?.toString().trim() ?? '').isEmpty ||
+        !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch('${fields['color']}')) {
+      throw const ApiFailure(FailureKind.conflict, '标签信息已变化，请刷新后重试');
+    }
+    final updated = await execute('task-labels', Command('update', {
+      'id': label.id,
+      'name': label.title,
+      'category': fields['category'],
+      'color': fields['color'],
+      'departmentId': ?department,
+      'status': 'DISABLED',
+    }, version: label.version));
+    if (updated.id != label.id || updated.fields['status'] != 'DISABLED') {
+      throw const ApiFailure(FailureKind.conflict, '未确认停用结果，请刷新标签');
+    }
+    return updated;
+  }
+}
+
 class HttpRepository implements Repository {
   HttpRepository(
     String baseUrl,
