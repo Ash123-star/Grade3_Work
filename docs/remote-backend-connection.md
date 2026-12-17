@@ -10,7 +10,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-默认访问地址为终端打印地址（`http://127.0.0.1:5173`）。2026-10-26 起本地 `web/vite.config.ts` 默认将 `/api` 代理至 `https://www.panduolawork.asia`（保留 `/api` 路径并设置 `changeOrigin: true`）；如需指向本地后端，在 `web/.env.local`（严禁提交仓库）设置 `VITE_API_TARGET=http://127.0.0.1:8080` 后重启 Vite，环境变量优先于默认目标。
+默认访问地址为终端打印地址（`http://127.0.0.1:5173`）。`web/vite.config.ts` 默认将 `/api` 代理至本机 `http://127.0.0.1:8080`；如需切换后端，在 `web/.env.local`（严禁提交仓库）设置 `VITE_API_TARGET` 后重启 Vite。该配置只影响开发代理，静态构建仍使用同源 `/api`，由部署环境的反向代理决定实际后端。
 
 ## 静态构建与云端反代说明
 

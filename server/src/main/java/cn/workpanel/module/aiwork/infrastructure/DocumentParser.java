@@ -115,9 +115,29 @@ public final class DocumentParser {
         if(object instanceof COSObject ref)safePdf(ref.getObject(),seen);
         else if(object instanceof COSArray array)for(var item:array)safePdf(item,seen);
         else if(object instanceof COSDictionary dictionary){
-            for(var key:dictionary.keySet()){if(Set.of("JS","JavaScript","AA","OpenAction","EmbeddedFiles","RichMedia","XFA").contains(key.getName()))throw AiFilePolicy.error("FILE_UNSAFE");safePdf(dictionary.getItem(key),seen);}
+            for(var key:dictionary.keySet()){
+                if(Set.of("JS","JavaScript","AA","EmbeddedFiles","RichMedia","XFA").contains(key.getName())
+                    ||key.getName().equals("OpenAction")&&!initialPageView(dictionary.getDictionaryObject(key)))throw AiFilePolicy.error("FILE_UNSAFE");
+                safePdf(dictionary.getItem(key),seen);
+            }
             if(Set.of("JavaScript","Launch","SubmitForm","ImportData","GoToR","URI").contains(dictionary.getNameAsString(COSName.S,"")))throw AiFilePolicy.error("FILE_UNSAFE");
         }
+    }
+    /** LibreOffice writes a page destination, not executable code, as the initial view. */
+    private static boolean initialPageView(COSBase value){
+        if(!(value instanceof COSArray destination)||destination.size()<2||destination.size()>6
+            ||!(destination.getObject(0) instanceof COSDictionary page)
+            ||!"Page".equals(page.getNameAsString(COSName.TYPE))
+            ||!(destination.getObject(1) instanceof COSName mode))return false;
+        int size=switch(mode.getName()){
+            case "XYZ"->5;case "Fit","FitB"->2;case "FitH","FitV","FitBH","FitBV"->3;case "FitR"->6;default->-1;
+        };
+        if(destination.size()!=size)return false;
+        for(int i=2;i<size;i++){
+            COSBase coordinate=destination.getObject(i);
+            if(coordinate!=null&&!(coordinate instanceof COSNumber)&&coordinate!=COSNull.NULL)return false;
+        }
+        return true;
     }
     private static Set<String> zip(byte[] bytes)throws IOException{
         var names=new HashSet<String>();long total=0;try(var in=new ZipInputStream(new ByteArrayInputStream(bytes))){ZipEntry e;byte[] buffer=new byte[8192];while((e=in.getNextEntry())!=null){String name=e.getName(),lower=name.toLowerCase(Locale.ROOT);
