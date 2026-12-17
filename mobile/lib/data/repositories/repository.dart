@@ -487,6 +487,7 @@ class HttpRepository implements Repository {
     if (raw.containsKey('submitted_at')) {
       fields['submittedAt'] = raw['submitted_at'];
     }
+    if (raw['readOnly'] == true) fields['readOnly'] = true;
     if (raw.containsKey('deadline')) fields['deadline'] = raw['deadline'];
     if (raw.containsKey('start_at')) fields['startAt'] = raw['start_at'];
     if (raw.containsKey('startAt')) fields['startAt'] = raw['startAt'];
@@ -792,6 +793,28 @@ class HttpRepository implements Repository {
         return _page(response.data);
       }
       final parameters = _query(query, resource: resource);
+      if (resource == 'tasks/management/options') {
+        final response = await _getWithRetry<Map<String, dynamic>>(
+          '/tasks/management/options',
+          queryParameters: {'column': query.search},
+        );
+        return PageResult([
+          for (final value in response.data!['items'] as List)
+            Record(id: '$value', title: '$value'),
+        ]);
+      }
+      if (resource == 'tasks/management') {
+        final response = await _getWithRetry<Map<String, dynamic>>(
+          '/tasks/management',
+          queryParameters: {
+            ...parameters,
+            'filters': jsonEncode(query.filters),
+            'dates': jsonEncode(query.dates),
+          },
+        );
+        return _page(response.data);
+      }
+
       if (resource == 'notifications') {
         return await _notificationPage(parameters);
       }
@@ -968,6 +991,7 @@ class HttpRepository implements Repository {
         'organization' ||
         'organization/profile' => '/profiles/${Uri.encodeComponent(id)}',
         'tasks' => '/tasks/${Uri.encodeComponent(id)}',
+        'customer-tasks' => '/customers/${Uri.encodeComponent(ownerId ?? '')}/tasks/${Uri.encodeComponent(id)}',
         'logs' || 'logs/subordinates' => '/logs/${Uri.encodeComponent(id)}',
         'reviews' => '/reviews/${Uri.encodeComponent(id)}',
         'ai-maps' => '/ai-maps',

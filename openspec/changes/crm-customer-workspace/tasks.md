@@ -24,3 +24,8 @@
 移动端验证（2026-12-17，Windows，证据见 `output/paper-port/r6-*.log` 和 `v6a.png`、`v6b.png`、`v6c.png`）：`dart analyze lib test/crm_release_entry_test.dart test/crm_sharing_test.dart test/crm_transfer_test.dart test/paper_test.dart` 无问题。`flutter test --no-pub test/paper_test.dart test/crm_release_entry_test.dart test/crm_sharing_test.dart test/crm_transfer_test.dart test/auth_state_contract_test.dart` 50 项通过，`flutter test --no-pub --dart-define=USE_MOCK=true test/crm_workspace_test.dart` 10 项通过。组件和 HTTP 替身测试不代替真实写入验收。
 
 Pixel_8_Pro 安装调试包 2026121702，`USE_MOCK=false`，经 ADB 转发到本机 Docker API（8080）与 PostgreSQL V76。创始人实测目录、新增客户、表格工具、会员权益吸顶与收起、跟进摘要、详情和附件入口。会员卡只读授权返回的权益，不展示历史结余；过期不显示可用余额和扣减入口，未改服务端账务。上一构建 2026121701 三角色可见客户数分别为 44、5、10；新版管理员和员工未在模拟器复测。接口实测创始人可下载模板并预览 1 条可导入记录，错误表头 400、员工下载模板 403。未执行确认入库、真实附件下载、审批写入、授权收回或跨期结算。临时 Web 预览使用同一份 Flutter 源码，静态素材清单在本地服务返回 404，预览目录补入原角色和图标缓存；未验证无缓存真机的素材加载。
+
+## 已确认原型增量（#172）
+
+- [x] 实现客户关联只读任务详情与移动端移除跟进负责人，通过对应单元/集成及移动界面测试。验证命令与边界见 #172 和 `docs/backend-validation.md`。
+- [ ] 完成云端真实链路复验、APK签名/下载/模拟器验收，更新发布记录。

@@ -2,6 +2,15 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 移动任务分页与客户任务详情（#172）
+
+实现任务管理每页最多 50 条的独立服务端查询、七列搜索及筛选，并复用正式任务的只读客户详情。客户端保留当前页，筛选回首页，网络失败保留原页，切号或鉴权失败清理旧数据。移动客户界面、筛选及分享字段移除跟进负责人，真实跟进提交人及有效授权派生的对接关系保留。本批无数据库迁移。
+
+- Windows、JDK 21、隔离 PostgreSQL/Redis/Neo4j：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests TaskManagementServiceTest,TaskManagementIntegrationTest,CustomerV4IntegrationTest,TaskPinIntegrationTest`，16 项通过，退出码 0；覆盖分页无重叠、个人置顶、授权筛选选项、上海日期、非法 JSON/分页、客户任务只读授权、过期与未关联拒绝、跨公司隔离及基础任务权限不受额外授权失效影响。日志 `output/issue172-backend.log`。
+- `flutter analyze` 无问题。移动专项与客户回归共 48 项全部通过；初次验收失败的两项在修复后重验，新增客户任务详情打开/返回链路另行通过。命令、结果见 `output/issue172-mobile-test.log`、`issue172-mobile-repair.log`、`issue172-linked-detail-test.log`。HTTP 替身与 Widget 测试覆盖只读入口、保页重试、迟到响应、切号隔离、筛选和 360dp/1.5 倍文字，不能替代实体设备验收。
+- 本机实际 PostgreSQL，临时验证 API 8186：951 条可见任务首屏和次页各 50 条，无重复；`limit=51` 返回 400。五次当前页查询为 238.0、222.1、207.6、219.6、225.2 毫秒，属于当前本机数据与负载的测量，不代表并发容量。安全隔离由后端集成用例验证。`output/issue172-live-local.json`。本机没有绑定客户的标签，客户关联实连留待云端复验。
+- 运行时 OpenAPI 已确认新增三条 GET 路径，任务管理列表引用 `TaskPage`；快照保留原有 104 个模型，并同步到 `docs/openapi.json`。本地重新打包通过；云端切换、APK 签名、公开下载及安装状态待本批发布后更新，规格不归档。
+
 ## 已入职账号启停（#168）
 
 修正资料编辑及组织审核共用的启用校验：已入职账号可从 `DISABLED` 恢复为 `ACTIVE`，无需重新归档合同，也不检查当前合同有效期。首次入职仍需签署件，完成后直接启用；普通资料编辑不能启用旧待确认账号。权限、公司范围、版本、组织合法性及唯一管理员约束保留。

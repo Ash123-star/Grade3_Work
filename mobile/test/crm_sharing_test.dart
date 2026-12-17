@@ -110,13 +110,21 @@ class _Fixture {
             'nextFollowUpAt': '2024-01-01T00:00:00Z',
           },
         ]);
+      case ('GET', '/customers/c/tasks/linked-task'):
+        ok({
+          'id': 'linked-task', 'title':'核对报价', 'issuer_id':'founder',
+          'phase':'ACCEPTED', 'readOnly':true,
+          'participants':[{'id':'employee','name':'小王'}],
+          'fields':{'content':'核对客户报价与交付边界'},'events':[],
+        });
       case ('GET', '/customers/c/tasks'):
         ok({
           'items': [
             {
               'title': '核对报价',
-              'ownerName': '小王',
-              'phase': 'DONE',
+              'id': 'linked-task',
+              'participants': [{'id':'employee','name':'小王'}],
+              'phase': 'ACCEPTED',
               'deadline': '2026-12-19T00:00:00Z',
             },
           ],
@@ -682,6 +690,14 @@ void main() {
     await tap(tester, '关联任务');
     await tap(tester, '核对报价');
     expect(find.text('小王'), findsOneWidget);
+    await tap(tester, '查看详情');
+    expect(find.text('任务详情'), findsOneWidget);
+    expect(find.text('核对客户报价与交付边界'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-detail-pin')), findsNothing);
+    await tester.tap(find.byTooltip('返回').last);
+    await tester.pumpAndSettle();
+    expect(find.text('关联任务仅供查看'), findsOneWidget);
+    expect(find.text('我方跟进负责人'), findsNothing);
     await tap(tester, '客户资料');
     await tap(tester, '编辑档案');
     expect(find.text('选择我方跟进负责人'), findsNothing);

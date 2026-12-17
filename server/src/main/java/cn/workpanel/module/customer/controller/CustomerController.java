@@ -41,6 +41,9 @@ public class CustomerController {
     @GetMapping("/{id}/tasks") public Map<String,Object> tasks(HttpServletRequest r,@PathVariable String id,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="20") int limit) {
         query(r,"cursor","limit");return sharing.linkedTasks(Actor.current(r),id,cursor,limit);
     }
+    /** v1关联任务只读详情；复核客户访问、有效标签及原任务范围/collection:tasks授权。404未关联、越权或跨公司；401鉴权。返回正式详情和历史，readOnly=true，无写权限、版本或幂等键。 */
+    @io.swagger.v3.oas.annotations.Operation(summary="读取客户关联任务详情",description="v1只读；同时复核客户访问、有效标签关联、原任务范围或collection:tasks授权。返回正式详情及事件和readOnly=true；不附带评论、置顶、修改或验收权。401鉴权，404无客户访问、未关联、失权或跨公司。无版本或幂等键。")
+    @GetMapping("/{id}/tasks/{task}") public Map<String,Object> task(HttpServletRequest r,@PathVariable String id,@PathVariable String task){query(r);return sharing.linkedTask(Actor.current(r),id,task);}
     /** 创始人读取该客户可绑定的公司级标签及版本；非创始人 403，跨公司 404。只读，无幂等键。 */
     @Operation(operationId="listCustomerTaskLabels",summary="读取可绑定的公司级任务标签")
     @GetMapping("/{id}/task-labels") public List<Map<String,Object>> labels(HttpServletRequest r,@PathVariable String id) {

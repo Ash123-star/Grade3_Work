@@ -16,6 +16,14 @@
 
 非 CRM 后备审批使用公司级配置，见[后备审核规则](#非-crm-后备审批2026-12-11issue-130)。
 
+## 移动任务管理与客户关联详情（#172）
+
+- `GET /api/tasks/management?cursor=0&limit=50&search=关键词&filters={}&dates={}`：只读正式任务表。`cursor` 是非负偏移，`limit` 为 1–50；返回 `{items,total,nextCursor}`，条目复用 `TaskListItem` 安全投影。列表、总数和候选选项按同一公司及实时组织范围计算。个人置顶优先，其次按截止时间及 ID 排序；日历和原任务列表契约不变。
+- `filters` 为 JSON 对象，键限任务名称、标签、参与人、完成情况，值为最多 100 个、每个最多 200 字的文本数组；同列任选、跨列同时满足，空字符串表示未设置。`dates` 的键限开始时间、截止时间、派发时间，值为 `YYYY-MM-DD`：开始日期包含当日及以后，截止日期包含当日及以前，派发日期为上海自然日。`search` 最多 200 字，匹配七列的展示内容，`%`、`_` 按字面查询。JSON、列名、日期或分页无效返回 400。
+- `GET /api/tasks/management/options?column=标签`：返回 `{items:[文本]}`，列名限上述四个文本列，只返回授权任务的去重选项；不会读取正文。401/403 沿用会话及业务访问限制。
+- `GET /api/customers/{id}/tasks/{task}`：每次重验客户访问、任务与有效客户标签的关联，以及原任务权限或该客户的 `collection:tasks` 授权；返回正式任务详情、历史和 `readOnly=true`。未关联、失权或跨公司统一 404。客户授权不扩大原任务写权限；该入口不提供评论、置顶、接收、反馈或验收操作。以上 GET 均不需要版本号或幂等键，本批没有数据库迁移。
+- 移动表格只保存当前页；筛选回第一页，返回保留页码与筛选，置顶成功重读当前页。网络失败保留原页并可重试；鉴权失败、切号清除旧内容，迟到请求不得恢复。移动客户界面、筛选及分享选项移除跟进负责人，跟进记录真实提交人和有效授权派生的对接关系继续保留。
+
 ## OSS文件与公开素材
 
 Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一写入私有OSS，历史bytea在迁移前兼容读取，附件ID不变。`POST /api/attachments`原multipart契约及10MB/AI用途限制不变，只有对象写入、读回哈希校验和READY元数据提交后返回成功；`GET /api/attachments/{id}`每次检查当前身份/公司/业务范围，禁止公开URL和共享缓存。503 `STORAGE_UNAVAILABLE`、502 `FILE_INTEGRITY_ERROR`、404 `FILE_NOT_FOUND`均保留统一错误及traceId，不返回供应商异常或凭据。
