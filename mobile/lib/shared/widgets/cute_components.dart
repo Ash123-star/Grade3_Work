@@ -1,3 +1,4 @@
+import 'paper_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/sunshine_palette.dart';
@@ -36,18 +37,8 @@ class CuteCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: color,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(CuteTokens.radius),
-      side: const BorderSide(color: CuteTokens.line),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(padding: const EdgeInsets.all(16), child: child),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      PaperSurface(color: color, onTap: onTap, child: child);
 }
 
 class SectionHeader extends StatelessWidget {

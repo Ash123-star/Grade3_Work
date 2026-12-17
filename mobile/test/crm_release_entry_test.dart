@@ -1,3 +1,5 @@
+import 'package:pandora_mobile/features/crm/crm_live_workspace.dart'
+    show MyOfflineActivitiesPage;
 import 'support/test_fonts.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -27,7 +29,9 @@ void main() {
         onRequest: (r, h) => h.resolve(
           Response(
             requestOptions: r,
-            data: {'items': [], 'total': 0},
+            data: r.path == '/customers/followup-plans'
+                ? []
+                : {'items': [], 'total': 0},
             statusCode: 200,
           ),
         ),
@@ -54,6 +58,10 @@ void main() {
         child: MaterialApp.router(theme: appTheme(), routerConfig: router),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/auth/login');
+    expect(find.text('申请加入'), findsNothing);
+    router.go('/auth/register');
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, '/auth/login');
     routeToDirectory(
@@ -160,7 +168,7 @@ void main() {
     expect(contacts.last['role'], '采购');
     expect(contacts.last['phone'], '10086');
 
-    await tap('会员');
+    expect(find.text('会员权益'), findsWidgets);
     await tap('体验权益');
     await tap('核销一次');
     await tester.enterText(find.widgetWithText(TextFormField, '核销说明'), '到店使用');
@@ -174,7 +182,7 @@ void main() {
     for (final label in ['业务', '任务', '登记客户参与', '商城订单', '登记线下业务']) {
       expect(find.text(label), findsNothing);
     }
-    await tap('档案');
+    await tap('客户资料');
     await tap('编辑档案');
     await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '拒绝保存');
     fixture.denied = true;
@@ -192,7 +200,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: AppConfig.mock);
 
-  testWidgets('正式管理员从员工入口查看既有记录、申请、撤回及确认交付', (tester) async {
+  testWidgets('历史组件隔离回归：管理员查看既有记录、申请、撤回及确认交付', (tester) async {
     const evidence = String.fromEnvironment('DELIVERY_SCREENSHOTS');
     const width = int.fromEnvironment('DELIVERY_TEST_WIDTH', defaultValue: 320);
     await tester.binding.setSurfaceSize(
@@ -286,8 +294,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap('员工视角');
-    await tap('王负责人');
+    expect(find.text('员工视角'), findsNothing);
+    router.routerDelegate.navigatorKey.currentState!.push(
+      MaterialPageRoute<void>(builder: (_) => const MyOfflineActivitiesPage()),
+    );
+    await tester.pumpAndSettle();
     await tap('现场参访');
     expect(find.text('确认交付'), findsNothing);
     expect(find.text('活动待结束'), findsOneWidget);
@@ -365,7 +376,7 @@ void main() {
     await back();
     await tap('待交付');
     expect(fixture.filters.last['pendingOnly'], true);
-    expect(fixture.filters.last['employeeId'], 'employee');
+    expect(fixture.filters.last['employeeId'], 'applicant');
     expect(fixture.details.toSet(), {'/offline-deliveries/delivery'});
     expect(find.text('现场参访'), findsNothing);
     await tap('全部记录');
@@ -381,7 +392,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: AppConfig.mock);
 
-  testWidgets('客户手帐方案B展示手帐抬头卡、客户书签卡、筛选标签与底部操作坞', (tester) async {
+  testWidgets('客户目录紧凑列表不使用旧VIP标签，保留筛选并移除员工视角', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final queries = <Map<String, dynamic>>[];
@@ -389,6 +400,11 @@ void main() {
     repository.dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (req, handler) {
+          if (req.path == '/customers/followup-plans') {
+            return handler.resolve(
+              Response(requestOptions: req, statusCode: 200, data: []),
+            );
+          }
           if (req.path == '/customers') {
             queries.add(Map<String, dynamic>.from(req.queryParameters));
             final silent = req.queryParameters['silentDays'] == '30';
@@ -456,17 +472,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('星澜新能源'), findsOneWidget);
-    expect(find.text('VIP客户'), findsOneWidget);
-    expect(find.text('活跃客户'), findsOneWidget);
+    expect(find.text('VIP客户'), findsNothing);
+    expect(find.text('跟进日程'), findsNothing);
     expect(find.text('企业客户 · 新能源装备'), findsOneWidget);
-    expect(find.text('#重点客户'), findsOneWidget);
+    expect(find.text('今日跟进'), findsOneWidget);
     expect(find.text('仅授权客户'), findsOneWidget);
     expect(find.text('部分授权'), findsOneWidget);
     expect(find.text('仅显示已分享的内容'), findsOneWidget);
-    expect(find.text('导出可见客户'), findsOneWidget);
+    expect(find.bySemanticsLabel('导出可见客户'), findsOneWidget);
     expect(find.text('申请访问客户'), findsOneWidget);
 
-    await tester.tap(find.text('筛选客户'));
+    await tester.tap(find.text('筛选'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('30天'));
     await tester.pumpAndSettle();
@@ -483,12 +499,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('星澜新能源'), findsOneWidget);
 
-    await tester.tap(find.text('员工视角'));
-    await tester.pumpAndSettle();
-    expect(find.text('林致远'), findsOneWidget);
-    expect(find.text('在职'), findsOneWidget);
-    expect(find.text('导出可见客户'), findsNothing);
-    expect(find.text('申请访问客户'), findsNothing);
+    expect(find.text('员工视角'), findsNothing);
+    expect(find.text('林致远'), findsNothing);
     expect(tester.takeException(), isNull);
   }, skip: AppConfig.mock);
 }
@@ -516,6 +528,8 @@ class _CustomerFixture {
       ),
     );
     switch ((req.method, req.path)) {
+      case ('GET', '/customers/followup-plans'):
+        answer([]);
       case ('GET', '/customers'):
         if (denied) {
           fail(403, 'FORBIDDEN');
@@ -667,6 +681,8 @@ class _DeliveryFixture {
     void page(List<Map<String, dynamic>> items) =>
         answer({'items': items, 'total': items.length, 'nextCursor': null});
     switch (req.path) {
+      case '/customers/followup-plans':
+        answer([]);
       case '/customers':
         page([
           {

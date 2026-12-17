@@ -126,9 +126,15 @@ class BackendIntegrationTest {
     String login(String account,String password) throws Exception {
         var result=post("/auth/login",null,Map.of("account",account,"password",password)); String token=result.get("token").asText(); tokens.put(account,token); return token;
     }
-    String register(String who,String department,int phone) throws Exception {
-        var result=post("/auth/register",null,Map.of("account",who,"password",PASSWORD,"phone","138000000"+String.format("%02d",phone),"name",who,"departmentId",department));
-        ids.put(who,result.get("id").asText()); login(who,PASSWORD); return result.get("reviewId").asText();
+    // Collaboration fixtures are already employed. Contract onboarding has dedicated HTTP coverage.
+    void employed(String who,String department,int phone) throws Exception {
+        String id=Db.id();
+        db.update("""
+            INSERT INTO users(id,company_id,account,password_hash,phone,name,department_id,role,status)
+            SELECT ?,company_id,?,password_hash,?,?,?,'EMPLOYEE','ACTIVE' FROM users WHERE id=?
+            """,id,who,"138000000"+String.format("%02d",phone),who,department,ids.get("integration-admin"));
+        db.update("INSERT INTO user_roles VALUES (?,'EMPLOYEE')",id);
+        ids.put(who,id);login(who,PASSWORD);
     }
     JsonNode approve(String review,String requester) throws Exception {
         var detail=get("/reviews/"+review,requester); if("APPROVED".equals(detail.get("status").asText())) return detail; assertFalse(detail.get("steps").isEmpty(),"缺少直属审核人"); JsonNode result=detail;
@@ -187,7 +193,7 @@ class BackendIntegrationTest {
         bootstrap.run(null);
         assertEquals(adminCount,db.count("SELECT count(*) FROM users WHERE role='ADMIN'"));
         assertEquals(ids.get("integration-admin"),db.one("SELECT id FROM users WHERE role='ADMIN' AND account=?","integration-admin").get("id"));
-        call(400,"POST","/auth/register",null,Map.of("account","forged","role","ADMIN"),null);
+        call(401,"POST","/auth/register",null,Map.of("account","forged","role","ADMIN"),null);
         call(400,"GET","/tasks?limit=101","integration-admin",null,null);
         call(400,"POST","/tasks","integration-admin",taskBody("未指定幂等键","integration-admin"),null);
         var item=post("/dashboard/company/revisions","integration-admin",Map.of("title","公司重点","pinned",true,"version",0,"reason","发布公司重点")); pendingItem=item.get("id").asText();
@@ -201,8 +207,8 @@ class BackendIntegrationTest {
         assertFalse(incident.has("candidate"));
         assertTrue(get("/reviews/routing-incidents?cursor=1&limit=1", "integration-admin").path("items").isEmpty());
     }
-    @Test @Order(2) void registrationAndIndependentOrganizationReview() throws Exception {
-        String application=register("reviewer","product",2); call(403,"GET","/dashboard","reviewer",null,null); approve(application,"reviewer");
+    @Test @Order(2) void closedRegistrationAndIndependentOrganizationReview() throws Exception {
+        employed("reviewer","product",2);
         var user=get("/auth/me","reviewer"); assertEquals("EMPLOYEE",user.get("role").asText());
         // 部署配置的独立管理员及直属关系，不再依靠职级随机推断审核人。
         String judge=Db.id(),judgeToken=Db.id();ids.put("current-judge",judge);tokens.put("current-judge",judgeToken);
@@ -213,14 +219,14 @@ class BackendIntegrationTest {
         assertEquals("EMPLOYEE",get("/auth/me","reviewer").get("role").asText());
         call(403,"POST","/tasks","reviewer",taskBody("越权","reviewer"),"no-dispatch");
         call(403, "GET", "/reviews/routing-incidents", "reviewer", null, null);
-        assertEquals(pendingItem, get("/reviews/routing-incidents", "current-judge").at("/items/0/id").asText());
+        call(403,"GET","/reviews/routing-incidents","current-judge",null,null);
         post("/reviews/"+pendingItem+"/reroute","integration-admin",Map.of()); approve(pendingItem,"integration-admin");
         var resolved = get("/reviews/routing-incidents", "integration-admin");
         assertEquals(0, resolved.path("total").asInt());
         assertTrue(resolved.path("items").isEmpty());
         assertEquals(1,get("/dashboard/company","reviewer").get("total").asInt());
         call(400,"POST","/organization/review-policy/revisions","integration-admin",Map.of("version",1,"reason","退役策略","taskTeamReview",false),null);
-        for(String who:List.of("alice","bob","leader","director","founder")) approve(register(who,who.equals("bob")||who.equals("founder")?"marketing":"product",ids.size()+1),who);
+        for(String who:List.of("alice","bob","leader","director","founder")) employed(who,who.equals("bob")||who.equals("founder")?"marketing":"product",ids.size()+1);
         var teamRequest=post("/organization/teams/revisions","integration-admin",Map.of("name","产品团队","departmentId","product","version",0,"reason","建立团队")); team=teamRequest.get("target_id").asText(); approve(teamRequest.get("id").asText(),"integration-admin");
         configure("alice",Map.of("teamId",team)); configure("reviewer",Map.of("teamId",team)); configure("leader",Map.of("teamId",team,"role","LEADER")); configure("director",Map.of("role","DIRECTOR")); configure("founder",Map.of("role","FOUNDER"));
         for(String child:List.of("leader","director","reviewer")) db.update("INSERT INTO reporting_relations(employee_id,manager_id,company_id) SELECT ?,?,company_id FROM users WHERE id=?",ids.get(child),judge,ids.get(child));
@@ -231,10 +237,8 @@ class BackendIntegrationTest {
         assertEquals(Set.of(ids.get("alice"),ids.get("reviewer"),ids.get("leader")),dispatchIds);
         assertTrue(get("/organization/people?dispatch=true&search=市场","leader").get("items").isEmpty());
         call(403,"GET","/profiles/"+ids.get("bob"),"leader",null,null);
-        call(400,"POST","/auth/register",null,Map.of("account","bad","password","短密码","phone","13800000099","name","bad","departmentId","product"),null);
-        call(409,"POST","/auth/register",null,Map.of("account","duplicate","password",PASSWORD,"phone","13800000002","name","重复手机号","departmentId","product"),null);
-        String rejectedMembership=register("pending-retry","product",90); post("/reviews/"+rejectedMembership+"/decision",ids.entrySet().stream().filter(e->e.getValue().equals(db.one("SELECT reviewer_id FROM review_steps WHERE request_id=?",rejectedMembership).get("reviewer_id"))).findFirst().orElseThrow().getKey(),Map.of("approve",false,"reason","部门申请有误","expectedVersion",db.one("SELECT expected_version FROM review_requests WHERE id=?",rejectedMembership).get("expected_version")));
-        var resubmitted=post("/organization/membership-application","pending-retry",Map.of("version",1,"departmentId","marketing","reason","改为市场部重提")); approve(resubmitted.get("id").asText(),"pending-retry"); assertEquals("marketing",get("/auth/me","pending-retry").get("department_id").asText());
+        call(401,"POST","/auth/register",null,Map.of("account","bad","password","短密码","phone","13800000099","name","bad","departmentId","product"),null);
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='bad'"));
     }
     @Test @Order(3) void scopedTasksIdempotencyAndLifecycle() throws Exception {
         var content=taskBody("产品任务","alice"); var created=call(200,"POST","/tasks","leader",content,"product-task"); approve(created.get("id").asText(),"leader"); task=created.get("target_id").asText();

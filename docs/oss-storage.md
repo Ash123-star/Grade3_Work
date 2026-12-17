@@ -1,5 +1,7 @@
 # OSS资源部署与验收
 
+> 本文记录现有实现，不能作为冻结需求的替代。拟调整的权限、审批、原表与文件流程见[方案 v4.0](../方案.md)，接口变更随实现同步。
+
 关联Issue：[#79](https://github.com/Ash123-star/Grade3_Work/issues/79)，OpenSpec `unified-oss-resource-storage`。使用阿里云私有Bucket `panduola-work`，北京地域 `cn-beijing`，HTTPS Endpoint `https://oss-cn-beijing.aliyuncs.com`。
 
 ## 配置与权限
@@ -44,9 +46,9 @@ powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command purg
 
 ## 故障恢复与清理
 
-客户基础资料及商城订单的即时Excel/CSV清单、空白客户导入模板不建立历史产物，直接通过授权接口返回且no-store，不提供`generated-files` ID。此范围与统计CSV/制度模板预填不同，详见 [产品需求文档 7.5/7.8 节](../方案.md#75-web-端客户管理工作台crm-console详细需求)；如要增加再次下载历史，须同步扩展GeneratedFiles来源授权和过期策略。
+客户基础资料及商城订单的即时Excel/CSV清单、空白客户导入模板不建立历史产物，直接通过授权接口返回且no-store，不提供`generated-files` ID。此范围与统计CSV/制度模板预填不同，详见 [产品需求文档第 7 节](../方案.md#7-客户经营员工档案与合同)；如要增加再次下载历史，须同步扩展GeneratedFiles来源授权和过期策略。
 
-上传先提交PENDING意图，上传/数据库READY提交失败时不报告成功；超时PENDING对象进入持久化删除任务。清理与绑定均锁附件行，DELETING不接受新绑定。删除网络调用在事务外执行，失败保留任务并退避，完成后才标DELETED。私人AI原件继续遵循既有30/90天保留规则，正式任务/交付/制度/头像仍引用时保留。生成文件默认24小时过期；未绑定OSS上传超过一天进入清理。
+上传先提交PENDING意图，上传/数据库READY提交失败时不报告成功；超时PENDING对象进入持久化删除任务。清理与绑定均锁附件行，DELETING不接受新绑定。删除网络调用在事务外执行，失败保留任务并退避，完成后才标DELETED。私人AI原件继续遵循既有30/90天保留规则，正式任务/交付/制度/头像仍引用时保留。生成文件默认24小时过期；未绑定OSS上传超过一天进入清理。V70 起，合同历史版本的 `original_id` 也属于有效引用。换版只更新当前指向，不能清理旧原件。已有员工的签署件在写入前按公司和员工绑定，归档时再次读取并校验内容。
 
 迁移意图、发布版本和删除任务可通过数据库定位；不在日志打印私有Key、材料正文或凭据。中断的历史迁移重新运行即可继续；发布失败的不可达静态对象可重试同版本发布，旧完整版本持续生效。
 

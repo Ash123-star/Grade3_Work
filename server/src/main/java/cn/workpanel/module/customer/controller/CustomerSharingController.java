@@ -14,10 +14,10 @@ public class CustomerSharingController {
     private final CustomerSharingService service;
     public CustomerSharingController(CustomerSharingService service) { this.service=service; }
 
-    /** 仅同公司有效创始人读取服务团队；未配置时 version=0，跨公司 404，无幂等键。 */
-    @GetMapping("/service-team")
-    public Map<String,Object> team(HttpServletRequest r,@PathVariable String customerId) {
-        CustomerController.query(r);return service.team(Actor.current(r),customerId);
+    /** 创始人在原审核人失效或历史归属待核实时指定接任创始人。founderId/version/reason 和幂等键必填；返回新版本，400/403/404/409。 */
+    @PutMapping("/review-founder")
+    public Map<String,Object> successor(HttpServletRequest r,@PathVariable String customerId,@RequestHeader("Idempotency-Key") String key,@RequestBody Map<String,Object> body){
+        return service.reassignReviewer(Actor.current(r),customerId,body,key);
     }
     /** 创始人读取同公司指定客户的独立共享来源与有效期；只读不要求版本或幂等键。 */
     @GetMapping("/sharing")
@@ -29,12 +29,11 @@ public class CustomerSharingController {
     public Map<String,Object> share(HttpServletRequest r,@PathVariable String customerId,@RequestHeader("Idempotency-Key") String key,@RequestBody Map<String,Object> body){
         CustomerController.query(r);return service.share(Actor.current(r),customerId,body,key);
     }
-    /** 创始人显式绑定 leadId/founderId；需要 reason、团队 version 和幂等键。返回团队，失效人员 400、并发冲突 409。 */
-    @PutMapping("/service-team")
-    public Map<String,Object> team(HttpServletRequest r,@PathVariable String customerId,@RequestHeader("Idempotency-Key") String key,@RequestBody Map<String,Object> body) {
-        CustomerController.query(r);return service.saveTeam(Actor.current(r),customerId,body,key);
+    /** 创始人撤销指定分享，客户 version、reason、幂等键必填，返回新版本；400/403/404/409。 */
+    @PostMapping("/sharing/{window}/revoke")
+    public Map<String,Object> revoke(HttpServletRequest r,@PathVariable String customerId,@PathVariable String window,@RequestHeader("Idempotency-Key") String key,@RequestBody Map<String,Object> body){
+        return service.revoke(Actor.current(r),customerId,window,body,key);
     }
-
     /** 创始人新增私有条目；title/content必填，version=0。不自动分享；可带Idempotency-Key，同键同内容返回同一条目，异内容409；无键每次独立创建。 */
     @PostMapping("/entries") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,Object> create(HttpServletRequest r,@PathVariable String customerId,@RequestHeader(value="Idempotency-Key",required=false) String key,@RequestBody Map<String,Object> body) {

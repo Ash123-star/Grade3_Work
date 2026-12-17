@@ -1,5 +1,7 @@
 # 客户管理交互重构、多负责人派发与跟进审批技术开发详细文档
 
+> 历史设计，供核对旧实现与迁移使用。当前需求、待办和验收以[方案 v4.0 及其活动规格索引](../方案.md)为准。本文不构成新一轮 UI 或开发授权。
+
 > - **文档定位**：对齐 [统一产品需求规格说明书（方案.md）](../方案.md)、[仓库开发规范（AGENTS.md）](../AGENTS.md) 与 [二期全链路闭环开发方案](phase2-closure-development-plan.md)，作为本次客户管理交互优化、多负责人派发、职务展示及跟进上级审批落地的唯一技术开发与验收依据。
 > - **对齐基线**：分支 `feature/116-ocr-lite`，基线提交 `cfb58520a9635de53f9ea227c77f5cb07cbea8eb`，对齐日期 `2026-12-14`（Asia/Shanghai）。
 > - **适用范围**：Spring Boot 后端与 Flyway 迁移（`server/`）、Android Flutter 移动端（`mobile/`）、Web 管理端（`web/`）及 OpenSpec 活动变更同步。

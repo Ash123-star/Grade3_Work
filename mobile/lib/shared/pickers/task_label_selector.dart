@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
@@ -295,7 +296,7 @@ class _CreateLabelDialogState extends State<_CreateLabelDialog> {
               autofocus: true,
               enabled: !saving,
               maxLength: 100,
-              decoration: InputDecoration(labelText: '标签名称', errorText: error),
+              decoration: PaperInput(labelText: '标签名称', errorText: error),
               onChanged: (v) => name = v,
             ),
             DropdownButton<String>(
@@ -362,42 +363,31 @@ class _TaskLabelSheetState extends State<_TaskLabelSheet> {
             ],
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final label in widget.labels)
-                FilterChip(
-                  key: ValueKey('task-label-option:${label.id}'),
-                  label: Text(label.title),
-                  // Material 3 resolves ChipTheme.color before backgroundColor
-                  // and selectedColor, so override every state at this level.
-                  color: WidgetStatePropertyAll(
-                    TaskLabelSelector._color(label.fields['color']),
-                  ),
-                  surfaceTintColor: Colors.transparent,
-                  checkmarkColor: TaskLabelSelector._foreground(
-                    label.fields['color'],
-                  ),
-                  backgroundColor: TaskLabelSelector._color(
-                    label.fields['color'],
-                  ),
-                  labelStyle: TextStyle(
-                    color: TaskLabelSelector._foreground(label.fields['color']),
-                  ),
-                  selected: selected.contains(label.id),
-                  selectedColor: TaskLabelSelector._color(
-                    label.fields['color'],
-                  ),
-                  onSelected: (value) => setState(() {
-                    if (value) {
-                      selected.add(label.id);
-                    } else {
-                      selected.remove(label.id);
-                    }
-                  }),
-                ),
-            ],
+          Flexible(
+            child: SingleChildScrollView(
+              child: PaperFilterGrid(
+                children: [
+                  for (final label in widget.labels)
+                    PaperFilter(
+                      key: ValueKey('task-label-option:${label.id}'),
+                      multiple: true,
+                      label: Text(label.title),
+                      tint: TaskLabelSelector._color(label.fields['color']),
+                      foreground: TaskLabelSelector._foreground(
+                        label.fields['color'],
+                      ),
+                      selected: selected.contains(label.id),
+                      onSelected: (value) => setState(() {
+                        if (value) {
+                          selected.add(label.id);
+                        } else {
+                          selected.remove(label.id);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           FilledButton(

@@ -12,12 +12,12 @@ import cn.workpanel.module.review.api.ReviewedRevisionApplication;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 
-/** 审核应用服务：MEMBERSHIP 保留管理员确认；创始人在业务权限内免审，不按创始人数互审；其余关键变更使用直属单级审核。 */
+/** 审核应用服务：创始人在业务权限内免审，不按创始人数互审；其余关键变更使用直属单级审核。 */
 @org.springframework.stereotype.Service
 public class ReviewApplicationService {
     final ReviewRepository repository;
     private final ReviewRoutingService routing;
-    static final Set<String> SUPPORTED_KINDS=Set.of("POLICY","MEMBERSHIP","REVIEWER","USER","DEPARTMENT","TEAM","COMPANY_ITEM","LOG","TASK","TASK_REASSIGN","TASK_RESCHEDULE","MEMORY","PROCEDURE","TASK_CREATE","TASK_DELETE",ReviewPolicy.OFFLINE_DELIVERY,"CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE","CUSTOMER_ACCESS","CUSTOMER_FOLLOWUP");
+    static final Set<String> SUPPORTED_KINDS=Set.of("POLICY","REVIEWER","USER","DEPARTMENT","TEAM","COMPANY_ITEM","LOG","TASK","TASK_REASSIGN","TASK_RESCHEDULE","MEMORY","PROCEDURE","TASK_CREATE","TASK_DELETE","CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE","CUSTOMER_ACCESS","CUSTOMER_FOLLOWUP");
     final Map<String,ReviewedRevisionApplication> applications;
     private final ReviewFallbackRepository fallbacks;
     private final cn.workpanel.shared.application.CommandKeys keys;
@@ -41,17 +41,14 @@ public class ReviewApplicationService {
         actor=fresh(actor);Business.page(cursor,limit);return repository.list(actor,cursor,limit,queue);
     }
 
-    public Map<String,Object> pendingList(Actor actor,int cursor,int limit) {
-        actor=fresh(actor);Business.page(cursor,limit);return repository.pendingList(actor,cursor,limit);
-    }
-
     @Transactional
     public Map<String,Object> create(Actor actor,String kind,String target,int version,Object before,Map<String,Object> candidate,String reason) {
         actor=fresh(actor);
+        if(Set.of("MEMBERSHIP","OFFLINE_DELIVERY").contains(kind))throw ApiError.notFound();
         if(!SUPPORTED_KINDS.contains(kind)) throw ApiError.bad("REVIEW_KIND","不支持的复核类型");
         requireKindAccess(actor,kind);
         if(kind.equals("LOG")) throw new ApiError(409,"DIRECT_CONTENT_REQUIRED","日报正文请使用24小时内直接更新接口");
-        if(!kind.equals("MEMBERSHIP")&&!actor.status().equals("ACTIVE")) throw ApiError.forbidden();
+        if(!actor.status().equals("ACTIVE")) throw ApiError.forbidden();
         if(reason==null||reason.isBlank()) throw ApiError.bad("REASON_REQUIRED","关键变更需填写理由");
         String mode=ReviewPolicy.mode(actor,kind);
         String id=Db.id(); repository.create(id,actor,kind,target,version,before,candidate,reason,mode==null?"DIRECT_MANAGER":mode);
@@ -190,16 +187,13 @@ public class ReviewApplicationService {
         var steps=repository.pending(id);
         if(steps.isEmpty()||!steps.getFirst().get("reviewer_id").equals(actor.id())) throw ApiError.forbidden();
         String mode=Db.str(row,"approval_mode");
-        if(mode.equals("ADMIN_MEMBERSHIP")) {
-            if(!Db.str(row,"kind").equals("MEMBERSHIP")||!actor.admin()||!actor.reviewer()) throw ApiError.forbidden();
-        } else if(mode.equals("FOUNDER_PEER")) {
+        if(Set.of("MEMBERSHIP","OFFLINE_DELIVERY").contains(Db.str(row,"kind")))throw ApiError.notFound();
+        if(mode.equals("FOUNDER_PEER")) {
             throw new ApiError(409,"REVIEW_RULE_RETIRED","旧创始人互审已停用，请重新提交");
         } else if(proposal(row)&&mode.equals("TASK_RECIPIENT")) {
             if(!Business.strings(repository.json(row.get("candidate")),"participants").contains(actor.id())) throw ApiError.forbidden();
-        } else if(ReviewPolicy.customerChange(row.get("kind"))) {
+        } else if(ReviewPolicy.customerRequest(row.get("kind"))) {
             if(!repository.customerReviewer(id).equals(actor.id())) throw ApiError.forbidden();
-        } else if(ReviewPolicy.OFFLINE_DELIVERY.equals(row.get("kind"))) {
-            if(!repository.offlineReviewer(actor.company(),id).equals(actor.id())) throw ApiError.forbidden();
         } else {
             String direct=repository.directManager(applicant.company(),applicant.id());
             boolean fallback=direct.isBlank() && mode.equals("DIRECT_MANAGER")
@@ -209,7 +203,7 @@ public class ReviewApplicationService {
         ReviewPolicy.reason(approve,reason);
         if(reason==null) reason="";
         repository.decideStep(steps.getFirst().get("id"),approve,reason);
-        String source=Set.of("ADMIN_MEMBERSHIP","FOUNDER_PEER","CUSTOMER_TEAM").contains(mode)?mode:"DIRECT_MANAGER";
+        String source="CUSTOMER_TEAM".equals(mode)?mode:"DIRECT_MANAGER";
         if(proposal(row)) {
             repository.audit(actor,"TASK_PROPOSAL_DECISION",id,Map.of(),Map.of("stage",mode,"approved",approve),reason);
             if(approve) advanceProposal(actor,applicant,row);
@@ -233,6 +227,7 @@ public class ReviewApplicationService {
         var row=repository.request(actor.company(),id,true);
         requireKindAccess(actor,Db.str(row,"kind"));
         if(!actor.id().equals(row.get("applicant_id"))) throw ApiError.forbidden();
+        if(!SUPPORTED_KINDS.contains(Db.str(row,"kind")))throw ApiError.notFound();
         if(Db.str(row,"status").equals("APPROVED")&&Db.str(row,"decision_source").equals("FOUNDER_EXEMPT")) return view(actor,row,id);
         if(proposal(row)) throw new ApiError(409,"PROPOSAL_REROUTE_UNSUPPORTED","不能跳过任务确认，请重新提交申请");
         if(Db.str(row,"approval_mode").equals("FOUNDER_PEER")) throw new ApiError(409,"REVIEW_RULE_RETIRED","旧创始人互审已作废，请重新提交");
@@ -249,23 +244,6 @@ public class ReviewApplicationService {
         } else { repository.mode(id,mode); routing.assign(actor,id,mode,Db.str(row,"kind")); }
         repository.audit(actor,"REVIEW_REROUTED",id,Map.of("approvalMode",Db.str(row,"approval_mode")),Map.of("approvalMode",mode==null?"FOUNDER_EXEMPT":mode),"按当前有效关系替换待审步骤，保留历史决定");
         return get(actor,id);
-    }
-
-    /** 撤回尚未处理的线下业务申请；原申请人已失权时，由当前公司管理员清理。 */
-    @Transactional
-    public Map<String,Object> withdrawOffline(Actor actor,String id) {
-        var row=repository.request(actor.company(),id,true);
-        actor=fresh(actor);
-        if(!ReviewPolicy.OFFLINE_DELIVERY.equals(row.get("kind")) || !ReviewPolicy.eligibleOfflineOperator(actor)) throw ApiError.forbidden();
-        Actor applicant=repository.actor(actor.company(),Db.str(row,"applicant_id"));
-        if(!actor.id().equals(applicant.id()) && (!actor.admin() || ReviewPolicy.eligibleOfflineOperator(applicant))) throw ApiError.forbidden();
-        if("SUPERSEDED".equals(row.get("status"))) return Map.of("id",id,"status","SUPERSEDED");
-        if(!"PENDING".equals(row.get("status"))) throw ApiError.conflict();
-        String reason=actor.id().equals(applicant.id())?"申请人撤回线下业务申请":"管理员清理已失权申请";
-        repository.supersedePending(id,reason);
-        repository.status(id,"SUPERSEDED",null);
-        repository.audit(actor,"REVIEW_WITHDRAWN",id,Map.of("status","PENDING"),Map.of("status","SUPERSEDED"),reason);
-        return Map.of("id",id,"status","SUPERSEDED");
     }
 
     /** 待分派直属审核申请的合格后备审核人；申请人本人或 ADMIN 可读，只读幂等。 */
@@ -322,7 +300,7 @@ public class ReviewApplicationService {
         int version=((Number)row.get("expected_version")).intValue();
         var candidate=repository.json(row.get("candidate"));
         Actor applicant=repository.actor(Db.str(row,"company_id"),Db.str(row,"applicant_id"));
-        if((!applicant.status().equals("ACTIVE")||applicant.mustChange())&&!kind.equals("MEMBERSHIP")) throw ApiError.forbidden();
+        if(!applicant.status().equals("ACTIVE")||applicant.mustChange()) throw ApiError.forbidden();
         var application=applications.get(kind);
         if(application==null) throw ApiError.bad("REVIEW_KIND","不支持的复核类型");
         if("CUSTOMER_ACCESS".equals(kind)||"CUSTOMER_FOLLOWUP".equals(kind))candidate.put("sourceRequest",row.get("id"));

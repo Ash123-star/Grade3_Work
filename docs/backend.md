@@ -4,6 +4,12 @@
 
 ## 启动
 
+v4.0 升级前备份 PostgreSQL 与私有对象，核对 [V68–V76](database-schema.md) 和待审数据。设置 `WEB_ADMIN_ACCOUNT` 为指定管理员账号（默认沿用 `ADMIN_ACCOUNT`）。旧令牌不自动获得 Web 权限，需从 `/api/auth/web-login` 重新登录。
+
+商城确认需要 V76。先备份会员期、订单流水和幂等记录，再升级 API。Web 开发环境通过 `VITE_API_TARGET` 指向对应 API 根地址，页面使用同源 `/api`。请重新下载 G 列为“是否中奖”的模板。先用测试客户验证同一文件再次导入不扣款。若需回退，先停确认入口，保留 V76 数据与审计；旧服务无法区分实付与授权额度，不能直接用旧金额汇总核账。
+
+合同 PDF 原件直接使用。PNG、JPEG 由 PDFBox 转换，DOCX、WebP 需要隔离转换程序、LibreOffice 及中文字体。容器使用 `/usr/local/bin/workpanel-parser-sandbox` 和 `/usr/bin/soffice`，宿主机可配置 `AI_PARSER_SANDBOX` 和 `APP_CONTRACT_OFFICE`。缺少转换环境时返回 503，不绕过隔离，不开户。批量入职应在批次过期前重试。已有员工专用上传若转换失败，须重新上传原件。V75 升级后先用两份不同扫描件验证换版、原件下载与 PDF 预览。旧服务不能识别专用上传的非 PDF 配对；回退前停写并保留配对表和私有文件。升级后验证签章、页序和历史下载，再启用清理任务。回滚须保留版本引用，不能直接让旧清理任务访问升级后的对象库。
+
 云端 `39.96.84.51` 已确认使用宿主机 `collaboration-server.service` 运行JAR。该环境按 [systemd云端更新指南](cloud-systemd-deployment.md) 操作，保留原数据库连接。下面的Compose方式是另一种独立部署方式，不要在原服务占用8080时同时启动Compose api，也不要据此切换数据卷。
 
 需要 Docker Desktop（Linux 容器）和 Compose v2。复制 `deploy/backend/.env.example` 为 `.env`，填写 `DB_PASSWORD`、`REDIS_PASSWORD`、`NEO4J_PASSWORD`、`ADMIN_ACCOUNT`、`ADMIN_PASSWORD`、`ADMIN_PHONE`。密码无默认值；管理员密码至少 12 个字符且 UTF-8 编码不超过 72 字节。手机号需满足大陆手机格式。
@@ -36,12 +42,11 @@ docker compose --env-file deploy/backend/.env -f deploy/backend/compose.yaml dow
 
 如需本机 Java 调试，配置 `DB_URL`、`DB_USER`、`DB_PASSWORD`、`REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` 及首次管理员变量，运行 `mvn.cmd -f server/pom.xml spring-boot:run`。数据库必须为空库或本后端 Flyway 管理的库。
 
-## 管理员与独立复核引导
+## 管理员与员工入职
 
-1. `POST /api/auth/login` 后首次只能读取本人、改密或登出；`POST /api/auth/password` 撤销全部旧会话，重新登录。
-2. 第二名用户通过注册成为待确认员工。管理员审批其 `MEMBERSHIP` 请求，确认部门。
-3. 该员工提交 `POST /api/organization/reviewer-application`，管理员独立审批后取得公司复核职责。员工角色和本人业务范围保持不变，仅能查看明确分配给自己的审核候选。
-4. 管理员的组织、角色、公司展示等修改由该独立复核人审核。无独立公司复核人时保持待审；补齐人员后申请人可 `POST /api/reviews/{id}/reroute`。已审核过的链不能直接重路由。
+1. 指定管理员通过 `POST /api/auth/web-login` 登录 Web。首次登录只可读取本人、改密或登出；改密后须重新登录。移动端使用 `POST /api/auth/login`。
+2. 新员工须先核对并归档签署材料，合同批次确认成功后才开通账号。不要通过公开注册或历史待确认申请开户。
+3. 管理员在 Web 维护员工和公司事项，修改立即生效并记入审计。客户申请由创建人或明确接任的创始人审核；其他业务的直属审核和后备规则见[后端接口](backend-interface.md)。
 
 管理角色：`ADMIN` 管理员、`FOUNDER` 创始人、`DIRECTOR` 部门老总、`LEADER` 团队长、`EMPLOYEE` 员工。`dispatchEnabled` 可撤销管理者派发资格；给员工开启该开关不会赋予派发角色。`companyReviewer` 只授予独立审核职责。调岗后的下一次请求重新计算范围，停用撤销会话。组织、团队部门组合与汇报循环由服务端验证，复合外键再次限制公司关联。
 
@@ -51,7 +56,7 @@ docker compose --env-file deploy/backend/.env -f deploy/backend/compose.yaml dow
 
 每个 HTTP 响应含 `X-Trace-Id`，错误体 `{code,message,traceId}`。未授权对象通常返回 404，明确的人员筛选越权返回 403。请求拒绝未知字段；新增记录 `version:0`，后续修改提交当前版本，冲突返回 409。审核申请含生效前值、候选值和审核链，最终通过前旧版生效。驳回原因必填，修订重提使用原业务修订入口，已提交日报的原内容和历史保留。
 
-任务列表包含表单信息而无完成情况/状态列；流转只能从详情 `events` 读取。提交已发布任务修订后按公司任务策略逐层审核；策略变更也需独立审核，公司复核不可关闭。关键修订生效重置为待接收，旧流转保留在时间线，统计仅采用最近修订后的有效验收。一个主负责人，多人独立负责可创建独立任务；可选协作人和受控附件支持。
+任务派发、参与人、状态流转、改期和验收以[任务接口](backend-interface.md#任务-tasks)为准。检查任务交付成果与线下活动登记是不同业务，前者仍可用。
 
 日志按本人 + 上海业务日期唯一。上级只读取已提交内容，草稿和私人备注不进入穿透、导出或 AI 输入。日/周/月查询统一计算本地边界再转 UTC，周一起算。报表显示分子、分母、区间和更新时间；日报分母当前按在职范围人数乘截至今天的自然日，未接入节假日与入职日历。CSV 最多 10000 条并处理公式注入字符。
 

@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
+import java.io.IOException;
 import java.util.*;
 
 /** Draft editing plus the locked signing lifecycle: DRAFT -> PENDING_SIGNATURE -> SIGNED -> TERMINATED. */
@@ -24,6 +25,7 @@ public class ContractDraftService {
         "hours", "pay", "benefits", "protection", "termination");
     private final HrAccess access;
     private final HrRepository hr;
+    private final HrService contracts;
     private final ContractDraftRepository drafts;
     private final ContractDocumentGenerator generator;
     private final BinaryFiles files;
@@ -31,13 +33,42 @@ public class ContractDraftService {
 
     public ContractDraftService(HrAccess access, HrRepository hr, ContractDraftRepository drafts,
                                 ContractDocumentGenerator generator, BinaryFiles files,
-                                ContractDraftFailureRecorder failures) {
+                                ContractDraftFailureRecorder failures,HrService contracts) {
+        this.contracts=contracts;
         this.access = access;
         this.hr = hr;
         this.drafts = drafts;
         this.generator = generator;
         this.files = files;
         this.failures = failures;
+    }
+
+    public byte[] template(Actor request){
+        access.require(request);
+        return PoiPdfContractDocumentGenerator.template();
+    }
+
+    @Transactional
+    public byte[] prepare(Actor request,Map<String,Object> body){
+        var actor=access.require(request);
+        Db.fields(body,"title","startsOn","endsOn","fields");
+        var start=ContractDates.date(body,"startsOn");
+        var end=ContractDates.date(body,"endsOn");
+        if(start.isAfter(end))throw ApiError.bad("INVALID_CONTRACT_DATE","到期日不能早于开始日");
+        var title=title(Db.required(body,"title"));
+        if(title==null||title.indexOf(0)>=0||!(body.get("fields") instanceof Map<?,?> fields)
+                || !FIELDS.containsAll(fields.keySet()) || !fields.keySet().containsAll(REQUIRED))
+            throw ApiError.bad("CONTRACT_INCOMPLETE","请填全待签信息");
+        for(var entry:fields.entrySet())if(!(entry.getValue() instanceof String text)||text.length()>4000||text.indexOf(0)>=0
+                ||(REQUIRED.contains(entry.getKey())&&text.isBlank()))throw ApiError.bad("INVALID_DRAFT_FIELDS","请核对待签字段");
+        var documents=generator.generate(Map.of("title",title,"employee_name",fields.get("employee"),"starts_on",start,"ends_on",end,"fields",fields));
+        lock(actor,actor.id());
+        drafts.rememberUnsigned(actor,PoiPdfContractDocumentGenerator.TEMPLATE_VERSION,Db.hash(documents.docx()),Db.hash(documents.pdf()));
+        try(var out=new java.io.ByteArrayOutputStream();var zip=new java.util.zip.ZipOutputStream(out)){
+            zip.putNextEntry(new java.util.zip.ZipEntry("待签合同.docx"));zip.write(documents.docx());zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("待签合同.pdf"));zip.write(documents.pdf());zip.closeEntry();
+            zip.finish();return out.toByteArray();
+        }catch(IOException e){throw new ApiError(502,"CONTRACT_GENERATION_FAILED","待签文件生成失败");}
     }
 
     public Map<String,Object> get(Actor request, String employee) {
@@ -114,8 +145,8 @@ public class ContractDraftService {
         try {
             var documents = generator.generate(draft);
             String base = safeName(Db.str(draft, "employee_name"), Db.str(draft, "title"));
-            docx = Db.str(files.save(actor, base + ".docx", documents.docx()), "id");
-            pdf = Db.str(files.save(actor, base + ".pdf", documents.pdf()), "id");
+            docx = Db.str(files.saveContract(actor,base+".docx",documents.docx(),"application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "id");
+            pdf = Db.str(files.saveContract(actor,base+".pdf",documents.pdf(),"application/pdf"), "id");
         } catch (ApiError error) {
             recordAfterRollback(actor.company(), employee, version, error.code + ": " + error.getMessage());
             throw error;
@@ -134,30 +165,23 @@ public class ContractDraftService {
     @Transactional
     public Map<String,Object> sign(Actor request, String employee, Map<String,Object> body) {
         var actor = access.require(request);
-        Db.fields(body, "version", "signedOn", "attachmentId");
+        Db.fields(body, "version", "signedOn", "attachmentId", "signedConfirmed");
         int version = Db.version(body);
-        LocalDate signedOn = body.containsKey("signedOn") ? ContractDates.date(body, "signedOn") : ContractDates.today();
-        String signedAttachment = body.get("attachmentId") == null ? null : Db.str(body, "attachmentId");
+        String signedAttachment = Db.required(body,"attachmentId");
         lock(actor, employee);
         var draft = drafts.get(actor.company(), employee, true);
-        if ("SIGNED".equals(draft.get("status")) && ((Number) draft.get("version")).intValue() == version + 1)
-            return draft;
         if (!"PENDING_SIGNATURE".equals(draft.get("status")))
             throw new ApiError(409, "CONTRACT_STATE", "只有待签合同可以确认签署");
         if (((Number)draft.get("version")).intValue() != version) throw ApiError.conflict();
-        String attachment = Db.str(draft, "pdf_attachment_id");
-        if (signedAttachment != null && !signedAttachment.isBlank()) {
-            hr.lockEligibleAttachment(actor, signedAttachment);
-            if (hr.attachmentInUse(signedAttachment))
-                throw ApiError.bad("ATTACHMENT_IN_USE", "附件已被使用，请上传新的签署件");
-            attachment = signedAttachment;
-        }
+        LocalDate signedOn=ContractDates.signed(body,dateOrNull(draft.get("ends_on")));
+        String pdfId=contracts.verifySignedFiles(actor,employee,signedAttachment,null);
         String contractId = Db.id();
         hr.createSignedContract(actor, contractId, employee, Db.str(draft, "title"),
-            dateOrNull(draft.get("starts_on")), dateOrNull(draft.get("ends_on")), attachment, signedOn);
+            dateOrNull(draft.get("starts_on")), dateOrNull(draft.get("ends_on")), signedAttachment, signedOn);
         hr.replaceRecipients(contractId, Set.of(actor.id()));
         var contract = hr.contract(actor, contractId, false);
         contract.put("recipients", hr.recipients(contractId));
+        if(pdfId!=null)contract.put("pdfId",pdfId);
         hr.saveVersion(actor, contractId, 1, contract);
         if (drafts.sign(actor, employee, version, contractId, signedAttachment, signedOn) != 1)
             throw ApiError.conflict();
@@ -182,6 +206,10 @@ public class ContractDraftService {
             throw new ApiError(409, "CONTRACT_STATE", "只有已签署合同可以终止");
         if (((Number)draft.get("version")).intValue() != version) throw ApiError.conflict();
         String contractId = Db.str(draft, "contract_id");
+        var current=hr.contract(actor,contractId,true);
+        if(effectiveOn.isAfter(ContractDates.today()) || effectiveOn.isBefore(dateOrNull(current.get("starts_on")))
+                ||effectiveOn.isAfter(dateOrNull(current.get("ends_on"))))
+            throw ApiError.bad("INVALID_CONTRACT_DATE","终止日期须在合同期内且不晚于今天");
         if (hr.terminateContract(actor, contractId, reason, effectiveOn) != 1)
             throw new ApiError(409, "CONTRACT_STATE", "合同已终止或状态已变化");
         var contract = hr.contract(actor, contractId, false);

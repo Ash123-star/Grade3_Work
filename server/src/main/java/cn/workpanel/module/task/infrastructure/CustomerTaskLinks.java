@@ -14,8 +14,11 @@ public class CustomerTaskLinks {
     public Map<String,Object> page(Actor a,String customer,int cursor,int limit) {
         var scope=TaskAccess.scope(a);
         var args=new ArrayList<>(scope.args());
-        args.add(customer);
-        String from=" FROM tasks t WHERE "+scope.sql()+"""
+        args.add(a.company());args.add(customer);args.add(a.id());args.add(customer);
+        String from=" FROM tasks t WHERE (("+scope.sql()+"""
+             ) OR (t.company_id=? AND EXISTS (SELECT 1 FROM effective_customer_grants g
+               WHERE g.company_id=t.company_id AND g.customer_id=? AND g.recipient_id=? AND g.resource='collection:tasks')))
+
              AND EXISTS (SELECT 1 FROM task_label_links link
                  JOIN task_labels l ON l.id=link.label_id AND l.company_id=link.company_id
                  WHERE link.company_id=t.company_id AND link.task_id=t.id

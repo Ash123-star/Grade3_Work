@@ -14,7 +14,7 @@ public final class ReviewPolicy {
 
     public static String mode(Actor applicant,String kind) {
         if(kind.equals("MEMBERSHIP")) return "ADMIN_MEMBERSHIP";
-        if(customerChange(kind)) return "CUSTOMER_TEAM";
+        if(customerRequest(kind)) return "CUSTOMER_TEAM";
         if(kind.equals(OFFLINE_DELIVERY) || !applicant.role().equals("FOUNDER")) return "DIRECT_MANAGER";
         return null;
     }

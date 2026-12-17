@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,7 +75,7 @@ class PushSettingsPage extends ConsumerWidget {
                       isExpanded: true,
                       key: ValueKey('${row.$1}:${row.$3}'),
                       initialValue: row.$3,
-                      decoration: InputDecoration(labelText: row.$2),
+                      decoration: PaperInput(labelText: row.$2),
                       items: List.generate(
                         24,
                         (i) => DropdownMenuItem(

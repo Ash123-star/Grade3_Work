@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026",
-    "app.admin-phone=13900000001","app.jobs-enabled=false","app.ai-ocr-enabled=true","app.deepseek-key=fixture"})
+    "app.web-admin-account=intake-admin","app.admin-phone=13900000001","app.jobs-enabled=false","app.ai-ocr-enabled=true","app.deepseek-key=fixture"})
 @Import(StorageTestConfiguration.class)
 class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     private static final String ROOT="/admin/console/contracts/intake";
@@ -78,7 +78,10 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         for(String key:List.of("app.ai-ocr-url","app.deepseek-url"))props.add(key,()->"http://127.0.0.1:"+stub.getAddress().getPort());
     }
     @AfterAll static void stop(){if(stub!=null)stub.stop(0);}
+    @AfterEach void releaseAccount(){db.update("UPDATE users SET account=? WHERE id=?","org-"+admin,admin);}
     @BeforeEach void select(){
+        db.update("UPDATE users SET account='intake-admin' WHERE id=?",admin);
+        db.update("UPDATE sessions SET web_admin=true WHERE user_id=?",admin);
         sources.clear();
         peak.set(0);
         for(int i=14;i<=17;i++)attempts.set(i,0);
@@ -91,6 +94,7 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     private byte[] pdf(boolean encrypted)throws IOException{
         try(var pdf=new PDDocument();var out=new ByteArrayOutputStream()){
             pdf.addPage(new PDPage());
+            pdf.getDocumentInformation().setTitle(Db.id());
             if(encrypted)pdf.protect(new StandardProtectionPolicy("owner","viewer",new AccessPermission()));
             pdf.save(out);return out.toByteArray();
         }
@@ -112,14 +116,17 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         assertEquals(expected,res.statusCode(),res.body());return JSON.readTree(res.body());
     }
     private JsonNode upload(int expected,String actor,Map<String,byte[]> files)throws Exception{
+        return multipart(expected,actor,files,ROOT,"files[]");
+    }
+    private JsonNode multipart(int expected,String actor,Map<String,byte[]> files,String path,String field)throws Exception{
         var out=new ByteArrayOutputStream();
         String boundary="test-"+Db.id();
         for(var f:files.entrySet()){
-            out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"files[]\"; filename=\""+f.getKey()+"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes());
+            out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+field+"\"; filename=\""+f.getKey()+"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes());
             out.write(f.getValue());out.write("\r\n".getBytes());
         }
         out.write(("--"+boundary+"--\r\n").getBytes());
-        return send(expected,req(ROOT,actor).header("Content-Type","multipart/form-data; boundary="+boundary)
+        return send(expected,req(path,actor).header("Content-Type","multipart/form-data; boundary="+boundary)
             .POST(HttpRequest.BodyPublishers.ofByteArray(out.toByteArray())).build());
     }
     private JsonNode done(String path)throws Exception{
@@ -133,7 +140,83 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     private Map<String,Object> input(JsonNode item){
         return new LinkedHashMap<>(Map.of("itemId",item.path("itemId").asText(),"version",item.path("version").asInt(),
             "matchAction",item.path("matchAction").asText(),"contractTitle","人工核对后合同",
-            "startsOn","2026-01-01","endsOn","2027-12-31"));
+            "startsOn","2026-01-01","endsOn","2027-12-31","signedOn","2026-01-01","signedConfirmed",true));
+    }
+    @org.springframework.beans.factory.annotation.Autowired StorageTestConfiguration.MemoryStorage storage;
+    @Test void preEmploymentPreparationDoesNotCreateUserOrAcceptUnsignedBytes()throws Exception{
+        long before=db.count("SELECT count(*) FROM users WHERE company_id=?",company);
+        var fields=Map.of("employer","测试单位","employee","新员工","term","一年","work","研发","hours","标准工时",
+            "pay","按月发放","benefits","社保","protection","劳动保护","termination","协商解除");
+        var body=Map.of("title","劳动合同","startsOn","2026-01-01","endsOn","2027-01-01","fields",fields);
+        var result=http.send(req("/hr/contracts/prepare",admin).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,result.statusCode());
+        try(var zip=new ZipInputStream(new ByteArrayInputStream(result.body()))){
+            assertTrue(zip.getNextEntry().getName().endsWith(".docx"));
+            try(var doc=new XWPFDocument(new ByteArrayInputStream(zip.readAllBytes()))){assertTrue(doc.getParagraphs().size()>140);}
+            assertTrue(zip.getNextEntry().getName().endsWith(".pdf"));
+            var pdf=zip.readAllBytes();
+            assertEquals(1,db.count("SELECT count(*) FROM unsigned_contract_hashes WHERE company_id=? AND file_hash=?",company,Db.hash(pdf)));
+            var uploaded=multipart(200,admin,Map.of("renamed.pdf",pdf),"/admin/console/employees/"+employee+"/signed-originals","file");
+            call(400,"POST","/hr/contracts",admin,Map.of("version",0,"title","待签","employeeId",employee,
+                "startsOn","2026-01-01","endsOn","2027-01-01","signedOn","2026-01-01","signedConfirmed",true,"attachmentId",uploaded.get("id").asText()));
+        }
+        assertEquals(before,db.count("SELECT count(*) FROM users WHERE company_id=?",company));
+        assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
+    }
+    @Test void signedUploadChecksContentAndReadsBackBeforeReplacing()throws Exception{
+        String upload="/admin/console/employees/"+employee+"/signed-originals";
+        byte[] first=pdf(false);
+        multipart(403,reviewer,Map.of("a.pdf",first),upload,"file");
+        multipart(415,admin,Map.of("a.doc",image(11)),upload,"file");
+        multipart(422,admin,Map.of("a.pdf",pdf(true)),upload,"file");
+        String original=multipart(200,admin,Map.of("a.pdf",first),upload,"file").path("id").asText();
+        var body=new HashMap<String,Object>(Map.of("employeeId",employee,"title","合同","startsOn","2026-01-01",
+            "endsOn","2027-12-31","signedOn","2026-01-01","signedConfirmed",true,"version",0,"attachmentId",original));
+        String path="/hr/contracts/"+call(200,"POST","/hr/contracts",admin,body).path("id").asText();
+        body.put("version",1);
+        body.put("attachmentId",multipart(200,admin,Map.of("renamed.pdf",first),upload,"file").path("id").asText());
+        assertEquals("DUPLICATE_ORIGINAL",call(400,"PUT",path,admin,body).path("code").asText());
+        byte[] second=pdf(false);
+        String next=multipart(200,admin,Map.of("b.pdf",second),upload,"file").path("id").asText();
+        body.put("attachmentId",next);
+        String key=Db.str(db.one("SELECT object_key FROM attachments WHERE id=?",next),"object_key");
+        storage.objects.put(key,new byte[]{1});
+        call(502,"PUT",path,admin,body);
+        assertEquals(original,call(200,"GET",path,admin,null).path("attachment_id").asText());
+        storage.objects.put(key,second);
+        call(200,"PUT",path,admin,body);
+        assertArrayEquals(first,http.send(req(path+"/versions/1/original",admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray()).body());
+        assertArrayEquals(second,http.send(req(path+"/versions/2/original",admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray()).body());
+    }
+    @Test void signedScansKeepOriginalAndRenderedVersionTogether() throws Exception {
+        String upload="/admin/console/employees/"+employee+"/signed-originals";
+        byte[] first=image(17),second=image(31);
+        String original=multipart(200,admin,Map.of("first.png",first),upload,"file").path("id").asText();
+        var body=new HashMap<String,Object>(Map.of("employeeId",colleague,"title","合同","startsOn","2026-01-01",
+            "endsOn","2027-12-31","signedOn","2026-01-01","signedConfirmed",true,"version",0,"attachmentId",original));
+        call(400,"POST","/hr/contracts",admin,body);
+        body.put("employeeId",employee);
+        String path="/hr/contracts/"+call(200,"POST","/hr/contracts",admin,body).path("id").asText();
+        String next=multipart(200,admin,Map.of("second.png",second),upload,"file").path("id").asText();
+        body.put("version",1);body.put("attachmentId",next);
+        String key=Db.str(db.one("SELECT object_key FROM attachments f JOIN signed_original_previews v ON f.id=v.pdf_id WHERE v.original_id=?",next),"object_key");
+        var saved=storage.objects.put(key,new byte[]{1});
+        call(502,"PUT",path,admin,body);
+        assertEquals(original,call(200,"GET",path,admin,null).path("attachment_id").asText());
+        storage.objects.put(key,saved);call(200,"PUT",path,admin,body);
+        for(int version:List.of(1,2)){
+            String url=path+"/versions/"+version;
+            var bytes=HttpResponse.BodyHandlers.ofByteArray();
+            assertArrayEquals(version==1?first:second,http.send(req(url+"/original",admin).GET().build(),bytes).body());
+            var pdf=http.send(req(url+"/pdf",admin).GET().build(),bytes).body();
+            assertArrayEquals(pdf,http.send(req(url+"/original?preview=true",admin).GET().build(),bytes).body());
+            try(var document=org.apache.pdfbox.Loader.loadPDF(pdf)){
+                var resources=document.getPage(0).getResources();
+                var image=(org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject)resources.getXObject(resources.getXObjectNames().iterator().next());
+                assertEquals(version==1?17:31,image.getWidth());
+            }
+        }
     }
     @Test void mixedBatchPreservesOrderAndOriginalsAndCommitsAtomically()throws Exception{
         var files=new LinkedHashMap<String,byte[]>();
@@ -141,11 +224,11 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         files.put("d.docx",word());files.put("receipt.png",image(13));
         String path=ROOT+"/"+upload(202,admin,files).path("batchId").asText();
         call(403,"GET",path,employee,null);
-        call(404,"GET",path,reviewer,null);
+        call(403,"GET",path,reviewer,null);
         var report=done(path);
         assertEquals("REVIEW_READY",report.path("status").asText(),report.toString());
         call(403,"GET",ROOT,employee,null);
-        assertTrue(call(200,"GET",ROOT,reviewer,null).isEmpty());
+        call(403,"GET",ROOT,reviewer,null);
         var recent=call(200,"GET",ROOT,admin,null);
         assertEquals(1,recent.size());
         assertEquals(report.get("batchId"),recent.at("/0/batchId"));
@@ -181,11 +264,40 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         var archive=call(200,"GET","/admin/console/employees/"+id+"/archive",admin,null);
         assertEquals("负责研发",archive.path("duties").asText());
         assertFalse(archive.toString().contains("11010519491231002X"));
+        var rendered=http.send(req("/hr/contracts/"+result.at("/items/1/contractId").asText()+"/versions/1/pdf",admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,rendered.statusCode());
+        try(var pdf=org.apache.pdfbox.Loader.loadPDF(rendered.body())){assertEquals(1,pdf.getNumberOfPages());}
         assertEquals("INTAKE",archive.at("/files/1/source").asText());
         String attachment="/attachments/"+archive.at("/files/1/attachmentId").asText();
         assertArrayEquals(files.get("b.png"),http.send(req(attachment,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray()).body());
-        call(403,"GET",attachment,employee,null);
+        call(404,"GET",attachment,employee,null);
         call(404,"GET","/admin/console/employees/"+foreign+"/archive",admin,null);
+    }
+    @Test void manualFounderRequiresIdentityAndNoManager() throws Exception {
+        var original=image(14);
+        String path=ROOT+"/"+upload(202,admin,Map.of("appointment.png",original)).path("batchId").asText();
+        var failed=done(path).at("/failedItems/0");
+        var item=input(failed);
+        var download=path+"/items/"+item.get("itemId")+"/original";
+        assertArrayEquals(original,http.send(req(download,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray()).body());
+        call(403,"GET",download,employee,null);
+        var user=new LinkedHashMap<String,Object>(Map.of("account","appointment.test","phone","13901239986","name","新创始人",
+            "gender","男","idCardNumber","110105194912310011","password","Fixture-Only-2026","departmentId",department,"managerId",leader));
+        item.put("matchAction","CREATE_NEW");item.put("employee",user);item.put("proofType","FOUNDER_APPOINTMENT");
+        item.put("manualReason","已逐页核对任职协议");
+        var endpoint=req(path+"/commit",admin).header("Content-Type","application/json").header("Idempotency-Key","manual-founder");
+        var body=Map.of("items",List.of(item));
+        send(400,endpoint.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build());
+        item.put("identityConfirmed",true);
+        send(400,endpoint.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build());
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='appointment.test'"));
+        user.remove("managerId");
+        var request=endpoint.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
+        var result=send(200,request);assertEquals(result,send(200,request));
+        var person=result.at("/items/0/employeeId").asText();
+        assertEquals("FOUNDER",db.one("SELECT role FROM users WHERE id=?",person).get("role"));
+        assertEquals(0,db.count("SELECT count(*) FROM reporting_relations WHERE employee_id=?",person));
+        assertEquals(1,db.count("SELECT count(*) FROM employee_contracts WHERE employee_id=? AND proof_type='FOUNDER_APPOINTMENT'",person));
     }
     @Test void serializesExtractionAndRetriesOnlyTransientOcrFailures()throws Exception{
         var started=upload(202,admin,Map.of("busy.png",image(15),"invalid.png",image(16),"reset.png",image(17)));

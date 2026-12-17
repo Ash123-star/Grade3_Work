@@ -6,7 +6,7 @@
 
 - 建立 Flutter Android 与独立 Web 端，共用服务端权限。
 - 提供四象限导图、日周月视图、日志、任务和站内消息。
-- 实现五类角色、组织层级、分层复核和审计。
+- 实现五类角色、组织层级、客户创建人审核及非 CRM 直属审核和审计。
 - 接入 DeepSeek 日报总结、任务建议及 AI 工作地图。
 - Web 采用卡通风格，素材使用 OpenMoji 并保留 CC BY-SA 4.0 署名。
 
@@ -14,12 +14,12 @@
 
 ### New Capabilities
 
-- `auth-rbac`: 注册登录、组织、角色数据范围与分层复核。
+- `auth-rbac`: 归档入职、登录、角色数据范围与分类单级审核。
 - `mindmap`: 默认首页、四象限、个人面板与私人备注。
 - `timeline-log`: 日周月联动、日志提交及上级查看。
 - `task-dispatch`: 任务派发、人员选择、流转和站内通知。
 - `ai-map`: DeepSeek 总结、任务建议与可操作工作地图。
-- `analytics-web`: 报表、权限一致的 Web 卡通工作台。
+- `analytics-web`: 按权限提供统计；Web 工作台仅供指定管理员使用。
 
 ### Modified Capabilities
 

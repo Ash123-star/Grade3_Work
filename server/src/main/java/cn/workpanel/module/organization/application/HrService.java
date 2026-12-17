@@ -1,5 +1,6 @@
 package cn.workpanel.module.organization.application;
 import cn.workpanel.core.*;
+import cn.workpanel.module.attachment.application.BinaryFiles;
 import cn.workpanel.module.memory.application.*;
 import cn.workpanel.module.memory.infrastructure.*;
 
@@ -16,7 +17,9 @@ public class HrService {
     private final HrRepository repo;
     private final HrAccess access;
 
-    public HrService(HrRepository repo, HrAccess access) {
+    private final BinaryFiles files;
+    public HrService(HrRepository repo, HrAccess access,BinaryFiles files) {
+        this.files=files;
         this.repo = repo;
         this.access = access;
     }
@@ -48,20 +51,27 @@ public class HrService {
         repo.audit(actor, "EMPLOYEE_DUTIES_UPDATED", id, Map.of("version", version + 1), "工作职责");
     }
 
-    public Map<String, Object> list(Actor request, int cursor, int limit) {
-        return list(request,"",cursor,limit);
-    }
-    public Map<String, Object> list(Actor request, String employee, int cursor, int limit) {
-        Actor actor = access.require(request);
-        Business.page(cursor, limit);
-        if(employee.length()>128) throw ApiError.bad("INVALID_FILTER","员工标识过长");
-        return Map.of("items", repo.contracts(actor, employee, cursor, limit), "total", repo.contractCount(actor.company(),employee));
+    @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Map<String,Object> list(Actor request,String employee,String search,String filter,int cursor,int limit){
+        Actor actor=access.require(request);
+        Business.page(cursor,limit);
+        if(employee.length()>128||search.length()>200||search.indexOf(0)>=0||employee.indexOf(0)>=0)
+            throw ApiError.bad("INVALID_FILTER","员工标识或查询内容无效");
+        return repo.contracts(actor,employee,search.strip(),filter,cursor,limit,ContractDates.today());
     }
 
     public List<Map<String, Object>> history(Actor request, String id) {
         Actor actor = access.require(request);
         repo.contract(actor, id, false);
         return repo.versions(id);
+    }
+
+    public Map<String,Object> original(Actor request,String id,int version,boolean pdf){
+        var file=repo.original(access.require(request),id,version,pdf);
+        var bytes=files.bytes(file);
+        access.require(request);
+        file.put("data",bytes);
+        return file;
     }
 
     public Map<String, Object> get(Actor request, String id) {
@@ -75,6 +85,31 @@ public class HrService {
     }
 
     @Transactional
+    public Map<String,Object> terminate(Actor request,String id,Map<String,Object> body){
+        var actor=access.require(request);
+        Db.fields(body,"version","effectiveOn","reason");
+        int version=Db.version(body);
+        String reason=Db.required(body,"reason");
+        if(reason.isBlank()||reason.length()>500||reason.indexOf(0)>=0)throw ApiError.bad("INVALID_REASON","终止原因须为1至500字");
+        var day=ContractDates.date(body,"effectiveOn");
+        repo.lockEmployee(actor.company(),actor.id(),false);
+        access.require(actor);
+        repo.lockRelatedDraft(actor,id);
+        var current=repo.contract(actor,id,true);
+        if(!Integer.valueOf(version).equals(current.get("version"))||!"SIGNED".equals(current.get("status")))throw ApiError.conflict();
+        var start=java.time.LocalDate.parse(Db.str(current,"starts_on"));
+        var end=java.time.LocalDate.parse(Db.str(current,"ends_on"));
+        if(day.isAfter(ContractDates.today())||day.isBefore(start)||day.isAfter(end))
+            throw ApiError.bad("INVALID_CONTRACT_DATE","终止日期须在合同期内且不晚于今天");
+        Db.conflict(repo.terminateContract(actor,id,reason,day));
+        repo.endRelatedDraft(actor,id,day,reason);
+        var saved=detail(actor,id);
+        repo.saveVersion(actor,id,version+1,saved);
+        repo.audit(actor,"CONTRACT_TERMINATED",id,Map.of("version",version+1,"effectiveOn",day.toString()),reason);
+        return saved;
+    }
+
+    @Transactional
     public Map<String, Object> save(Actor request, String id, Map<String, Object> body) {
         return save(request,id,body,null);
     }
@@ -83,18 +118,28 @@ public class HrService {
         return save(actor,null,body,Objects.requireNonNull(item));
     }
 
+    String verifySignedFiles(Actor actor,String employee,String attachment,String item){
+        var original=repo.requireOriginal(actor,employee,attachment,item!=null);
+        files.bytes(original);
+        if("application/pdf".equals(original.get("content_type")))return null;
+        var converted=item==null?repo.signedPreview(actor,employee,attachment):repo.intakePdf(actor,item,attachment);
+        files.bytes(converted);
+        return Db.str(converted,"id");
+    }
+
     private Map<String,Object> save(Actor request,String id,Map<String,Object> body,String item) {
         Actor actor = access.require(request);
-        Db.fields(body, "employeeId", "title", "startsOn", "endsOn", "attachmentId", "recipients", "version");
+        Db.fields(body, "employeeId", "title", "startsOn", "endsOn", "attachmentId", "recipients", "version", "signedOn", "signedConfirmed");
         int version = Db.version(body);
         String employee = Db.required(body, "employeeId");
         String title = Db.required(body, "title");
         String attachment = Db.required(body, "attachmentId");
-        if (title.length() > 200) throw ApiError.bad("INVALID_TITLE", "标题最多200字");
+        if (title.isBlank()||title.indexOf(0)>=0||title.length() > 200) throw ApiError.bad("INVALID_TITLE", "标题最多200字");
         var start = ContractDates.date(body, "startsOn");
         var end = ContractDates.date(body, "endsOn");
         if (end.isBefore(start)) throw ApiError.bad("INVALID_CONTRACT_DATE", "到期日不能早于开始日");
 
+        var signedOn = ContractDates.signed(body,end);
         var recipients = Set.of(actor.id());
         if (body.containsKey("recipients") && !List.of(actor.id()).equals(body.get("recipients")))
             throw ApiError.bad("INVALID_RECIPIENTS", "合同提醒仅发送至本公司管理账号");
@@ -104,25 +149,28 @@ public class HrService {
         for (String person : people) repo.lockEmployee(actor.company(), person, false);
         access.require(actor);
 
+        String pdfId=null;
         if (id == null) {
             if (version != 0) throw ApiError.conflict();
             id = Db.id();
-            repo.lockEligibleAttachment(actor, attachment);
             if(item!=null) repo.requireIntake(actor,item,attachment);
-            else if (repo.attachmentInUse(attachment))
-                throw ApiError.bad("ATTACHMENT_IN_USE", "附件已被使用，请重新上传合同专用附件");
-            repo.createContract(actor, id, employee, title, start, end, attachment);
+            pdfId=verifySignedFiles(actor,employee,attachment,item);
+            repo.createSignedContract(actor,id,employee,title,start,end,attachment,signedOn);
         } else {
             var old = repo.contract(actor, id, true);
             if ("TERMINATED".equals(old.get("status")))
                 throw new ApiError(409, "CONTRACT_TERMINATED", "已终止合同不能修订，请归档新合同");
             if (((Number) old.get("version")).intValue() != version) throw ApiError.conflict();
-            if (!attachment.equals(old.get("attachment_id")))
-                throw ApiError.bad("CONTRACT_ATTACHMENT_IMMUTABLE", "合同附件归档后不可替换，请归档新合同");
-            Db.conflict(repo.updateContract(actor, id, employee, title, start, end, version));
+            if (!employee.equals(old.get("employee_id")))
+                throw ApiError.bad("INVALID_EMPLOYEE","合同不能改归其他员工");
+            if(old.get("signed_on")!=null && signedOn.isBefore(java.time.LocalDate.parse(old.get("signed_on").toString())))
+                throw ApiError.bad("INVALID_CONTRACT_DATE","新签署日不能早于上一版");
+            pdfId=verifySignedFiles(actor,employee,attachment,null);
+            Db.conflict(repo.updateContract(actor,id,employee,title,start,end,version,attachment,signedOn));
         }
         repo.replaceRecipients(id, recipients);
         var saved = detail(actor, id);
+        if(pdfId!=null)saved.put("pdfId",pdfId);
         repo.saveVersion(actor, id, version + 1, saved);
         repo.audit(actor, "CONTRACT_ARCHIVED", id, Map.of("version", version + 1), "合同归档/修订");
         return saved;

@@ -23,7 +23,7 @@ public class CustomerProgressAttachmentRepository {
             SELECT count(*) FROM customer_progress_pending_attachments p
             JOIN review_requests r ON (r.company_id,r.id)=(p.company_id,p.review_request_id)
             WHERE p.company_id=? AND p.attachment_id=? AND r.status='PENDING' AND (r.applicant_id=? OR EXISTS
-                (SELECT 1 FROM review_steps s WHERE s.company_id=r.company_id AND s.request_id=r.id AND s.reviewer_id=?))
+                (SELECT 1 FROM review_steps s WHERE s.company_id=r.company_id AND s.request_id=r.id AND s.state='PENDING' AND s.reviewer_id=? AND EXISTS(SELECT 1 FROM customer_review_routes x WHERE x.request_id=r.id AND x.reviewer_id=s.reviewer_id)))
             """,a.company(),attachment,a.id(),a.id())>0;
     }
     public void reserve(Actor a,String review,List<String> ids){

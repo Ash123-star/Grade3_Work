@@ -14,12 +14,6 @@ class ScreenSpec {
 
 const screens = <String, ScreenSpec>{
   'login': ScreenSpec('欢迎回来', 'auth', fields: ['账号', '密码'], action: 'login'),
-  'register': ScreenSpec(
-    '加入你的团队',
-    'auth',
-    fields: ['账号', '密码', '手机号', '部门'],
-    action: 'register',
-  ),
   'password': ScreenSpec(
     '设置新密码',
     'auth',

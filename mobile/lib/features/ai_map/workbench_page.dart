@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -520,11 +521,9 @@ class _WorkComposerState extends ConsumerState<WorkComposer> {
                 maxLines: 4,
                 maxLength: 10000,
                 style: const TextStyle(fontSize: 16),
-                decoration: const InputDecoration(
+                decoration: const PaperInput(
                   hintText: '说说要办什么…',
                   counterText: '',
-                  filled: true,
-                  fillColor: Colors.white,
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 14,

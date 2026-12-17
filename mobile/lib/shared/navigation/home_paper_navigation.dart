@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/theme/home_paper_theme.dart';
 import 'package:pandora_mobile/shared/assets/generated_assets.dart';
@@ -71,11 +72,8 @@ class HomePaperNavigation extends StatelessWidget {
                           height: 32,
                           child: Center(child: TuantuanIcon(tab.$2, size: 25)),
                         ),
-                        selectedIcon: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: HomePaperTokens.navigationTray,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
+                        selectedIcon: PaperMark(
+                          active: true,
                           child: SizedBox(
                             width: 46,
                             height: 32,

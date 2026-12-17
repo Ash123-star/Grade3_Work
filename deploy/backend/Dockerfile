@@ -14,6 +14,7 @@ RUN cc -O2 -Wall -Wextra -Werror /src/sandbox.c -o /parser-sandbox \
     && /parser-sandbox /sandbox-test
 
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache libreoffice-writer libreoffice-draw font-noto-cjk fontconfig
 RUN addgroup -S workpanel && adduser -S -G workpanel workpanel
 WORKDIR /app
 COPY --from=parser-sandbox --chmod=0555 /parser-sandbox /usr/local/bin/workpanel-parser-sandbox

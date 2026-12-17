@@ -160,6 +160,32 @@ class LiveCrmApi {
   Future<CrmPage> customers(int cursor, String search, String kind) =>
       _page('/customers', cursor, {'search': search, 'kind': kind});
 
+  /// GET v1, current user's own active plans only. Read-only, offset paged;
+  /// auth errors propagate. Never infer a due date from lastFollowUpAt.
+  Future<Map<String, CrmRow>> myPlans() async {
+    final plans = <String, CrmRow>{};
+    const limit = 50;
+    for (int cursor = 0; ; cursor += limit) {
+      final rows = crmRows(
+        await _read<List<dynamic>>(
+          '/customers/followup-plans',
+          query: {'cursor': cursor, 'limit': limit},
+        ),
+      );
+      final before = plans.length;
+      for (final r in rows) {
+        plans[crmValue(r, 'customerId')] = r;
+      }
+      if (rows.length < limit) return plans;
+      if (plans.length == before) throw const FormatException('跟进计划分页没有前进');
+    }
+  }
+
+  /// GET v1 /customers/{id}/tasks. Authorized read-only projection; no write
+  /// privileges implied. 403/404 are not empty lists. Repeated reads are safe.
+  Future<CrmPage> linkedTasks(String id, int cursor) =>
+      _page('${_customer(id)}/tasks', cursor, {});
+
   Future<CrmPage> discover(int cursor, String search) =>
       _page('/customers/discovery', cursor, {'search': search});
 
@@ -311,6 +337,19 @@ class LiveCrmApi {
 
   Future<List<CrmRow>> shareWindows(String id) async =>
       crmRows(await _read<List<dynamic>>('${_customer(id)}/sharing'));
+
+  /// POST v1: founder revokes one named share window; reason, version and
+  /// idempotency key required. 409 requires re-reading current permissions.
+  Future<CrmRow> revokeShare(
+    String id,
+    String window,
+    CrmRow body,
+    String key,
+  ) => _request(
+    '${_customer(id)}/sharing/${Uri.encodeComponent(window)}/revoke',
+    body: body,
+    key: key,
+  );
 
   Future<CrmRow> share(String id, CrmRow body, String key) =>
       _request('${_customer(id)}/sharing', body: body, key: key);

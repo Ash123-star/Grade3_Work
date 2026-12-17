@@ -31,7 +31,7 @@ public class NotificationQueryService {
      * Returns items/total/nextCursor/unread; summary is permission-filtered, no write/idempotency/version needed.
      */
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
-    public Map<String,Object> list(Actor actor,int cursor,int limit,String type,String category,String search,boolean unreadOnly) {
+    public Map<String,Object> list(Actor actor,int cursor,int limit,String type,String category,String search,boolean unreadOnly,boolean web) {
         Business.page(cursor,limit);
         String keyword=search==null?"":search.trim();
         if(keyword.length()>200) throw ApiError.bad("INVALID_SEARCH","搜索内容不能超过200字");
@@ -49,7 +49,7 @@ public class NotificationQueryService {
             +" LEFT JOIN daily_logs l ON n.type IN ('LOG_SUBMITTED','LOG_UPDATED','LOG_COMMENT') AND l.id=n.object_id AND l.company_id=n.company_id AND (l.owner_id=? OR (l.submitted AND ("+log.sql()+")))"
             +" LEFT JOIN users author ON author.id=l.owner_id AND author.company_id=l.company_id"
             +" LEFT JOIN review_requests r ON n.type IN "+reviewTypes+" AND r.id=n.object_id AND r.company_id=n.company_id AND ("+review.sql()+")"
-            +" WHERE n.company_id=? AND n.recipient_id=? AND "+hr.notificationPredicate();
+            +" WHERE n.company_id=? AND n.recipient_id=? AND "+hr.notificationPredicate(web);
         if(type!=null&&!type.isBlank()) { from+=" AND n.type=?"; args.add(type); }
         if(category!=null&&!category.isBlank()) {
             var types=CATEGORIES.get(category);from+=" AND n.type IN ("+placeholders(types.size())+")";args.addAll(types);
@@ -63,7 +63,7 @@ public class NotificationQueryService {
             +" WHEN 'TASK_COMMENT' THEN '任务新评论' WHEN 'DEADLINE' THEN '任务截止提醒'"
             +" WHEN 'LOG_SUBMITTED' THEN '收到工作日志' WHEN 'LOG_UPDATED' THEN '工作日志已更新' WHEN 'LOG_COMMENT' THEN '日志新评论'"
             +" WHEN 'REVIEW_PENDING' THEN '有申请待审核' WHEN 'REVIEW_APPROVED' THEN '申请已通过' WHEN 'REVIEW_REJECTED' THEN '申请已驳回' WHEN 'REVIEW_UNASSIGNED' THEN '有申请缺少审核人'"
-            +" WHEN 'AI_READY' THEN 'AI 分析已完成' WHEN 'AI_WORK_UPDATED' THEN 'AI 工作状态更新' WHEN 'DELIVERY_CHECKED' THEN '任务交付检查已完成' ELSE '工作通知' END";
+            +" WHEN 'AI_READY' THEN 'AI 分析已完成' WHEN 'AI_WORK_UPDATED' THEN 'AI 工作状态更新' WHEN 'DELIVERY_CHECKED' THEN '任务交付检查已完成' WHEN 'FOLLOWUP_DUE' THEN '客户跟进到期' WHEN 'BANQUET_USED' THEN '会员宴请已更新' ELSE '工作通知' END";
         String summary="CASE WHEN n.type IN "+taskTypes+" THEN t.title"
             +" WHEN n.type IN ('LOG_SUBMITTED','LOG_UPDATED','LOG_COMMENT') THEN to_char(l.business_date,'YYYY年MM月DD日')||' 工作日志 · '||author.name"
             +" WHEN n.type IN "+reviewTypes+" THEN CASE WHEN r.id IS NULL THEN NULL ELSE COALESCE(NULLIF(r.candidate->>'title',''),'审核申请') END"
@@ -77,16 +77,16 @@ public class NotificationQueryService {
         long next=(long)cursor+items.size();
         var result=new LinkedHashMap<String,Object>();
         result.put("items",items);result.put("total",total);result.put("nextCursor",next<total?String.valueOf(next):null);
-        result.put("unread",db.count("SELECT count(*) FROM notifications n WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(),actor.company(),actor.id()));
+        result.put("unread",db.count("SELECT count(*) FROM notifications n WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(web),actor.company(),actor.id()));
         return result;
     }
 
-    public Map<String,Object> readAll(Actor actor) {
-        db.update("UPDATE notifications n SET is_read=true WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(),actor.company(),actor.id());
+    public Map<String,Object> readAll(Actor actor,boolean web) {
+        db.update("UPDATE notifications n SET is_read=true WHERE company_id=? AND recipient_id=? AND NOT is_read AND "+hr.notificationPredicate(web),actor.company(),actor.id());
         return Map.of("ok",true);
     }
-    public Map<String,Object> read(Actor actor,String id) {
-        Db.conflict(db.update("UPDATE notifications n SET is_read=true WHERE id=? AND company_id=? AND recipient_id=? AND "+hr.notificationPredicate(),id,actor.company(),actor.id()));
+    public Map<String,Object> read(Actor actor,String id,boolean web) {
+        Db.conflict(db.update("UPDATE notifications n SET is_read=true WHERE id=? AND company_id=? AND recipient_id=? AND "+hr.notificationPredicate(web),id,actor.company(),actor.id()));
         return Map.of("ok",true);
     }
 }

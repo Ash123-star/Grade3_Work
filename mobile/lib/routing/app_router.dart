@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import '../features/crm/crm_live_workspace.dart' show MyOfflineActivitiesPage;
 import '../features/crm/crm_workspace.dart';
 import '../core/push/push_controller.dart';
 import '../features/settings/push_settings_page.dart';
@@ -47,7 +46,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       final path = state.uri.path;
       final public = [
         '/auth/login',
-        '/auth/register',
         '/auth/pending',
         '/auth/disabled',
         '/auth/expired',
@@ -86,7 +84,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/me/activities',
-        builder: (_, _) => const MyOfflineActivitiesPage(),
+        redirect: (_, _) => '/me',
       ),
       GoRoute(path: '/me/notifications', builder: (_, _) => const PushSettingsPage()),
       GoRoute(path: '/membership-result/:id', builder: (_, s) => MembershipResultPage(s.pathParameters['id']!)),
@@ -341,7 +339,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/auth/login', builder: (_, _) => const FormPage('login')),
       GoRoute(
         path: '/auth/register',
-        builder: (_, _) => const FormPage('register'),
+        redirect: (_, _) => '/auth/login',
       ),
       GoRoute(
         path: '/auth/password',

@@ -7,7 +7,8 @@ import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/attachments.dart';
 import 'package:pandora_mobile/data/repositories/ai_work_repository.dart';
-import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/paper/paper.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart' show BottomActions;
 import 'package:pandora_mobile/shared/widgets.dart';
 
 typedef AttachmentPicker =
@@ -272,45 +273,29 @@ class _AttachmentEditorState extends ConsumerState<AttachmentEditor> {
               : '每个文件最大10MB。上传完成后随任务提交；移除不提交该文件。',
         ),
         for (final e in entries)
-          PaperSurface(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  e.uploaded?.name ?? safeAttachmentName(e.file.name),
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                Text(
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: PaperAttachment(
+              e.uploaded?.name ?? safeAttachmentName(e.file.name),
+              status:
                   '${(e.file.bytes.length / 1024).toStringAsFixed(1)} KB · ${e.uploaded != null
                       ? '已上传，等待表单提交'
                       : e.sending
                       ? '上传中'
                       : '上传未完成'}',
-                ),
-                if (e.sending) SunnyProgressBar(value: e.progress ?? 0),
-                if (e.error != null)
-                  Text(
-                    '上传失败：${e.error}',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+              preview: e.sending
+                  ? PaperProgress(e.progress ?? 0)
+                  : e.error == null
+                  ? null
+                  : Text(
+                      '上传失败：${e.error}',
+                      style: PaperTokens.text(14, false, PaperTokens.red),
                     ),
-                  ),
-                Wrap(
-                  children: [
-                    if (e.error != null)
-                      TextButton(
-                        onPressed: widget.enabled && !e.sending
-                            ? () => upload(e)
-                            : null,
-                        child: const Text('重试上传'),
-                      ),
-                    TextButton(
-                      onPressed: widget.enabled ? () => remove(e) : null,
-                      child: Text(e.sending ? '取消上传并移除' : '移除'),
-                    ),
-                  ],
-                ),
-              ],
+              retry: e.error != null && widget.enabled && !e.sending
+                  ? () => upload(e)
+                  : null,
+              remove: widget.enabled ? () => remove(e) : null,
+              removeLabel: e.sending ? '取消上传并移除' : '移除',
             ),
           ),
         if (error != null)

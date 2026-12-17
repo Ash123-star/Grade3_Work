@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'calendar_data_source.dart';
 import 'holiday_data.dart';
 import 'calendar_interaction.dart';
@@ -267,6 +268,7 @@ class _CalendarContentState extends ConsumerState<CalendarContent> {
           )
         else if (period == '月') ...[
           _MonthGrid(
+            selectedDate: date,
             date: date,
             events: events,
             onChanged: selectDay,
@@ -359,6 +361,7 @@ class _StableMonthPagerState extends State<_StableMonthPager> {
             onMonthChanged: widget.onMonthChanged,
             monthBuilder: (month) => _StableMonthPage(
               month: month,
+              selectedDate: widget.selectedDate,
               source: widget.source,
               ownerId: widget.ownerId,
               availableHeight: space.maxHeight,
@@ -373,13 +376,14 @@ class _StableMonthPagerState extends State<_StableMonthPager> {
 
 class _StableMonthPage extends ConsumerStatefulWidget {
   const _StableMonthPage({
+    required this.selectedDate,
     required this.month,
     required this.ownerId,
     required this.availableHeight,
     required this.onDayChanged,
     this.source,
   });
-  final DateTime month;
+  final DateTime month, selectedDate;
   final String? ownerId;
   final CalendarDataSource? source;
   final double availableHeight;
@@ -447,6 +451,7 @@ class _StableMonthPageState extends ConsumerState<_StableMonthPage> {
         constraints: constraints,
         child: _MonthGrid(
           date: month,
+          selectedDate: widget.selectedDate,
           holidays: holidays.valueOrNull ?? festivalCalendar(month.year),
           onRefreshHolidays: () =>
               ref.invalidate(holidayCalendarProvider(month.year)),
@@ -760,17 +765,17 @@ class _WeekOverview extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          Container(
-                            width: 58,
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            decoration: BoxDecoration(
-                              color: selected ? SunnyPalette.orange : null,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Text(
-                              '周${_weekdays[i]}\n${day.month}/${day.day}',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(fontSize: 11),
+                          PaperMark(
+                            kind: PaperMarkKind.date,
+                            active: selected,
+                            child: Container(
+                              width: 58,
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              child: Text(
+                                '周${_weekdays[i]}\n${day.month}/${day.day}',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 11),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -833,6 +838,7 @@ class _WeekOverview extends StatelessWidget {
 
 class _MonthGrid extends StatelessWidget {
   const _MonthGrid({
+    required this.selectedDate,
     required this.date,
     required this.events,
     required this.onChanged,
@@ -841,6 +847,7 @@ class _MonthGrid extends StatelessWidget {
     this.holidays,
     this.onRefreshHolidays,
   });
+  final DateTime selectedDate;
   final HolidayCalendar? holidays;
   final VoidCallback? onRefreshHolidays;
   final DateTime date;
@@ -1040,7 +1047,6 @@ class _MonthGrid extends StatelessWidget {
                           ),
                       ],
                     ),
-
                   ],
                 ),
               ),
@@ -1057,7 +1063,9 @@ class _MonthGrid extends StatelessWidget {
                             final day = start.add(
                               Duration(days: week * 7 + col),
                             );
-                            final selected = sameDay(day, date),
+                            final selected =
+                                    day.month == date.month &&
+                                    sameDay(day, selectedDate),
                                 today = sameDay(
                                   day,
                                   shanghaiWallTime(DateTime.now()),
@@ -1065,7 +1073,7 @@ class _MonthGrid extends StatelessWidget {
                             final holiday = holidays?.days[holidayDateKey(day)];
                             final currentMonth = day.month == date.month;
                             final headingRightInset = today
-                                ? 22.0
+                                ? 18.0
                                 : holiday?.off == null
                                 ? 3.0
                                 : MediaQuery.textScalerOf(context).scale(10) +
@@ -1101,11 +1109,6 @@ class _MonthGrid extends StatelessWidget {
                                       ),
                                       alignment: Alignment.topLeft,
                                       decoration: BoxDecoration(
-                                        color: selected
-                                            ? SunnyPalette.orange.withValues(
-                                                alpha: .18,
-                                              )
-                                            : null,
                                         border: Border(
                                           right: BorderSide(
                                             color: SunnyPalette.ink.withValues(
@@ -1150,17 +1153,30 @@ class _MonthGrid extends StatelessWidget {
                                                   ),
                                                   child: FittedBox(
                                                     fit: BoxFit.scaleDown,
-                                                    child: Text(
-                                                      '${day.day}',
-                                                      maxLines: 1,
-                                                      softWrap: false,
-                                                      style: TextStyle(
-                                                        fontSize: 13,
-                                                        height: 1.15,
-                                                        fontWeight:
-                                                            selected || today
-                                                            ? FontWeight.w700
-                                                            : null,
+                                                    child: PaperMark(
+                                                      kind: PaperMarkKind.date,
+                                                      active: selected,
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 4,
+                                                              vertical: 2,
+                                                            ),
+                                                        child: Text(
+                                                          '${day.day}',
+                                                          maxLines: 1,
+                                                          softWrap: false,
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            height: 1.15,
+                                                            fontWeight:
+                                                                selected ||
+                                                                    today
+                                                                ? FontWeight
+                                                                      .w700
+                                                                : null,
+                                                          ),
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
@@ -1358,9 +1374,7 @@ List<Widget> _monthWeekBars(
     final visibleStart = !weekStart.isBefore(monthStart)
         ? weekStart
         : monthStart;
-    final visibleEnd = !weekEnd.isAfter(monthEnd)
-        ? weekEnd
-        : monthEnd;
+    final visibleEnd = !weekEnd.isAfter(monthEnd) ? weekEnd : monthEnd;
     final first = event.firstDay.isBefore(visibleStart)
         ? visibleStart
         : event.firstDay;
@@ -1374,8 +1388,8 @@ List<Widget> _monthWeekBars(
             last: last,
             days: foldedDays,
           );
-    for (var index=0; index<visible.length; index++) {
-      final segment=visible[index];
+    for (var index = 0; index < visible.length; index++) {
+      final segment = visible[index];
       final from = segment.first, to = segment.last;
       final keyDate =
           '${weekStart.toIso8601String().replaceFirst('Z', '')}'
@@ -1548,14 +1562,18 @@ class _WeekStrip extends StatelessWidget {
                 style: TextButton.styleFrom(
                   padding: EdgeInsets.zero,
                   minimumSize: const Size(0, 48),
-                  backgroundColor: i == date.weekday - 1
-                      ? SunnyPalette.orange
-                      : null,
                 ),
                 onPressed: () => onChanged(start.add(Duration(days: i))),
-                child: Text(
-                  '${_weekdays[i]}\n${start.add(Duration(days: i)).day}',
-                  textAlign: TextAlign.center,
+                child: PaperMark(
+                  kind: PaperMarkKind.date,
+                  active: i == date.weekday - 1,
+                  child: SizedBox(
+                    width: 40,
+                    child: Text(
+                      '${_weekdays[i]}\n${start.add(Duration(days: i)).day}',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                 ),
               ),
             ),

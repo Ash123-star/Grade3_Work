@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:async';
 import 'package:pandora_mobile/shared/navigation/sibling_pager.dart';
 import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
@@ -294,7 +295,7 @@ class _MemberWorkspaceState extends ConsumerState<MemberWorkspace> {
                             ])
                               Padding(
                                 padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
+                                child: PaperFilter(
                                   label: Text(c.$2),
                                   selected: category == c.$1,
                                   onSelected: (_) =>

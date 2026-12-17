@@ -35,17 +35,17 @@ class _DiscoveryState extends State<_Discovery> {
     back: () => Navigator.pop(context),
     body: Column(
       children: [
-        _Search('查找客户名称', (v) => setState(() => search = v)),
-        _Paged(
-          query: search,
-          load: (cursor) => widget.scope.api.discover(cursor, search),
-          empty: '未找到客户',
-          row: (row) => _tile(
-            crmValue(row, 'name'),
-            '客户编号：${crmValue(row, 'id')}',
-            () => apply(row),
+        _Search('查找客户名称 *', (v) => setState(() => search = v.trim())),
+        if (search.isEmpty)
+          crmHint('输入客户名称后搜索，仅显示可申请的名称。')
+        else
+          _Paged(
+            query: search,
+            load: (cursor) => widget.scope.api.discover(cursor, search),
+            empty: '未找到客户',
+            row: (row) =>
+                _tile(crmValue(row, 'name'), '申请访问', () => apply(row)),
           ),
-        ),
       ],
     ),
   );
@@ -62,6 +62,7 @@ class _AccessApplication extends StatefulWidget {
 
 class _AccessApplicationState extends State<_AccessApplication> {
   final resources = <String>{}, keys = <String, String>{};
+  final expanded = <String>{};
   String reason = '';
   DateTime? end;
   bool busy = false;
@@ -106,7 +107,24 @@ class _AccessApplicationState extends State<_AccessApplication> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         crmSection('读取范围'),
-        ..._shareBlocks(resources, busy ? null : () => setState(() {})),
+        PaperTree(
+          _fieldTree({
+            ..._shareCollections,
+            for (final e in _shareFields.entries) 'field:${e.key}': e.value,
+          }),
+          resources,
+          expanded,
+          update: busy
+              ? null
+              : (v) => setState(() {
+                  resources
+                    ..clear()
+                    ..addAll(v);
+                }),
+          toggle: (k) => setState(() {
+            if (!expanded.remove(k)) expanded.add(k);
+          }),
+        ),
         CrmButton(
           '结束时间（上海）：${end == null ? '长期' : _followupTime(end!)}',
           busy
@@ -121,7 +139,7 @@ class _AccessApplicationState extends State<_AccessApplication> {
         TextField(
           enabled: !busy,
           maxLength: 500,
-          decoration: const InputDecoration(labelText: '申请原因'),
+          decoration: const PaperInput(labelText: '申请原因', suffixText: '*'),
           onChanged: (v) => setState(() => reason = v),
         ),
         if (error != null) crmHint(error!, error: true),

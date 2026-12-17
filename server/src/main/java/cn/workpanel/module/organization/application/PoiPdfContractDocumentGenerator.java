@@ -40,6 +40,14 @@ public class PoiPdfContractDocumentGenerator implements ContractDocumentGenerato
         SECTION_LABELS.put("termination", "变更、解除与争议处理");
         SECTION_LABELS.put("additional", "补充约定");
     }
+    // 平顶山市人社局《劳动合同（通用）》原件；不以手写条款替代示范文本。
+    public static final String TEMPLATE_VERSION="general-pds-2020-b5de5d49";
+    public static byte[] template() {
+        try(var input=PoiPdfContractDocumentGenerator.class.getResourceAsStream("/contracts/general-pds-2020.docx")) {
+            if(input==null)throw new IllegalStateException("合同模板缺失");
+            return input.readAllBytes();
+        }catch(IOException e){throw new IllegalStateException("合同模板读取失败",e);}
+    }
     private static final byte[] FONT_BYTES = loadFont();
 
     @Override
@@ -50,15 +58,19 @@ public class PoiPdfContractDocumentGenerator implements ContractDocumentGenerato
         String ends = date(draft.get("ends_on"));
         Map<?,?> fields = draft.get("fields") instanceof Map<?,?> map ? map : Map.of();
         try {
-            return new GeneratedDocuments(docx(title, employee, starts, ends, fields), pdf(title, employee, starts, ends, fields));
+            var word=docx(title,employee,starts,ends,fields);
+            return new GeneratedDocuments(word,pdf(word));
         } catch (IOException e) {
             throw new IllegalStateException("合同文件生成失败", e);
         }
     }
 
     private byte[] docx(String title, String employee, String starts, String ends, Map<?,?> fields) throws IOException {
-        try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            paragraph(document, title, 18, true, ParagraphAlignment.CENTER);
+        try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(template())); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            document.getParagraphs().get(8).createRun().setText(clean(fields.get("employer")));
+            document.getParagraphs().get(9).createRun().setText(employee);
+            document.createParagraph().setPageBreak(true);
+            paragraph(document, title+"（待签信息核对页）", 18, true, ParagraphAlignment.CENTER);
             paragraph(document, "员工：" + employee + "   合同期间：" + starts + " 至 " + ends, 10, false, ParagraphAlignment.CENTER);
             paragraph(document, "", 10, false, ParagraphAlignment.LEFT);
             for (var entry : SECTION_LABELS.entrySet()) {
@@ -79,16 +91,14 @@ public class PoiPdfContractDocumentGenerator implements ContractDocumentGenerato
         run.setText(value == null ? "" : value);
     }
 
-    private byte[] pdf(String title, String employee, String starts, String ends, Map<?,?> fields) throws IOException {
-        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            PDType0Font font = PDType0Font.load(document, new ByteArrayInputStream(FONT_BYTES), true);
-            PdfCanvas canvas = new PdfCanvas(document, font);
-            canvas.line(title, 18, true);
-            canvas.line("员工：" + employee + "   合同期间：" + starts + " 至 " + ends, 10, false);
-            canvas.line("", 10, false);
-            for (var entry : SECTION_LABELS.entrySet()) {
-                canvas.line(entry.getValue(), 12, true);
-                canvas.block(clean(fields.get(entry.getKey())), 10);
+    private byte[] pdf(byte[] word) throws IOException {
+        try (var source=new XWPFDocument(new ByteArrayInputStream(word));
+             var document=new PDDocument(); var out=new ByteArrayOutputStream()) {
+            PDType0Font font=PDType0Font.load(document,new ByteArrayInputStream(FONT_BYTES),true);
+            PdfCanvas canvas=new PdfCanvas(document,font);
+            for(var paragraph:source.getParagraphs()) {
+                if(paragraph.isPageBreak())canvas.newPage();
+                canvas.block(clean(paragraph.getText()),10);
             }
             canvas.close();
             document.save(out);

@@ -104,12 +104,11 @@ public class OrganizationIntegrationTest extends IntegrationTestSupport {
     }
     @Test void membershipReviewerAndPolicyUseIndependentCandidates() throws Exception {
         db.update("UPDATE users SET status='PENDING' WHERE id=?", employee);
-        var membership = call(200, "POST", "/organization/membership-application", employee, Map.of("version", 1, "reason", "确认归属", "departmentId", department));
-        call(409, "POST", "/organization/membership-application", employee, Map.of("version", 1, "reason", "重复申请", "departmentId", department));
-        approve(membership.get("id").asText(), employee);
-        assertEquals("ACTIVE", call(200, "GET", "/auth/me", employee, null).get("status").asText());
+        call(403,"POST","/organization/membership-application",employee,Map.of("version",1,"departmentId",department));
+        assertEquals("PENDING",call(200,"GET","/auth/me",employee,null).get("status").asText());
+        employee=user(company,department,team,"EMPLOYEE",false);
         db.update("INSERT INTO reporting_relations VALUES (?,?,?)", employee, leader, company);
-        var reviewerRequest = call(200, "POST", "/organization/reviewer-application", employee, Map.of("version", 2, "reason", "复核职责"));
+        var reviewerRequest = call(200, "POST", "/organization/reviewer-application", employee, Map.of("version", 1, "reason", "复核职责"));
         approve(reviewerRequest.get("id").asText(), employee);
         var user = call(200, "GET", "/auth/me", employee, null);
         assertEquals("EMPLOYEE", user.get("role").asText()); assertTrue(user.get("company_reviewer").asBoolean());

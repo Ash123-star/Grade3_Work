@@ -1,7 +1,14 @@
 part of 'crm_live_workspace.dart';
 
 class _TransferPage extends ConsumerStatefulWidget {
-  const _TransferPage(this.scope, this.search, this.kind, this.filters);
+  const _TransferPage(
+    this.scope,
+    this.search,
+    this.kind,
+    this.filters, {
+    required this.allowExport,
+  });
+  final bool allowExport;
   final Map<String, String> filters;
   final _Scope scope;
   final String search, kind;
@@ -119,13 +126,14 @@ class _TransferState extends ConsumerState<_TransferPage> {
     return PopScope(
       canPop: !committing,
       child: CrmFrame(
-        title: '客户资料文件',
+        title: widget.scope.founder ? '表格工具' : '导出客户',
         subtitle: tab == 0 ? '先预览再导入，保留现有资料' : '按当前筛选保存可见资料',
         back: close,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.scope.founder)
+            if (!widget.allowExport) crmHint('已启用快捷筛选，仅可导入。要导出，请先取消目录中的快捷筛选。'),
+            if (widget.scope.founder && widget.allowExport)
               CrmSegments(['导入客户', '导出客户'], tab, (v) {
                 if (!busy) setState(() => tab = v);
               }),
@@ -155,7 +163,7 @@ class _TransferState extends ConsumerState<_TransferPage> {
                   '重复跳过 ${receipt!['duplicate']} 条 · 问题跳过 ${receipt!['invalid']} 条',
                 ),
                 crmGap,
-                CrmButton('返回客户目录', close, primary: true),
+                CrmButton('返回新增客户', close, primary: true),
                 crmGap,
                 CrmButton('继续导入', busy ? null : choose, plain: true),
               ] else ...[

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Maintained operating history
-P0：年度增量 SHALL 为主场景公司新增至少36个完整客户，所有在职非创始员工 SHALL 拥有至少两个负责客户及显式条目授权。每个客户 SHALL 具有符合类型的档案、跨月跟进、会员权益/核销、订单与四类线下服务。岗位职责、可下载合同及版本 SHALL 覆盖在职年度人员；内容为虚构的经营场景，业务页面名称不得用“演示”替代业务描述。
+P0：升级 SHALL 保留既有 36 位经营场景客户和原历史数据；新增验收样例覆盖会员与非会员、按期宴请、有效跟进授权、同名标签、创建人审核和不同版本签署件。旧活动与 TXT 只作存量核对，不作为 v4.0 成功样例。
 
 #### Scenario: Existing annual database upgrades
 - **WHEN** 在已有年度库执行 V7–V9
@@ -9,7 +9,7 @@ P0：年度增量 SHALL 为主场景公司新增至少36个完整客户，所有
 
 #### Scenario: Data scope and chronology
 - **WHEN** 普通员工、待确认用户或隔离公司用户查询数据
-- **THEN** MUST 保留原权限边界；普通员工仅见获授权客户，待确认用户无公司业务数据，日志不早于入职或晚于12月4日，未来交付只能待开展，合同本地下载不等于OSS验证
+- **THEN** MUST 保留隐私边界；未授权客户不能展开，旧待确认用户无业务数据，日志保留原日期边界，合同本地下载不等于私有 OSS 验证。
 
 ### Requirement: Enrich existing fictional annual members
 P0：年度增量迁移 SHALL 补齐场景成员空资料及同公司团队归属，保留已填资料、角色、状态和汇报关系。非场景维护账号 MUST 保持原样。

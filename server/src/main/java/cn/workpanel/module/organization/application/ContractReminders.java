@@ -43,7 +43,7 @@ public class ContractReminders {
                 String company = Db.str(contract, "company_id");
                 for (String user : administrator.inCompany(company)) {
                     String key = "contract:" + id + ":" + contract.get("version") + ":" + days + ":" + user;
-                    count += repo.queueReminder(company, user, id, key);
+                    count += repo.queueReminder(company, user, id, ((Number)contract.get("version")).intValue(), key);
                 }
             }
         }

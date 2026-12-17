@@ -125,14 +125,13 @@
 - **WHEN** 图片缺失、设备离线或文字放大
 - **THEN** 代码表面、实际文字、日期、权限状态和操作继续可访问，不把装饰图片作为业务内容或唯一操作标签；本批设备人工验收保持待执行，不以编译通过代替
 
-
 ### Requirement: Sunshine subpage layouts
 The application SHALL use the approved cream-yellow task table and cohesive authentication, form, detail and settings layouts while preserving existing authorization and business contracts.
 
 #### Scenario: Authentication forms
-- **WHEN** a user opens login or registration
+- **WHEN** a user opens login
 - **THEN** the page SHALL show the app brand, a clear title, labeled single-column fields and a nearby submit action
-- **AND** registration SHALL retain the real department selector and pending-membership explanation
+- **AND** no registration switch or self-service account creation SHALL be offered
 - **AND** loading, invalid input and service errors SHALL remain visible without granting business access
 
 #### Scenario: Task table reference

@@ -22,10 +22,18 @@ import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "app.admin-account=integration-admin", "app.admin-password=Initial-test-password-2026",
-    "app.admin-phone=13900000001", "app.jobs-enabled=false"
+    "app.web-admin-account=contract-lifecycle","app.admin-phone=13900000001", "app.jobs-enabled=false"
 })
 @Import(StorageTestConfiguration.class)
 class ContractGenerationFailureIntegrationTest extends IntegrationTestSupport {
+    @org.springframework.test.context.DynamicPropertySource
+    static void isolate(org.springframework.test.context.DynamicPropertyRegistry p){cn.workpanel.support.QueueTestSchema.register(p);}
+    @org.junit.jupiter.api.BeforeEach void designate(){
+        db.update("UPDATE users SET account='contract-lifecycle' WHERE id=?",admin);
+        db.update("UPDATE sessions SET web_admin=true WHERE user_id=?",admin);
+    }
+    @org.junit.jupiter.api.AfterEach void resetAccount(){db.update("UPDATE users SET account=? WHERE id=?","org-"+admin,admin);}
+
 
     @MockBean ContractDocumentGenerator generator;
 

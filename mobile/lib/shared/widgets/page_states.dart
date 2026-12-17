@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
@@ -229,36 +230,11 @@ class ErrorPanel extends StatelessWidget {
   final String retryLabel;
   final VoidCallback? retry;
   @override
-  Widget build(BuildContext context) => PaperSurface(
-    color: Theme.of(context).colorScheme.errorContainer,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 34,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          ],
-        ),
-        if (retry != null)
-          TextButton.icon(
-            onPressed: retry,
-            icon: const Icon(Icons.refresh),
-            label: Text(retryLabel),
-          ),
-      ],
-    ),
+  Widget build(BuildContext context) => PaperFeedback(
+    PaperState.error,
+    message,
+    action: retry == null ? null : retryLabel,
+    onTap: retry,
   );
 }
 
@@ -326,43 +302,6 @@ class RecordFailure extends StatelessWidget {
 class LoadingSkeleton extends StatelessWidget {
   const LoadingSkeleton({super.key});
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: '正在加载',
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      child: Column(
-        children: [
-          const Align(
-            alignment: Alignment.centerLeft,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SunnyLoadingIndicator(),
-                SizedBox(width: 8),
-                Text('正在加载'),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          for (var i = 0; i < 3; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: PaperSurface(
-                child: SizedBox(
-                  height: 40,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      width: 160,
-                      height: 10,
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      const PaperFeedback(PaperState.loading, '正在加载');
 }

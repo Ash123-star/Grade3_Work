@@ -9,11 +9,9 @@ import cn.workpanel.shared.application.CommandKeys;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import java.time.*;
 import java.util.*;
-import java.util.function.Supplier;
 
-/** 客户主数据由创始人维护；会员权益保留管理员业务权限，客户读取由条目权限服务过滤。 */
+/** 客户主数据由创始人维护，读取由条目权限服务过滤。 */
 @Service
 public class CustomerService {
     private final CustomerRepository repo;
@@ -48,7 +46,7 @@ public class CustomerService {
         Actor a=founder(request);var draft=CustomerDraft.parse(body,false);
         if(body.containsKey("confirmDuplicate")&&(!(body.get("confirmDuplicate") instanceof Boolean)||key==null))
             throw ApiError.bad("INVALID_DUPLICATE_CONFIRMATION","确认重复建档须提交有效请求标识");
-        if(key==null) return persistCustomer(a,draft,false,false);
+        if(key==null) return persistCustomer(a,draft,true,false);
         validateKey(key);
         var receipt=keys.execute(a,"CUSTOMER_CREATE",key,body,()->Map.of(
             "id",Db.str(persistCustomer(a,draft,true,Boolean.TRUE.equals(body.get("confirmDuplicate"))),"id")));
@@ -58,7 +56,7 @@ public class CustomerService {
         repo.lockProfileWrites(a);
         if(checkDuplicate&&!confirmed&&repo.hasSimilarActiveProfile(a,draft))
             throw new ApiError(409,"CUSTOMER_POSSIBLE_DUPLICATE","已有同名或联系方式相同的客户");
-        if(draft.ownerProvided()) repo.requireActiveOwners(a,draft.ownerIds());
+        if(draft.ownerProvided())throw ApiError.bad("INVALID_OWNER","请通过允许跟进授权设置对接人");
         try {
             var created=repo.create(a,draft,draft.contacts()==null?List.of():contactIds(draft.contacts(),Set.of()));
             repo.audit(a,"CUSTOMER_CREATED",Db.str(created,"id"),null,created,confirmed?"已确认疑似重复":"");
@@ -73,20 +71,14 @@ public class CustomerService {
         if(key.isEmpty()||key.length()>200) throw ApiError.bad("INVALID_EXTERNAL_ID","商城外部ID无效");
         return sharing.external(request,key);
     }
-    /** 同公司管理员查询当前客户明确绑定的商城会员 ID。只读，客户不可见时返回 404。 */
-    public Optional<String> mallMemberId(Actor request, String customerId) {
-        Actor actor = admin(request);
-        repo.get(actor, customerId);
-        return Optional.ofNullable(repo.membership(actor, customerId))
-                .map(membership -> Db.str(membership, "mallMemberId"));
-    }
     @Transactional public Map<String,Object> update(Actor request,String id,Map<String,Object> body) {
         Actor a=founder(request);var draft=CustomerDraft.parse(body,true);
         repo.lockProfileWrites(a);
         var before=repo.get(a,id);
         if(!Objects.equals(before.get("version"),draft.version())) throw ApiError.conflict();
+        if(!draft.status().equals(before.get("status")) && !a.id().equals(before.get("createdBy")))throw ApiError.forbidden();
         if(!draft.kind().equals(before.get("kind")))throw ApiError.bad("INVALID_KIND","建档后不可更改客户类型");
-        if(draft.ownerProvided()) repo.requireActiveOwners(a,draft.ownerIds());
+        if(draft.ownerProvided())throw ApiError.bad("INVALID_OWNER","请通过允许跟进授权设置对接人");
         var priorContacts=before.get("contacts") instanceof List<?> prior?prior:List.of();
         var contacts=draft.contacts();
         if(contacts==null&&draft.kind().equals("INDIVIDUAL")&&!priorContacts.isEmpty())
@@ -112,77 +104,11 @@ public class CustomerService {
             return contact;
         }).toList();
     }
-    @Transactional public Map<String,Object> membership(Actor request,String id,Map<String,Object> body) {
-        Actor a=admin(request);requireOpen(repo.lock(a,id));
-        var before=repo.membership(a,id);var draft=MembershipDraft.parse(body);
-        if(before!=null&&draft.version()!=((Number)before.get("version")).intValue()) throw ApiError.conflict();
-        if(before==null&&draft.version()!=0) throw ApiError.conflict();
-        try {
-            var saved=repo.upsertMembership(a,id,draft);
-            repo.audit(a,"CUSTOMER_MEMBERSHIP_UPDATED",id,before,saved,"");
-            return saved;
-        } catch(DuplicateKeyException e) { throw new ApiError(409,"MALL_MEMBER_CONFLICT","商城会员ID已绑定其他客户"); }
-    }
-    public List<Map<String,Object>> benefits(Actor request,String id) {
-        Actor a=admin(request);repo.get(a,id);return repo.benefits(a,id);
-    }
-    public List<Map<String,Object>> redemptions(Actor request,String id,String benefitId) {
-        Actor a=admin(request);repo.get(a,id);repo.benefit(a,id,benefitId,false);return repo.redemptions(a,benefitId);
-    }
-    @Transactional public Map<String,Object> createBenefit(Actor request,String id,Map<String,Object> body,String key) {
-        Actor a=admin(request);var customer=repo.lock(a,id);var draft=BenefitDraft.parse(body);
-        Supplier<Map<String,Object>> action=()->{
-            requireOpen(customer);
-            var created=repo.createBenefit(a,id,draft);
-            repo.audit(a,"CUSTOMER_BENEFIT_CREATED",Db.str(created,"id"),null,created,"");
-            return created;
-        };
-        if(key==null) return action.get();
-        return repo.benefit(a,id,appendOnce(a,id,body,key,"CUSTOMER_BENEFIT_CREATE",action),false);
-    }
-    @Transactional public Map<String,Object> redeem(Actor request,String customerId,String benefitId,Map<String,Object> body,String key) {
-        Actor a=admin(request);
-        validateKey(key);
-        Db.fields(body,"note");
-        String note=body.get("note")==null?"":Db.str(body,"note").trim();
-        if(note.length()>500) throw ApiError.bad("INVALID_NOTE","核销备注最多500字");
-        var customer=repo.lock(a,customerId);
-        var benefit=repo.benefit(a,customerId,benefitId,true);
-        var existing=repo.redemptionByKey(a,benefitId,key);
-        if(existing!=null) return redemptionResult(existing);
-        requireOpen(customer);
-        if(!"ACTIVE".equals(Db.str(benefit,"status"))) throw new ApiError(409,"BENEFIT_DISABLED","权益已停用");
-        LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));
-        LocalDate from=LocalDate.parse(Db.str(benefit,"validFrom"));
-        LocalDate to=LocalDate.parse(Db.str(benefit,"validTo"));
-        if(today.isBefore(from)||today.isAfter(to)) throw new ApiError(409,"BENEFIT_EXPIRED","权益不在有效期内");
-        Long max=benefit.get("maxUses") instanceof Number limit?limit.longValue():null;
-        long used=repo.redemptionCount(a,benefitId);
-        if(max!=null&&used>=max) throw new ApiError(409,"BENEFIT_EXHAUSTED","权益可用次数已用完");
-        var receipt=repo.insertRedemption(a,customerId,benefitId,key,note,used+1,max==null?null:max-used-1);
-        repo.audit(a,"CUSTOMER_BENEFIT_REDEEMED",benefitId,null,receipt.redemption(),"");
-        return redemptionResult(receipt);
-    }
-    private static Map<String,Object> redemptionResult(CustomerRepository.RedemptionReceipt receipt) {
-        var result=new LinkedHashMap<String,Object>();
-        result.put("redemption",receipt.redemption());
-        result.put("used",receipt.used());
-        result.put("remaining",receipt.remaining());
-        return result;
-    }
-    public List<Map<String,Object>> progress(Actor request,String id) {
-        return sharing.progress(request,id);
+    public List<Map<String,Object>> progress(Actor request,String id,String actor,String method,String from,String to) {
+        return sharing.progress(request,id,ProgressFilter.parse(actor,method,from,to));
     }
     @Transactional public Map<String,Object> addProgress(Actor request,String id,Map<String,Object> body,String key) {
         return sharing.addProgress(request,id,body,key);
-    }
-    private String appendOnce(Actor a,String id,Map<String,Object> body,String key,String operation,Supplier<Map<String,Object>> action) {
-        validateKey(key);
-        return Db.str(keys.execute(a,operation,key,Map.of("customerId",id,"body",body),
-            ()->Map.of("id",Db.str(action.get(),"id"))),"id");
-    }
-    private static void requireOpen(Map<String,Object> customer) {
-        if("ARCHIVED".equals(Db.str(customer,"status"))) throw new ApiError(409,"CUSTOMER_ARCHIVED","客户已归档");
     }
     private static void validateKey(String key) {
         if(key==null||!key.matches("[A-Za-z0-9:_.-]{1,128}"))

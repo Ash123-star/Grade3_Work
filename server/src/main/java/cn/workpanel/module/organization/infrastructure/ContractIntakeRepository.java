@@ -29,7 +29,7 @@ public class ContractIntakeRepository {
             FROM hr_contract_intake_batches b JOIN hr_contract_intake_items i
                 ON i.company_id=b.company_id AND i.batch_id=b.id AND i.seq_no=1
             WHERE b.company_id=? AND b.actor_id=? AND b.expires_at>now()
-                AND b.status IN ('QUEUED','PARSING','REVIEW_READY')
+                AND b.status IN ('QUEUED','PARSING','REVIEW_READY','EMPTY')
             ORDER BY b.created_at DESC,b.id DESC LIMIT 20
             """,a.company(),a.id());
     }
@@ -143,6 +143,45 @@ public class ContractIntakeRepository {
             """,evidence==null?0:1,status.equals("IGNORED")?1:0,status.equals("FAILED")?1:0,
             evidence==null?0:1,a.company(),job.batch());
     }
+    public Map<String,Object> original(Actor actor,String batch,String item) {
+        return db.one("""
+            SELECT f.* FROM hr_contract_intake_items i
+            JOIN hr_contract_intake_batches b ON (b.company_id,b.id)=(i.company_id,i.batch_id)
+            JOIN attachments f ON (f.company_id,f.id)=(i.company_id,i.attachment_id)
+            WHERE b.company_id=? AND b.actor_id=? AND b.id=? AND i.id=? AND b.expires_at>now()
+              AND f.owner_id=b.actor_id AND f.contract_intake AND f.storage_state='READY'
+            """,actor.company(),actor.id(),batch,item);
+    }
+    public Optional<Map<String,Object>> needsPdf(Actor actor,String batch,String item,int version){
+        return db.rows("""
+            SELECT f.* FROM hr_contract_intake_items i
+            JOIN hr_contract_intake_batches b ON (b.company_id,b.id)=(i.company_id,i.batch_id)
+            JOIN attachments f ON (f.company_id,f.id)=(i.company_id,i.attachment_id)
+            WHERE b.company_id=? AND b.actor_id=? AND b.id=? AND i.id=? AND i.version=?
+              AND b.expires_at>now() AND b.status IN ('REVIEW_READY','EMPTY')
+              AND i.status IN ('VALID','FAILED','IGNORED') AND i.pdf_id IS NULL AND i.detected_type<>'PDF'
+              AND f.owner_id=b.actor_id AND f.contract_intake AND f.storage_state='READY'
+            """,actor.company(),actor.id(),batch,item,version).stream().findFirst();
+    }
+    public void stagePdf(Actor actor,String batch,String item,String original,String pdf){
+        db.update("""
+            UPDATE hr_contract_intake_items SET pdf_id=? WHERE company_id=? AND batch_id=? AND id=?
+              AND attachment_id=? AND pdf_id IS NULL AND status IN ('VALID','FAILED','IGNORED')
+            """,pdf,actor.company(),batch,item,original);
+    }
+    public void reviewManually(Actor actor,String batch,String item,int version,String reason){
+        Db.conflict(db.update("""
+            UPDATE hr_contract_intake_items SET status='VALID',updated_at=now()
+            WHERE company_id=? AND batch_id=? AND id=? AND version=? AND status IN ('FAILED','IGNORED')
+            """,actor.company(),batch,item,version));
+        db.update("UPDATE hr_contract_intake_batches SET status='REVIEW_READY' WHERE company_id=? AND id=? AND status='EMPTY'",actor.company(),batch);
+        db.audit(actor,"CONTRACT_MANUAL_CHECK",item,null,Map.of("batchId",batch,"version",version),reason);
+    }
+    public void verifyRole(Actor actor,String employee,boolean founder){
+        var row=db.one("SELECT role,status FROM users WHERE company_id=? AND id=? FOR SHARE",actor.company(),employee);
+        if(!"ACTIVE".equals(row.get("status")) || founder != "FOUNDER".equals(row.get("role")))
+            throw ApiError.bad("INVALID_EMPLOYEE","员工状态或材料类型与身份不符");
+    }
     public Map<String,Object> valid(Actor a,String batch,String item,int version){
         var row=db.one("""
             SELECT attachment_id,matched_employee_id,extracted_fields,version,status FROM hr_contract_intake_items
@@ -150,6 +189,19 @@ public class ContractIntakeRepository {
             """,a.company(),batch,item);
         if(!"VALID".equals(row.get("status"))||version!=(int)row.get("version"))throw ApiError.conflict();
         return row;
+    }
+    public void bindPreview(Actor actor,String employee,String original,String pdf){
+        Db.conflict(db.update("""
+            INSERT INTO signed_original_previews(company_id,employee_id,original_id,pdf_id)
+            SELECT o.company_id,?,o.id,p.id FROM attachments o JOIN attachments p
+              ON (p.company_id,p.owner_id)=(o.company_id,o.owner_id)
+            WHERE o.company_id=? AND o.owner_id=? AND o.id=? AND p.id=?
+              AND o.contract_intake AND p.contract_intake AND o.storage_state='READY' AND p.storage_state='READY'
+              AND p.content_type='application/pdf' AND o.content_type<>'application/pdf'
+            """,employee,actor.company(),actor.id(),original,pdf));
+    }
+    public void requireEmployee(Actor actor,String employee){
+        db.one("SELECT id FROM users WHERE company_id=? AND id=?",actor.company(),employee);
     }
     public void attach(Actor a,String employee,int version){
         var user=db.one("SELECT version FROM users WHERE company_id=? AND id=? FOR SHARE",a.company(),employee);
@@ -168,7 +220,7 @@ public class ContractIntakeRepository {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> archive(Actor a,String employee){
         var person=db.one("""
-            SELECT u.id,u.account,u.phone,u.name,u.gender,u.id_card_number,u.business_position,u.department_id,u.team_id,
+            SELECT u.id,u.account,u.phone,u.name,u.gender,u.id_card_number,u.business_position,u.department_id,u.team_id,u.job_title,
               r.manager_id,m.name AS manager_name,t.name AS team_name,u.role,u.status,u.version,d.name AS department,
               coalesce(ed.duties,'') duties,coalesce(ed.version,0) AS "dutiesVersion"
             FROM users u LEFT JOIN departments d ON d.company_id=u.company_id AND d.id=u.department_id
@@ -186,7 +238,8 @@ public class ContractIntakeRepository {
         files.addAll(db.rows("""
             SELECT c.id,c.title,c.attachment_id AS "attachmentId",f.filename,f.content_type AS "contentType",
               coalesce(f.size_bytes,octet_length(f.data)) AS "sizeBytes",c.starts_on::text AS "startsOn",c.ends_on::text AS "endsOn",
-              c.status,c.version,f.created_at AS "uploadedAt",CASE WHEN f.contract_intake THEN 'INTAKE' ELSE 'ARCHIVE' END source
+              c.status,c.version,c.signed_on AS "signedOn",f.created_at AS "uploadedAt",CASE WHEN f.contract_intake AND f.signed_for IS NULL
+                AND NOT EXISTS(SELECT 1 FROM signed_original_previews v WHERE v.original_id=f.id) THEN 'INTAKE' ELSE 'ARCHIVE' END source
             FROM employee_contracts c JOIN attachments f ON f.company_id=c.company_id AND f.id=c.attachment_id
             WHERE c.company_id=? AND c.employee_id=? ORDER BY c.created_at DESC,c.id
             """,a.company(),employee));

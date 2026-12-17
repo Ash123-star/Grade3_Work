@@ -11,9 +11,7 @@ import cn.workpanel.module.organization.domain.EmployeeConflict;
 import cn.workpanel.module.organization.infrastructure.AdminConsoleRepository;
 import cn.workpanel.module.dashboard.application.DashboardReviewedRevisionApplication;
 import cn.workpanel.module.review.api.ReviewActors;
-import cn.workpanel.module.review.application.ReviewApplicationService;
 import cn.workpanel.module.review.application.ReviewRoutingService;
-import cn.workpanel.module.review.domain.ReviewPolicy;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -25,15 +23,14 @@ import java.util.*;
 public class AdminConsoleService {
     private final AdminConsoleRepository repository;
     private final OrganizationApplicationService organization;
-    private final ReviewApplicationService reviews;
     private final ReviewRoutingService routing;
     private final BCryptPasswordEncoder passwords;
     private final OrganizationValidation validation;
     private final OrganizationReviewedRevisionApplication organizationApply;
     private final DashboardReviewedRevisionApplication dashboardApply;
-    public AdminConsoleService(AdminConsoleRepository repository,OrganizationApplicationService organization,ReviewApplicationService reviews,BCryptPasswordEncoder passwords,OrganizationValidation validation,OrganizationReviewedRevisionApplication organizationApply,DashboardReviewedRevisionApplication dashboardApply,ReviewRoutingService routing) {
+    public AdminConsoleService(AdminConsoleRepository repository,OrganizationApplicationService organization,BCryptPasswordEncoder passwords,OrganizationValidation validation,OrganizationReviewedRevisionApplication organizationApply,DashboardReviewedRevisionApplication dashboardApply,ReviewRoutingService routing) {
         this.routing=routing;
-        this.repository=repository;this.organization=organization;this.reviews=reviews;this.passwords=passwords;this.validation=validation;this.organizationApply=organizationApply;this.dashboardApply=dashboardApply;
+        this.repository=repository;this.organization=organization;this.passwords=passwords;this.validation=validation;this.organizationApply=organizationApply;this.dashboardApply=dashboardApply;
     }
     private Actor admin(Actor request) {
         Actor a=repository.current(request);a.requireAdmin();
@@ -50,10 +47,10 @@ public class AdminConsoleService {
     public List<Map<String,Object>> departments(Actor request) { return organization.departments(admin(request)); }
     public List<Map<String,Object>> teams(Actor request) { return repository.teams(admin(request)); }
     public List<Map<String,Object>> managers(Actor request) { return repository.managers(admin(request)); }
-    @Transactional public Map<String,Object> create(Actor request,Map<String,Object> body) {
-        Actor a=admin(request);var c=EmployeeProvisioning.parse(body);
+    @Transactional Map<String,Object> create(Actor request,Map<String,Object> body,boolean founder) {
+        Actor a=admin(request);var c=EmployeeProvisioning.parse(body,founder);
         var conflicts=repository.conflicts("",c.account(),c.phone(),c.idCardNumber());if(!conflicts.isEmpty())throw new EmployeeConflict(conflicts);
-        try { return repository.create(a,c,passwords.encode(c.password())); }
+        try { return repository.create(a,c,passwords.encode(c.password()),founder); }
         catch(DuplicateKeyException e) { throw repository.duplicate(e); }
     }
     @Transactional public Map<String,Object> reviseEmployee(Actor request,String id,Map<String,Object> body) {
@@ -63,6 +60,7 @@ public class AdminConsoleService {
         String name=body.containsKey("name")?EmployeeInput.name(body.get("name")):null;
         if(body.containsKey("status")&&!Set.of("ACTIVE","DISABLED").contains(Db.str(body,"status"))) throw ApiError.bad("INVALID_STATUS","仅支持启用或停用");
         var old=repository.employee(a,id);
+        if("PENDING".equals(old.get("status")))throw ApiError.forbidden();
         String businessPosition=body.containsKey("businessPosition")?EmployeeInput.position(body.get("businessPosition")):Db.str(old,"business_position");
         if(gender!=null||idCardNumber!=null) EmployeeInput.genderMatches(gender!=null?gender:Db.str(old,"gender").isBlank()?null:Db.str(old,"gender"),idCardNumber!=null?idCardNumber:old.get("id_card_number")==null?null:Db.str(old,"id_card_number"));
         if(idCardNumber!=null) { var conflicts=repository.conflicts(id,null,null,idCardNumber);if(!conflicts.isEmpty())throw new EmployeeConflict(conflicts); }
@@ -76,9 +74,6 @@ public class AdminConsoleService {
         for(String key:List.of("name","departmentId","teamId","managerId","status")) if(body.containsKey(key)) candidate.put(key,body.get(key));
         if(name!=null)candidate.put("name",name);
         if(body.containsKey("departmentId")&&!Db.str(old,"department_id").equals(Db.str(body,"departmentId"))&&!body.containsKey("teamId")) candidate.put("teamId","");
-        if("PENDING".equals(old.get("status"))&&"ACTIVE".equals(candidate.get("status"))) {
-            Db.required(candidate,"departmentId");Db.required(candidate,"teamId");Db.required(candidate,"managerId");
-        }
         if(!Db.str(candidate,"managerId").isBlank()) repository.eligibleManager(a,Db.str(candidate,"managerId"),Db.str(candidate,"departmentId"),Db.str(candidate,"role"),businessPosition);
         validation.user(a.company(),id,candidate);
         var context=ReviewActors.context(a);
@@ -88,7 +83,6 @@ public class AdminConsoleService {
             catch(DuplicateKeyException e) { throw repository.duplicate(e); }
         }
         repository.position(a,id,businessPosition,title);
-        if("PENDING".equals(old.get("status"))) repository.finishPendingAccount(a,id,"ACTIVE".equals(candidate.get("status")));
         routing.organizationChanged(a,null);
         var safeAfter=new LinkedHashMap<>(candidate);safeAfter.put("businessPosition",businessPosition);if(gender!=null) safeAfter.put("gender",gender);if(idCardNumber!=null) safeAfter.put("idCardUpdated",true);
         safeAfter.put("jobTitle",title);
@@ -115,18 +109,5 @@ public class AdminConsoleService {
         dashboardApply.apply("COMPANY_ITEM",context,context,id,version,c,Db.required(body,"reason"));
         repository.audit(a,"ADMIN_COMPANY_ITEM_UPDATED",id,before,c,Db.str(body,"reason"));
         return Map.of("id",id,"status","APPLIED","version",version==0?1:version+1);
-    }
-    public Map<String,Object> reviews(Actor request,int cursor,int limit) { return reviews.pendingList(admin(request),cursor,limit); }
-    public Map<String,Object> review(Actor request,String id) {
-        Actor a=admin(request);var result=new LinkedHashMap<>(reviews.get(a,id));
-        if("MEMBERSHIP".equals(result.get("kind"))) {
-            var target=repository.membershipTarget(a,Db.str(result,"target_id"));
-            result.put("target_name",target.get("name"));result.put("target_version",target.get("version"));
-            result.put("stale",!"PENDING".equals(target.get("status"))||!Objects.equals(result.get("expected_version"),target.get("version")));
-        }
-        return result;
-    }
-    public Map<String,Object> decide(Actor request,String id,Map<String,Object> body) {
-        Actor a=admin(request);return reviews.decide(a,id,ReviewPolicy.decision(body),Db.str(body,"reason"),ReviewPolicy.expectedVersion(body));
     }
 }

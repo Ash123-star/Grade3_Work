@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
@@ -403,7 +404,7 @@ class _ServerAiGraphPageState extends AiProtectedState<ServerAiGraphPage> {
           const SizedBox(height: 12),
           TextField(
             controller: searchController,
-            decoration: const InputDecoration(
+            decoration: const PaperInput(
               labelText: '搜索节点',
               prefixIcon: Icon(Icons.search),
             ),
@@ -419,7 +420,7 @@ class _ServerAiGraphPageState extends AiProtectedState<ServerAiGraphPage> {
                 ('BLOCKER', '阻碍'),
                 ('RISK', '风险'),
               ])
-                ChoiceChip(
+                PaperFilter(
                   label: Text(name),
                   selected: type == value,
                   onSelected: (_) => setState(() => type = value),
@@ -601,9 +602,7 @@ class _ServerAiGraphPageState extends AiProtectedState<ServerAiGraphPage> {
                   ),
                   initialValue: isSource ? sourceId : targetId,
                   isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: isSource ? '前置节点' : '后续节点',
-                  ),
+                  decoration: PaperInput(labelText: isSource ? '前置节点' : '后续节点'),
                   items: nodes
                       .map(
                         (n) => DropdownMenuItem<String>(
@@ -631,7 +630,7 @@ class _ServerAiGraphPageState extends AiProtectedState<ServerAiGraphPage> {
             TextField(
               controller: label,
               maxLength: 200,
-              decoration: const InputDecoration(labelText: '关系说明'),
+              decoration: const PaperInput(labelText: '关系说明'),
             ),
             SunnyPrimaryButton(
               onPressed:

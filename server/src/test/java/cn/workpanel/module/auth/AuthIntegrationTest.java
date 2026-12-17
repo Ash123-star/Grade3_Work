@@ -39,8 +39,8 @@ class AuthIntegrationTest {
     @Test void registrationRejectsInvalidNamesWithoutPersistingAccounts() throws Exception {
         for(String name:List.of("111","abc#####","张\u200b三")) {
             String newAccount="invalid-"+Db.id();
-            var result=call(400,"POST","/auth/register",null,Map.of("account",newAccount,"password",PASSWORD,"phone","13812345678","name",name,"departmentId","product"));
-            assertEquals("INVALID_NAME",result.path("code").asText());
+            var result=call(401,"POST","/auth/register",null,Map.of("account",newAccount,"password",PASSWORD,"phone","13812345678","name",name,"departmentId","product"));
+            assertEquals("UNAUTHENTICATED",result.path("code").asText());
             assertEquals(0,db.count("SELECT count(*) FROM users WHERE account=?",newAccount));
         }
     }
@@ -140,21 +140,14 @@ class AuthIntegrationTest {
         assertEquals("INVALID_CREDENTIALS", login("wrong-password", 401).get("code").asText());
     }
 
-    @Test void registrationRejectsInjectionInvalidDepartmentAndDuplicatesAtomically() throws Exception {
-        String newAccount = account + "-new";
-        var command = new LinkedHashMap<String, Object>(Map.of("account", newAccount, "phone", "137" + String.format("%08d", ThreadLocalRandom.current().nextInt(100000000)), "password", PASSWORD, "name", "注册测试", "departmentId", "product"));
-        command.put("role", "ADMIN"); call(400, "POST", "/auth/register", null, command); command.remove("role");
-        command.put("phone", "123"); call(400, "POST", "/auth/register", null, command);
-        command.put("phone", "136" + String.format("%08d", ThreadLocalRandom.current().nextInt(100000000)));
-        command.put("departmentId", "missing"); call(404, "POST", "/auth/register", null, command);
-        assertEquals(0, db.count("SELECT count(*) FROM users WHERE account=?", newAccount));
-        command.put("departmentId", "product");
-        var result = call(200, "POST", "/auth/register", null, command);
-        assertEquals("EMPLOYEE", result.get("role").asText()); assertEquals("PENDING", result.get("status").asText());
-        call(409, "POST", "/auth/register", null, command);
-        command.put("account", newAccount + "2"); call(409, "POST", "/auth/register", null, command);
-        assertEquals(1, db.count("SELECT count(*) FROM users WHERE phone=?", command.get("phone")));
-        assertEquals(0, db.count("SELECT count(*) FROM users WHERE account=?", newAccount + "2"));
+    @Test void registrationIsClosedAndPendingAccountsCannotObtainManagementSession() throws Exception {
+        String newAccount=account+"-new";
+        var command=Map.of("account",newAccount,"phone","13712345678","password",PASSWORD,"name","注册测试","departmentId","product");
+        call(401,"POST","/auth/register",null,command);
+        call(403,"POST","/auth/web-login",null,Map.of("account",account,"password",PASSWORD));
+        call(403,"POST","/organization/membership-application",token(),Map.of("version",1,"departmentId","product"));
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account=?",newAccount));
+        assertEquals(0,db.count("SELECT count(*) FROM sessions WHERE user_id=? AND web_admin",id));
     }
 
     @Test void unknownAccountHasSameErrorAndCleanupPreservesLiveLocks() throws Exception {

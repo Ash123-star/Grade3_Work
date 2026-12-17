@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -201,7 +202,7 @@ class _LogsPageState extends ConsumerState<LogsPage>
             const SizedBox(height: 12),
             TextField(
               key: const ValueKey('subordinate-log-search'),
-              decoration: const InputDecoration(
+              decoration: const PaperInput(
                 hintText: '搜索姓名或日志内容',
                 prefixIcon: Icon(Icons.search),
               ),

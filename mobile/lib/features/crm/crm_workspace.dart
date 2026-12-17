@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/core/config.dart';
@@ -98,13 +99,7 @@ class _DirectoryState extends State<_Directory> {
                 values: const ['全部', ...CrmDemoStore.owners],
                 onChanged: (v) => update(() => choice = v),
               ),
-              CheckboxListTile(
-                value: flag,
-                onChanged: (v) => update(() => flag = v ?? false),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: crmText('只看有待完成服务的客户', 14),
-              ),
+              PaperChoice('只看有待完成服务的客户', flag, (v) => update(() => flag = v)),
             ],
           ),
           actions: crmActions(
@@ -204,18 +199,14 @@ class _DirectoryState extends State<_Directory> {
                           style: crmStyle(15),
                           textInputAction: TextInputAction.search,
                           onSubmitted: (_) => find(),
-                          decoration: InputDecoration(
+                          decoration: PaperInput(
                             hintText: '搜索客户、企业或负责人',
                             hintStyle: crmStyle(15, color: CrmTone.muted),
                             counterText: '',
-                            filled: false,
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               vertical: 13,
                             ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
                           ),
                         ),
                       ),
@@ -361,25 +352,11 @@ Widget _listNote(String first, String second, {Widget? action}) => Padding(
     ],
   ),
 );
-Widget _avatar(CrmCustomer c, {bool identity = false}) => Container(
-  width: identity ? 48 : 43,
-  height: identity ? 48 : 46,
-  alignment: Alignment.center,
-  decoration: crmBox(
-    radius: identity ? 15 : 14,
-    border: null,
-    color: identity
-        ? CrmTone.surface
-        : c.enterprise
-        ? const Color(0xffedf0f3)
-        : const Color(0xfffff0bc),
-  ),
-  child: crmText(
-    c.initial,
-    identity ? 24 : 21,
-    rounded: true,
-    color: c.enterprise && !identity ? const Color(0xff526575) : CrmTone.accent,
-  ),
+Widget _avatar(CrmCustomer c, {bool identity = false}) => PaperAvatar(
+  c.initial,
+  organization: c.enterprise,
+  size: identity ? 60 : 46,
+  tint: c.enterprise ? PaperTokens.mint : PaperTokens.lemon,
 );
 
 class _Customer extends StatefulWidget {

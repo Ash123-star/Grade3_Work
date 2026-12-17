@@ -21,6 +21,7 @@ public class StorageCleanup {
         AND NOT EXISTS(SELECT 1 FROM customer_progress_attachments cp WHERE cp.company_id=f.company_id AND cp.attachment_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM customer_progress_pending_attachments cp WHERE cp.company_id=f.company_id AND cp.attachment_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM customer_participation_attachments ca WHERE ca.company_id=f.company_id AND ca.attachment_id=f.id)
+        AND NOT EXISTS(SELECT 1 FROM employee_contract_versions v WHERE v.original_id=f.id OR v.pdf_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM employee_contracts ec WHERE ec.attachment_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM employee_contract_drafts ed WHERE ed.company_id=f.company_id AND (ed.docx_attachment_id=f.id OR ed.pdf_attachment_id=f.id OR ed.signed_attachment_id=f.id))
         AND NOT EXISTS(SELECT 1 FROM attachment_bindings b WHERE b.company_id=f.company_id AND b.attachment_id=f.id AND b.resource_type IN ('PROCEDURE','DELIVERY'))
@@ -45,7 +46,7 @@ public class StorageCleanup {
     @Scheduled(fixedDelay=60000,initialDelay=60000) public void tick(){if(!enabled)return;expirePrivateWork();
         db.update("DELETE FROM hr_contract_intake_batches WHERE expires_at<=now()");
         queue("f.storage_state='PENDING' AND f.storage_updated_at<now()-interval '1 hour'");
-        queue("f.storage_state='READY' AND "+UNREFERENCED+" AND NOT EXISTS(SELECT 1 FROM hr_contract_intake_items i WHERE i.attachment_id=f.id) AND (f.expires_at<=now() OR f.storage_provider='OSS' AND f.storage_updated_at<now()-interval '1 day' AND NOT EXISTS(SELECT 1 FROM attachment_bindings b WHERE b.attachment_id=f.id))");
+        queue("f.storage_state='READY' AND "+UNREFERENCED+" AND NOT EXISTS(SELECT 1 FROM hr_contract_intake_items i WHERE i.attachment_id=f.id OR i.pdf_id=f.id) AND (f.expires_at<=now() OR f.storage_provider='OSS' AND f.storage_updated_at<now()-interval '1 day' AND NOT EXISTS(SELECT 1 FROM attachment_bindings b WHERE b.attachment_id=f.id))");
         drain();
     }
     public void drain(){
