@@ -55,8 +55,9 @@ function validate(){
  invalid.scrollIntoView({block:'center',behavior:'smooth'});
  invalid.focus({preventScroll:true});invalid.reportValidity();return false;
 }
-function primary(index:number){
- if(form.value.contacts[index].isPrimary)form.value.contacts.forEach((contact:Row,i:number)=>{if(i!==index)contact.isPrimary=false});
+function primary(index:number|string){
+ const selected=Number(index);
+ if(form.value.contacts[selected].isPrimary)form.value.contacts.forEach((contact:Row,i:number)=>{if(i!==selected)contact.isPrimary=false});
 }
 function close(){if(!dirty.value||window.confirm('放弃未保存的修改？'))emit('close')}
 async function compareLatest(){
