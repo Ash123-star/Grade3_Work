@@ -340,8 +340,19 @@ test('核对已有草稿后使用保存返回的版本转待签，不自动签�
   expect(submit).toEqual({ version: 2 });
 });
 
-test('合同可上下连续阅读，缩放和切换专注模式保留阅读位置', async ({ page, context }) => {
+test('缺少 toHex 时合同可连续阅读，缩放和切换专注模式保留阅读位置', async ({ page, context }) => {
   await session(page);
+  // Init scripts only affect the page. PDF.js computes the fingerprint in a separate worker.
+  const withoutHex = 'delete Uint8Array.prototype.toHex;';
+  await page.addInitScript(withoutHex);
+  let workerChecked = false;
+  await page.route('**/*pdf.worker*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has('url')) return route.continue();
+    const response = await route.fetch();
+    workerChecked = true;
+    await route.fulfill({ response, body: `${withoutHex}\n${await response.text()}` });
+  });
   const fixture = await context.newPage();
   await fixture.setContent(
     Array.from(
@@ -377,6 +388,7 @@ test('合同可上下连续阅读，缩放和切换专注模式保留阅读位�
   const area = page.locator('.pdf-scroll'),
     nav = page.locator('.pdf-nav');
   await expect(area.locator('canvas').first()).toBeVisible();
+  expect(workerChecked).toBe(true);
   await expect(area.locator('[data-page]')).toHaveCount(9);
   await area.evaluate(
     (el) =>
