@@ -115,8 +115,9 @@ watch(scale, fit);
 onMounted(async () => {
   try {
     const [pdf, worker, response] = await Promise.all([
-      import('pdfjs-dist'),
-      import('pdfjs-dist/build/pdf.worker.min.mjs?worker&url'),
+      // Both realms need the legacy build on browsers without Uint8Array.toHex (e.g. Edge 135).
+      import('pdfjs-dist/legacy/build/pdf.mjs'),
+      import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&url'),
       fetch(props.url, { signal: ctrl.signal }),
     ]);
     if (!response.ok) throw Error();
