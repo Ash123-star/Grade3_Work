@@ -326,6 +326,12 @@ class CustomerIntegrationTest {
         String file="客户名称,客户类型,联系电话,联系邮箱,客户来源,来源说明,生命周期,企业规模\n张三,个人,13800000000,,,,,\n新客户,企业,01012345678,,线上商城,,线索,中型\n,个人,,,,,,\n";
         previewFile(403,"employee",file);
         var preview=previewFile(200,"admin",file);String id=preview.path("id").asText();
+        assertFalse(preview.path("archiveAttachmentId").asText().isBlank());
+        call(404,"PUT","/profiles/me","admin",Map.of("version",1,"avatarAttachmentId",preview.path("archiveAttachmentId").asText()),null);
+        var archivedPreview=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/customers/imports/"+id+"/file"))
+            .header("Authorization","Bearer "+tokens.get("admin")).GET().build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,archivedPreview.statusCode());assertEquals(file,archivedPreview.body());
+        assertEquals(403,send("GET","/customers/imports/"+id+"/file","employee",null,null).statusCode());
         assertEquals(1,preview.path("ready").asInt());assertEquals(1,preview.path("invalid").asInt());assertEquals(1,preview.path("duplicate").asInt());
         assertEquals(1,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));
         call(400,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",false),"import-no-skip");
@@ -333,19 +339,30 @@ class CustomerIntegrationTest {
         var receipt=call(200,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",true),"import-confirm");
         assertEquals(1,receipt.path("imported").asInt());
         assertEquals(receipt,call(200,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",true),"import-again"));
+        assertNull(db.one("SELECT expires_at FROM attachments WHERE id=?",preview.path("archiveAttachmentId").asText()).get("expires_at"));
         assertEquals(2,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));
         String customerId=existing.path("id").asText();
         call(200,"PUT","/customers/"+customerId+"/grants/"+uid("employee"),"admin",Map.of("version",1,"resources",List.of("field:name")),null);
         var export=send("GET","/customers/export?format=csv","employee",null,null);
         assertEquals(200,export.statusCode());assertTrue(export.body().contains("张三"));assertFalse(export.body().contains("13800000000"));assertFalse(export.body().contains("新客户"));
         assertEquals("no-store",export.headers().firstValue("Cache-Control").orElseThrow());
+        String exportedId=export.headers().firstValue("X-Generated-File-Id").orElseThrow();
+        var redownload=send("GET","/generated-files/"+exportedId,"employee",null,null);
+        assertEquals(200,redownload.statusCode());assertEquals(export.body(),redownload.body());
+        assertEquals(404,send("GET","/generated-files/"+exportedId,"secondFounder",null,null).statusCode());
         var xlsx=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/customers/export?kind=ENTERPRISE"))
             .header("Authorization","Bearer "+tokens.get("admin")).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(200,xlsx.statusCode());
+        assertFalse(xlsx.headers().firstValue("X-Generated-File-Id").orElse("").isBlank());
         var rows=cn.workpanel.shared.application.SpreadsheetFiles.read("export.xlsx",xlsx.body());
         assertEquals(2,rows.size());assertEquals("01012345678",rows.get(1).get(2));
         assertEquals("MALL",rows.get(1).get(6));assertEquals("",rows.get(1).get(7));
         assertEquals("LEAD",rows.get(1).get(8));assertEquals("MEDIUM",rows.get(1).get(14));
+        var updated=customerBody();updated.put("name","张三改");updated.put("version",2);
+        call(200,"PUT","/customers/"+customerId,"admin",updated,null);
+        var stale=send("GET","/generated-files/"+exportedId,"employee",null,null);
+        assertEquals(409,stale.statusCode());
+        assertTrue(stale.body().contains("SOURCE_CHANGED"));
     }
     @Test void importExpiryRecheckAndConcurrentConfirmation()throws Exception{
         var preview=previewFile(200,"admin","客户名称\n并发客户\n");String id=preview.path("id").asText();
@@ -355,9 +372,15 @@ class CustomerIntegrationTest {
             var b=pool.submit(()->call(200,"POST","/customers/imports/"+id+"/confirm","admin",Map.of("skipInvalid",false),"import-b"));
             assertEquals(a.get(),b.get());assertEquals(1,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));
         }finally{pool.shutdownNow();}
-        String expired=previewFile(200,"admin","客户名称\n过期客户\n").path("id").asText();
+        var pending=previewFile(200,"admin","客户名称\n过期客户\n");
+        String expired=pending.path("id").asText();
         db.update("UPDATE customer_import_batches SET expires_at=now()-interval '1 second' WHERE id=?",expired);
         call(409,"POST","/customers/imports/"+expired+"/confirm","admin",Map.of("skipInvalid",false),"expired");
+        db.update("UPDATE attachments SET expires_at=now()-interval '1 minute' WHERE id IN (?,?)",
+            pending.path("archiveAttachmentId").asText(),preview.path("archiveAttachmentId").asText());
+        new StorageCleanup(db,objectStorage,transactionManager,true).tick();
+        assertEquals("DELETED",db.one("SELECT storage_state FROM attachments WHERE id=?",pending.path("archiveAttachmentId").asText()).get("storage_state"));
+        assertEquals("READY",db.one("SELECT storage_state FROM attachments WHERE id=?",preview.path("archiveAttachmentId").asText()).get("storage_state"));
         String batch=previewFile(200,"admin","客户名称\n新建重复\n").path("id").asText();
         call(201,"POST","/customers","admin",Map.of("kind","INDIVIDUAL","name","新建重复"),null);
         assertEquals(1,call(200,"POST","/customers/imports/"+batch+"/confirm","admin",Map.of("skipInvalid",false),"recheck").path("duplicate").asInt());

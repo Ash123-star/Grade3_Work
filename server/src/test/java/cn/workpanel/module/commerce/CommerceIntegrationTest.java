@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026",
     "app.admin-phone=13900000001","app.web-admin-account=commerce-v4","app.jobs-enabled=false"})
+@org.springframework.context.annotation.Import(cn.workpanel.module.attachment.StorageTestConfiguration.class)
 class CommerceIntegrationTest extends IntegrationTestSupport {
     @Test void oldImportsAndManualDebitsAreClosedEvenForDesignatedWebAdmin() throws Exception {
         db.update("UPDATE users SET account='commerce-v4' WHERE id=?",admin);
@@ -81,6 +82,13 @@ class CommerceIntegrationTest extends IntegrationTestSupport {
         upload(403,file,token,"wrong",employee);
         var receipt=upload(200,file,token,"first",admin);assertEquals(2,receipt.path("imported").asInt());
         assertEquals("9800.00",receipt.path("deducted").asText());assertEquals(1,receipt.path("skipped").asInt());
+        String batchId=receipt.path("batchId").asText();
+        assertFalse(receipt.path("archiveAttachmentId").asText().isBlank());
+        var archived=http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/api/commerce/imports/member-orders/batches/"+batchId+"/file"))
+            .header("Authorization","Bearer "+tokens.get(admin)).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,archived.statusCode());assertArrayEquals(file,archived.body());
+        call(403,"GET","/commerce/imports/member-orders/batches/"+batchId+"/file",employee,null);
+        call(404,"GET","/commerce/imports/member-orders/batches/missing-batch/file",admin,null);
         assertEquals(receipt,upload(200,file,token,"first",admin));
         assertFalse(upload(200,sheet(List.of(b,a)),null,null,admin).path("confirmable").asBoolean());
         assertEquals(1,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));

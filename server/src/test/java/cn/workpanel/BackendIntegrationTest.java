@@ -60,7 +60,7 @@ class BackendIntegrationTest {
     final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     final Map<String,String> tokens=new HashMap<>();
     final Map<String,String> ids=new HashMap<>();
-    String pendingItem,task,log,team,avatar,successfulJob,review;
+    String pendingItem,task,log,team,avatar,review;
     final String date=LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
@@ -154,11 +154,6 @@ class BackendIntegrationTest {
         }
     }
     Map<String,Object> taskBody(String title,String owner) { return new LinkedHashMap<>(Map.of("title",title,"ownerId",ids.get(owner),"deadline",LocalDate.parse(date).atTime(23,59).atZone(ZoneId.of("Asia/Shanghai")).toOffsetDateTime().toString(),"urgency","NORMAL","content","任务内容","collaborators",List.of())); }
-    JsonNode waitJob(String id,String who,String expected) throws Exception {
-        long end=System.nanoTime()+Duration.ofSeconds(20).toNanos(); JsonNode result;
-        do { result=get("/ai/jobs/"+id,who); if(!Set.of("QUEUED","RUNNING").contains(result.get("state").asText())) { assertEquals(expected,result.get("state").asText(),result.toString()); return result; } Thread.sleep(150); } while(System.nanoTime()<end);
-        fail("AI 未在期限内结束: "+result); return result;
-    }
 
     @Test @Order(1) void initializationAndAuthentication() throws Exception {
         assertEquals("UP",get("/health",null).get("status").asText());
@@ -179,7 +174,7 @@ class BackendIntegrationTest {
         assertEquals("#/components/schemas/DevelopmentFeedbackResult",contract.at("/paths/~1api~1ai-maps~1development~1{id}~1feedback/post/responses/200/content/application~1json/schema/$ref").asText());
         assertEquals("#/components/schemas/KnowledgeIndexRebuild",contract.at("/paths/~1api~1ai-memories~1index-rebuild/post/responses/202/content/application~1json/schema/$ref").asText());
         assertEquals("#/components/schemas/KnowledgeIndexRetry",contract.at("/paths/~1api~1ai-memories~1index-jobs~1{id}~1retry/post/responses/202/content/application~1json/schema/$ref").asText());
-        assertEquals("#/components/schemas/AiJobRequest",contract.at("/paths/~1api~1ai~1jobs/post/requestBody/content/application~1json/schema/$ref").asText());
+        assertFalse(contract.path("paths").has("/api/ai/jobs"));
         java.nio.file.Path openApiOut=Boolean.getBoolean("workpanel.update-docs")?java.nio.file.Path.of("../docs/openapi.json"):java.nio.file.Path.of("target/openapi.json");
         java.nio.file.Files.createDirectories(openApiOut.getParent());
         java.nio.file.Files.writeString(openApiOut,JSON.writerWithDefaultPrettyPrinter().writeValueAsString(contract),StandardCharsets.UTF_8);
@@ -353,37 +348,14 @@ class BackendIntegrationTest {
         post("/notifications/read-all","alice",Map.of());
         assertTrue(db.count("SELECT count(*) FROM notifications WHERE recipient_id=? AND is_read",ids.get("alice"))>=existing);
     }
-    @Test @Order(8) void deepSeekDraftSourcesMapsAndExplicitConfirmation() throws Exception {
-        providerMode.set("FAIL_FIRST"); int before=providerCalls.get(); long tasksBefore=db.count("SELECT count(*) FROM tasks");
-        var job=post("/ai/jobs","leader",Map.of("date",date,"period","day","purpose","EXPLAIN_RISK","focusSourceId","log:"+log)); successfulJob=job.get("id").asText(); var result=waitJob(successfulJob,"leader","SUCCEEDED");
-        assertEquals(2,providerCalls.get()-before); assertEquals(tasksBefore,db.count("SELECT count(*) FROM tasks"));
-        assertTrue(result.at("/output/draft").asBoolean()); assertFalse(result.at("/output/sourceIds").isEmpty()); assertEquals(100,result.get("tokens").asInt());
-        assertFalse(providerInput.get().contains("never-send-private-note")); assertFalse(providerInput.get().contains("13900000001")); assertFalse(providerInput.get().contains(PASSWORD)); assertFalse(providerInput.get().contains("13812345678")); assertFalse(providerInput.get().contains("never-send")); assertTrue(providerInput.get().contains("EXPLAIN_RISK"));
-        call(404,"GET","/ai/jobs/"+successfulJob,"alice",null,null);
-        var map=get("/ai-maps","leader"); assertFalse(map.get("nodes").isEmpty());
-        call(400,"POST","/ai-maps/edges","leader",Map.of("sourceId",map.get("nodes").get(0).get("id").asText(),"targetId",map.get("nodes").get(0).get("id").asText()),null);
-        post("/ai-maps/edges","leader",Map.of("sourceId",map.get("nodes").get(0).get("id").asText(),"targetId",map.get("nodes").get(1).get("id").asText(),"label","影响")); assertEquals(1,get("/ai-maps","leader").get("edges").size());
-        var edited=JSON.convertValue(result.get("output"),new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){}); edited.remove("generatedAt"); edited.remove("draft"); edited.put("version",result.get("version").asInt()); edited.put("summary","人工确认的摘要");
-        assertEquals("人工确认的摘要",call(200,"PUT","/ai/jobs/"+successfulJob+"/draft","leader",edited,null).at("/output/summary").asText()); call(409,"PUT","/ai/jobs/"+successfulJob+"/draft","leader",edited,null);
-        var task=call(200,"POST","/ai/jobs/"+successfulJob+"/confirm-task","leader",Map.of("version",get("/ai/jobs/"+successfulJob,"leader").get("version").asInt(),"actionIndex",0,"task",taskBody("人工确认任务","alice")),"confirmed-ai-task");
-        assertTrue(task.hasNonNull("id")); assertEquals("PENDING",task.get("status").asText()); assertEquals(tasksBefore,db.count("SELECT count(*) FROM tasks")); approve(task.get("id").asText(),"leader"); assertEquals(tasksBefore+1,db.count("SELECT count(*) FROM tasks"));
-        var stream=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/ai/jobs/"+successfulJob+"/stream")).header("Authorization","Bearer "+tokens.get("leader")).GET().build(),HttpResponse.BodyHandlers.ofString()); assertEquals(200,stream.statusCode()); assertTrue(stream.body().contains("event:result"));
-        assertTrue(get("/ai/usage","leader").get("usage").get(0).get("tokens").asInt()>=100);
-    }
-    @Test @Order(9) void providerFailureTimeoutCancelRetryAndBudget() throws Exception {
-        providerMode.set("INVALID"); var invalid=post("/ai/jobs","leader",Map.of("date",date,"period","day")); waitJob(invalid.get("id").asText(),"leader","FAILED");
-        providerMode.set("FAIL"); var failed=post("/ai/jobs","leader",Map.of("date",date,"period","day")); waitJob(failed.get("id").asText(),"leader","FAILED");
+    @Test @Order(8) void retiredLegacyAiEndpointsReturnNotFoundAndSanitizeAndLimiterWork() throws Exception {
+        call(404,"POST","/ai/jobs","leader",Map.of("date",date,"period","day"),null);
+        call(404,"GET","/ai-maps","leader",null,null);
+        call(404,"GET","/ai/usage","leader",null,null);
         assertTrue(get("/dashboard","leader").get("canDispatch").asBoolean());
-        providerMode.set("OK"); var retry=post("/ai/jobs/"+failed.get("id").asText()+"/retry","leader",Map.of()); waitJob(retry.get("id").asText(),"leader","SUCCEEDED");
-        providerMode.set("SLOW"); var slow=post("/ai/jobs","leader",Map.of("date",date,"period","day")); waitJob(slow.get("id").asText(),"leader","FAILED");
-        // 第二个用户独立限额，取消真正关闭已经开始的 HTTP 流。
-        var cancel=post("/ai/jobs","director",Map.of("date",date,"period","day")); String cancelId=cancel.get("id").asText(); long end=System.nanoTime()+Duration.ofSeconds(10).toNanos();
-        while(db.one("SELECT partial FROM ai_jobs WHERE id=?",cancelId).get("partial").toString().isEmpty()&&System.nanoTime()<end) Thread.sleep(50);
-        call(200,"DELETE","/ai/jobs/"+cancelId,"director",null,null); assertEquals("CANCELLED",get("/ai/jobs/"+cancelId,"director").get("state").asText());
-        providerMode.set("OK"); String budgetKey="workpanel:ai-budget:"+ids.get("director")+":"+LocalDate.now(ZoneOffset.UTC); redis.opsForValue().set(budgetKey,"50000");
-        var budget=post("/ai/jobs","director",Map.of("date",date,"period","day")); waitJob(budget.get("id").asText(),"director","FAILED"); assertTrue(get("/dashboard","director").has("logs"));
+        assertTrue(get("/dashboard","director").has("logs"));
         assertThrows(ApiError.class,()->{ limiter.check("integration-test-limit",1,60); limiter.check("integration-test-limit",1,60); });
-        assertEquals("[已隐藏手机号] [已隐藏敏感信息]",cn.workpanel.module.ai.application.AiApplicationService.sanitize("13812345678 密码:secret"));
+        assertEquals("[已隐藏手机号] [已隐藏敏感信息]",cn.workpanel.module.ai.application.AiText.sanitize("13812345678 密码:secret"));
     }
     @Test @Order(10) void transferDisableCycleAndTenantIsolation() throws Exception {
         configure("alice",Map.of("managerId",ids.get("leader")));
@@ -392,8 +364,7 @@ class BackendIntegrationTest {
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->db.update("INSERT INTO review_steps(request_id,reviewer_id,applicant_id,position,company_id) VALUES (?,?,?,?,?)",review,ids.get("alice"),ids.get("alice"),99,"default"));
         configure("alice",Map.of("managerId",ids.get("reviewer")));
         configure("leader",Map.of("role","DIRECTOR","departmentId","marketing","teamId",""));
-        call(404,"GET","/logs/"+log,"leader",null,null); call(404,"GET","/ai/jobs/"+successfulJob,"leader",null,null);
-        assertTrue(get("/ai-maps","leader").get("nodes").isEmpty());
+        call(404,"GET","/logs/"+log,"leader",null,null);
         configure("bob",Map.of("status","DISABLED")); call(401,"GET","/auth/me","bob",null,null);
         db.update("INSERT INTO companies VALUES ('other','另一公司')"); db.update("INSERT INTO users(id,company_id,account,password_hash,phone,name,role,status) VALUES ('other-user','other','other-user','hash','13700000001','外部人员','EMPLOYEE','ACTIVE')");
         call(404,"GET","/profiles/other-user","founder",null,null);

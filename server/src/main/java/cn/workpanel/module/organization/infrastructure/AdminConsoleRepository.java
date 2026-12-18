@@ -81,10 +81,4 @@ public class AdminConsoleRepository {
         db.update("UPDATE users SET gender=COALESCE(?,gender),id_card_number=COALESCE(?,id_card_number) WHERE id=? AND company_id=?",gender,idCardNumber,id,actor.company());
     }
     public void audit(Actor actor,String type,String id,Object before,Object after,String reason) { db.audit(actor,type,id,before,after,reason); }
-    public void finishPendingAccount(Actor actor,String id,boolean activated) {
-        if(activated) db.update("UPDATE users SET employment_start_date=COALESCE(employment_start_date,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) WHERE id=? AND company_id=? AND status='ACTIVE'",id,actor.company());
-        db.update("DELETE FROM sessions WHERE user_id=?",id);
-        db.update("UPDATE review_steps SET state='SUPERSEDED' WHERE request_id IN (SELECT id FROM review_requests WHERE company_id=? AND target_id=? AND kind='MEMBERSHIP' AND status='PENDING') AND state='PENDING'",actor.company(),id);
-        db.update("UPDATE review_requests SET status='SUPERSEDED' WHERE company_id=? AND target_id=? AND kind='MEMBERSHIP' AND status='PENDING'",actor.company(),id);
-    }
 }

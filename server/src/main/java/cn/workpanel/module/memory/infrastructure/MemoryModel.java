@@ -2,7 +2,7 @@ package cn.workpanel.module.memory.infrastructure;
 import cn.workpanel.core.*;
 import cn.workpanel.module.memory.application.*;
 
-import cn.workpanel.module.ai.application.AiApplicationService;
+import cn.workpanel.module.ai.application.AiText;
 import cn.workpanel.module.review.application.ReviewApplicationService;
 
 import org.springframework.stereotype.Service;
@@ -56,7 +56,7 @@ public class MemoryModel {
             var req=HttpRequest.newBuilder(URI.create(url+"/chat/completions")).timeout(Duration.ofSeconds(timeout)).header("Authorization","Bearer "+key).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body,StandardCharsets.UTF_8)).build();
             var response=http.send(req,HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if(response.statusCode()!=200) throw new ApiError(503,"AI_PROVIDER_FAILED","模型服务暂不可用");
-            Map<String,Object> envelope=db.read(response.body()); var choices=AiApplicationService.maps(envelope,"choices",10);
+            Map<String,Object> envelope=db.read(response.body()); var choices=AiText.maps(envelope,"choices",10);
             if(choices.isEmpty()) throw ApiError.bad("AI_SCHEMA","模型响应格式无效");
             String content=Db.required(db.read(choices.getFirst().get("message")),"content"); if(content.length()>20000) throw ApiError.bad("AI_SCHEMA","模型响应过长");
             int usage=reserve; if(envelope.get("usage") instanceof Map<?,?> u&&u.get("total_tokens") instanceof Number n&&n.intValue()>0) usage=n.intValue();

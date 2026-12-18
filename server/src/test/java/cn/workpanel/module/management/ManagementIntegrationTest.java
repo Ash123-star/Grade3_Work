@@ -28,18 +28,21 @@ class ManagementIntegrationTest extends IntegrationTestSupport {
                 if(path.startsWith("/api/commerce/"))commerce.add(path);
                 for(String prefix:List.of("/api/management","/api/admin/workspace","/api/admin/console/reviews",
                         "/api/hr/grants","/api/offline-activities","/api/offline-deliveries","/api/auth/register",
-                        "/api/auth/departments","/api/organization/membership-application","/api/customer-operations/handoff"))
+                        "/api/auth/departments","/api/organization/membership-application","/api/organization/reviewer-application",
+                        "/api/ai/jobs","/api/ai-maps/edges","/api/customer-operations/handoff"))
                     assertFalse(path.equals(prefix)||path.startsWith(prefix+"/"),path);
                 assertFalse(path.endsWith("/withdraw-offline"),path);
                 assertFalse(path.matches("/api/customers/[^/]+/(membership|benefits|participations|service-team)(/.*)?"),path);
             }
             assertEquals(Set.of("/api/commerce/imports/member-orders/template","/api/commerce/imports/member-orders/preview",
-                "/api/commerce/imports/member-orders/confirm"),commerce);
+                "/api/commerce/imports/member-orders/confirm","/api/commerce/imports/member-orders/batches/{batchId}/file"),commerce);
             assertTrue(paths.contains("/api/reviews/{id}/reviewer-candidates"));
             assertTrue(paths.contains("/api/customer-operations/members"));
             assertTrue(paths.contains("/api/hr/contracts/{id}/versions/{version}/original"));
+            assertTrue(paths.contains("/api/hr/contracts/template"));
+            assertTrue(paths.contains("/api/customers/imports/{id}/file"));
         }
-        for(String model:List.of("Registration","MembershipApplication","Comment"))
+        for(String model:List.of("Registration","MembershipApplication","Comment","ReviewerApplication","AiJobRequest","MapEdge"))
             assertFalse(spec.at("/components/schemas").has(model),model);
     }
 

@@ -4,7 +4,7 @@
 
 ## 启动
 
-v4.0 升级前备份 PostgreSQL 与私有对象，核对 [V68–V76](database-schema.md) 和待审数据。设置 `WEB_ADMIN_ACCOUNT` 为指定管理员账号（默认沿用 `ADMIN_ACCOUNT`）。旧令牌不自动获得 Web 权限，需从 `/api/auth/web-login` 重新登录。
+v4.0 升级前备份 PostgreSQL 与私有对象，核对 [V68–V77](database-schema.md) 和待审数据。设置 `WEB_ADMIN_ACCOUNT` 为指定管理员账号（默认沿用 `ADMIN_ACCOUNT`）。旧令牌不自动获得 Web 权限，需从 `/api/auth/web-login` 重新登录。V77 启用导入原件和合同模板归档；回退前停写并停用旧版清理任务，保留新增引用和私有对象。
 
 商城确认需要 V76。先备份会员期、订单流水和幂等记录，再升级 API。Web 开发环境通过 `VITE_API_TARGET` 指向对应 API 根地址，页面使用同源 `/api`。请重新下载 G 列为“是否中奖”的模板。先用测试客户验证同一文件再次导入不扣款。若需回退，先停确认入口，保留 V76 数据与审计；旧服务无法区分实付与授权额度，不能直接用旧金额汇总核账。
 
@@ -20,7 +20,7 @@ Redis 密码使用字母、数字、下划线或连字符，建议随机生成�
 powershell -ExecutionPolicy Bypass -File scripts/start-backend.ps1
 ```
 
-首次运行缺少 `.env` 时，脚本创建空配置模板并提示填写。Flyway 按 `server/src/main/resources/db/migration/` 中的已发布脚本执行追加式迁移，当前结构迁移已到 V23；完整模型与约束见 `docs/database-schema.md`，不依据旧交付批次限制迁移版本。初始化管理员由环境变量创建并记录审计；重复启动不覆盖现有账号或密码。数据库已初始化后，更改环境变量不会更改既有数据库密码。旧实验分支已执行同名 V4/V5 记忆迁移的数据库不能直接升级，应使用备份和独立数据库迁移，禁止改写 Flyway 历史。
+首次运行缺少 `.env` 时，脚本创建空配置模板并提示填写。Flyway 按 `server/src/main/resources/db/migration/` 中的已发布脚本执行追加式迁移（当前已到 V77）；完整模型与约束见 `docs/database-schema.md`。初始化管理员由环境变量创建并记录审计；重复启动不覆盖现有账号或密码。数据库已初始化后，更改环境变量不会更改既有数据库密码。禁止改写已发布的 Flyway 历史。
 
 | 服务 | 本机地址 | 说明 |
 | --- | --- | --- |
@@ -31,12 +31,13 @@ powershell -ExecutionPolicy Bypass -File scripts/start-backend.ps1
 | Redis | 127.0.0.1:56382 | 请求限流、AI 预算 |
 | Neo4j Bolt | 127.0.0.1:57688 | 授权关系投影；客户端不直连 |
 
-部署使用独立 Compose 项目 `workpanel-backend` 和独立持久卷。已有 `deploy/compose.yaml` 数据基础包使用另一套 UUID 表结构；此后端的 Flyway 表不能直接应用到该已迁移数据库。现有数据基础环境保持独立，此服务用新的空库初始化。
+部署使用独立 Compose 项目 `workpanel-backend` 和独立持久卷（历史独立 `deploy/compose.yaml` 与 `deploy/postgresql/` 已清理）。
 
 ```powershell
 docker compose --env-file deploy/backend/.env -f deploy/backend/compose.yaml ps
 docker compose --env-file deploy/backend/.env -f deploy/backend/compose.yaml logs --tail 50 api
-docker compose --env-file deploy/backend/.env -f deploy/backend/compose.yaml down```
+docker compose --env-file deploy/backend/.env -f deploy/backend/compose.yaml down
+```
 
 停止不带 `-v`，保留数据。正式 HTTPS 部署时设置 `API_DOMAIN` 为已指向服务器的域名、设置真实 `CORS_ORIGINS`，开放 80/443 后运行 `scripts/start-backend.ps1 -Https`。Caddy 自动申请证书并对 SSE 及时刷新；API 和三个数据库的宿主端口绑定回环地址。生产域名与证书签发需在实际部署环境验收。
 
@@ -68,13 +69,9 @@ docker compose --env-file deploy/backend/.env -f deploy/backend/compose.yaml dow
 
 仅服务端持有 `DEEPSEEK_API_KEY`；配置 `DEEPSEEK_BASE_URL`（默认 https://api.deepseek.com）和 `DEEPSEEK_MODEL`（默认 deepseek-chat，部署时按 [官方文档](https://api-docs.deepseek.com/) 选择可用模型）。未配置密钥返回 503 `AI_NOT_CONFIGURED`，日志和任务照常工作。
 
-`POST /api/ai/jobs` 保存范围内必要业务文本及来源；后台异步读取 DeepSeek SSE。支持查询、流式观察、取消和新 job 重试；尚无输出时最多重试一次。输入剔除用户凭据、手机号及私人备注，对业务文本中常见密码/手机号标记做隐藏；提示语作为数据处理。所有结果结构、来源和候选负责人再次校验，job 和地图只归生成者本人所有。调岗导致来源失权后，旧 job 也拒绝读取，地图过滤失权节点。
+使用 `POST /api/ai/work-items` 创建工作项，按 ID 查询、订阅 `stream`、追加 `messages` 或执行 `confirm`、`cancel`、`retry`。写请求需要 `Idempotency-Key`；新建和重试共用每用户每分钟 25 次限额。旧 AI 作业与地图连线接口已退役，客户端需切换到[工作台契约](backend-interface.md)。
 
-AI 作业与记忆模型调用分别限每用户每分钟 25 次，完整规则见 [产品需求文档 3.4 节](../方案.md#34-全局接口安全与频率限流规范)；每日每人 50000 tokens（UTC 日界），单次输出最多 2000 tokens。输入限制 60000 字符。调用前按文本长度与输出上限保守预留预算；收到供应商用量后结算。失败/取消且未收到用量时保留预留消耗；数据库记录与 Redis 限额共同防止清空缓存绕过预算。用量统计显示该保守口径。
-
-成功输出均带 `draft:true`、来源和生成时间。用户可编辑摘要、节点、行动；修改检查版本并保留生成时间，增加编辑时间，重建该 job 节点时清理旧连接。用户确认完整任务后 `confirm-task` 才进入普通派发鉴权及幂等事务。模型自身不调用业务写接口。
-
-当前 worker 为单实例。服务重启把中断的 `RUNNING` job 标为可重试失败；不要横向启动多个 API 副本，直到增加 worker 租约和跨实例取消路由。
+记忆模型调用单独限流，完整规则见[产品需求文档 3.4 节](../方案.md#34-全局接口安全与频率限流规范)。
 
 ## 验证与备份
 
@@ -88,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File scripts/backup-backend.ps1
 
 本机 Java 进程因 Windows 提交内存不足无法启动时，可以加 `-DockerMaven`，在限制为 1GB/2 核的 Java 21 容器内运行同一套测试，数据库连接使用 `host.docker.internal`。该方式复用用户 Maven 缓存，不需额外安装 Java；普通方式需要本机 Java 21 和 Maven 3.9。Docker 构建会在受限内存的 Maven 阶段打包，再生成非 root JRE 运行镜像。
 
-备份为 PostgreSQL 自定义格式，包含账号、业务、记忆、遗忘排除规则、审计、通知、AI 和附件，默认位于被 Git 忽略的 `deploy/backend/backups/`。Neo4j 可由 PostgreSQL 重建；Redis 只存临时限流及预算，持久业务用量保存在 PostgreSQL。备份文件应按业务数据管理访问权限，并单独保存 `.env`。
+备份为 PostgreSQL 自定义格式，包含账号、业务、记忆、遗忘排除规则、审计、通知、AI、附件元数据及历史数据库正文，默认位于被 Git 忽略的 `deploy/backend/backups/`。`-UploadToOss` 可另存数据库备份和遗忘账本，不包含 OSS 对象正文，恢复时须另行核对私有对象与数据库引用。Neo4j 可由 PostgreSQL 重建；Redis 只存临时限流及预算，持久业务用量保存在 PostgreSQL。备份文件应按业务数据管理访问权限，并单独保存 `.env`。
 
 恢复到全新隔离数据库时，保持目标库和 API 离线，`docker cp` 备份入数据库容器，通过 `pg_restore -U workpanel -d <新库> --no-owner --no-privileges <容器内路径>` 恢复。必须导入比备份更新的独立遗忘账本，并执行 `deploy/backend/replay-ai-forget.sql`，重建知识索引与 Neo4j 投影且核查遗忘内容不可见后才切换流量；详见 `docs/ai-map-operations.md`。不在现有业务库直接覆盖恢复。应用回滚保持数据库迁移向前，新增结构通过下一个 Flyway 版本调整。
 

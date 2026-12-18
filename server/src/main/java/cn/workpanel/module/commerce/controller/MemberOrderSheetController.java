@@ -43,6 +43,16 @@ public class MemberOrderSheetController {
         var receipt=sheets.confirm(Actor.current(request),file.getOriginalFilename(),read(file),previewToken,key);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(receipt);
     }
+    /** v1 指定 Web 管理员按 batchId 下载已确认归档的 XLSX 原表；幂等只读，无版本要求。
+     * 403 失权，404 批次不存在或无归档原件，503 存储不可用。 */
+    @GetMapping("/batches/{batchId}/file")
+    public ResponseEntity<byte[]> archive(HttpServletRequest request,@PathVariable String batchId){
+        var file=sheets.archiveFile(Actor.current(request),batchId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Content-Type-Options","nosniff")
+            .contentType(MediaType.parseMediaType(file.contentType()))
+            .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(file.filename(),StandardCharsets.UTF_8).build().toString())
+            .body(file.bytes());
+    }
     private static byte[] read(MultipartFile file)throws IOException{
         if(file.getSize()>1024*1024)throw new cn.workpanel.core.ApiError(413,"COMMERCE_FILE_TOO_LARGE","每份文件上限为1 MiB");
         try(var stream=file.getInputStream()){return stream.readNBytes(1024*1024+1);}

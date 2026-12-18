@@ -2,7 +2,6 @@ package cn.workpanel.module.customer.controller;
 
 import cn.workpanel.core.Actor;
 import cn.workpanel.module.customer.application.CustomerOperationsService;
-import cn.workpanel.module.customer.domain.CustomerOperations.*;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;

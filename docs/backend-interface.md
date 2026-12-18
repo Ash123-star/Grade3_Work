@@ -10,7 +10,7 @@
 - `GET /api/customers/{id}/progress` 只返回当前可见的正式记录。可组合 `actorId`、`followUpType`、`from` 和 `to`，按提交时间倒序，历史记录没有提交时间时用创建时间。起止时间须带时区，含起点、不含终点。例：`?followUpType=PHONE&from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z`。无效方式、时间倒置或重复参数返回 400；无客户权限返回 404。
 - `POST /api/customers/{id}/progress` 必填 `stage,note,followUpType` 与 `Idempotency-Key`。方式可选 `PHONE,WECHAT,VISIT,CALLBACK,OTHER`，仅 `OTHER` 接受非空 `followUpOther`。可传 `feedback,outcome,nextPlan,attachmentIds,nextFollowUpAt,banquetPeriodId`。创始人普通跟进返回 201；员工提审返回 202。只有对接员工能报告宴请，审核通过时原子核销指定有效期；冲突 409。`GET /api/customers/followup-plans` 仅返回本人计划。纯日期按上海 09:00 提醒；没有日期的较新正式记录结束本人旧计划。
 - `GET /api/customers/{id}/tasks` 按基础任务权限或该客户的 `collection:tasks` 授权返回关联任务。标签只按本公司唯一全名自动关联，绑定后改名不换客户；重名由创始人 `PUT .../task-labels/{label}` 明确绑定，传 `bound,version`。
-- 基础资料模板 `GET /api/customers/imports/template` 的第八列是来源说明，不再导入 VIP 等级。`POST .../imports/preview` 和 `POST .../imports/{id}/confirm` 限创始人；确认须传 `skipInvalid` 和幂等键。`GET /api/customers/export` 复用目录权限，未授权字段留空。此模板不办理会员入账。
+- 基础资料模板 `GET /api/customers/imports/template` 的第八列是来源说明，不再导入 VIP 等级。`POST .../imports/preview` 和 `POST .../imports/{id}/confirm` 限创始人；预览同步归档原文件至私有 OSS（2h 预览 TTL，返回 `archiveAttachmentId`），确认须传 `skipInvalid` 和幂等键，成功后转为永久审计归档；创始人可通过 `GET /api/customers/imports/{id}/file` 下载原始表格。`GET /api/customers/export` 复用目录权限、未授权字段留空，并经 `GeneratedFiles` 持久化至私有 OSS 返回 `X-Generated-File-Id`。此模板不办理会员入账。
 
 `GET /api/reviews/routing-incidents?cursor=0&limit=20` 仅向使用移动会话的本公司指定管理账号返回待配置摘要，不返回客户名称、申请内容、理由或联系方式。处理关系修复后重用原申请；重建审核步骤不表示批准，也不改变业务目标版本。
 
@@ -28,7 +28,7 @@
 
 Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一写入私有OSS，历史bytea在迁移前兼容读取，附件ID不变。`POST /api/attachments`原multipart契约及10MB/AI用途限制不变，只有对象写入、读回哈希校验和READY元数据提交后返回成功；`GET /api/attachments/{id}`每次检查当前身份/公司/业务范围，禁止公开URL和共享缓存。503 `STORAGE_UNAVAILABLE`、502 `FILE_INTEGRITY_ERROR`、404 `FILE_NOT_FOUND`均保留统一错误及traceId，不返回供应商异常或凭据。
 
-既有统计CSV导出和模板预填文件先持久化OSS再通过原接口返回，CSV额外响应头 `X-Generated-File-Id`。新增 `GET /api/generated-files/{id}`仅允许同公司本人且来源仍授权/版本有效时下载；默认24小时过期，404过期/不存在、403越权、409 `SOURCE_CHANGED`。附件兼容入口也重验生成文件来源。生成不修改业务版本，重复生成可产生新文件，无幂等键要求。
+既有统计 CSV 导出、制度模板预填（`POST /api/procedures/{id}/template-files/{file}`）、客户基础资料导出（`GET /api/customers/export`）和入职前待签劳动合同打包（`POST /api/hr/contracts/prepare`）均先持久化至私有 OSS 再通过原接口返回二进制，并统一附带响应头 `X-Generated-File-Id`。`GET /api/generated-files/{id}` 仅允许同公司本人且来源仍授权/版本有效时下载；默认 24 小时过期，404 过期/不存在、403 越权、409 `SOURCE_CHANGED`。附件兼容入口也重验生成文件来源。生成不修改业务版本，重复生成可产生新文件，无幂等键要求。
 
 新增公开只读 `GET /api/assets/manifest`（当前完整版本清单，ETag/304、无版本404）和 `GET /api/assets/{release}/{*path}`（已发布白名单静态文件，内容类型、哈希ETag及不可变缓存）。仅用于产品图片/SVG/纹理/字体/许可证，不接受任意OSS Key、Bucket或URL；非法/未发布/目录穿越路径拒绝，不授予业务文件访问权。原生启动必需资源保留安装副本，运行时客户端经统一资源加载器访问并校验/缓存。部署、历史迁移和回滚见 `docs/oss-storage.md`。
 
@@ -40,9 +40,7 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 根路径为 `/api`。除公开登录、健康检查、公开素材与接口说明外均需 `Authorization: Bearer <session-token>`。每个响应带 `X-Trace-Id`；错误体为 `{code,message,traceId}`。列表使用 `{items,total,nextCursor}`，`cursor` 为偏移量，`limit` 范围 1–100。时间使用 UTC ISO-8601，业务日期按 `Asia/Shanghai` 且周一为周首。
 
-[移动端补充快照](mobile-openapi-contract.yaml)保存历史补充契约，不覆盖Controller/运行时SpringDoc，也不独立维护完成度。其旧IMPLEMENTED_UNVERIFIED标签与“尚未编译/迁移”的结论已过期；状态统一见 [接口接入与待验收](backend-interface-gaps.md) 及验证入口。接口变化须同步运行时SpringDoc、OpenAPI、调用方和契约测试。
-
-移动端与服务端的逐项缺口、当前实现状态和后端接手验收要求见 [`docs/backend-interface-gaps.md`](backend-interface-gaps.md)。其中“缺失/不匹配”只表示协议或运行端点尚未兑现，不表示移动端 Mock 已替代服务端业务。
+接口变化须同步运行时 SpringDoc、[OpenAPI 快照](openapi.json)、调用方和契约测试。移动端接入范围见[接口覆盖说明](../mobile/docs/api-surface-coverage.md)，实际验证见[后端验证](backend-validation.md)；Mock 不能替代服务端验收。
 
 写请求只接受文档列出的字段。更新请求携带 `version`；创建请求可携带 `Idempotency-Key`。版本冲突返回 `409`，越权对象通常返回 `404`，明确的人员筛选越权返回 `403`。
 
@@ -68,7 +66,7 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 - D 会员备注去首尾空白后，精确匹配本公司有创建人的有效客户。B 用户名称和收货人不参与。未匹配或已过期跳过（`SKIP`），同名阻断（`ERROR`）。C 到期日包含上海当天。首次开通（`OPEN`）和过期续期（`RENEW`）从确认日生效，每期 10000 元并有一次宴请；有效期内只接收相同到期日的订单（`APPLY`），不能重置宴请或剩余额度。
 - G 为“是”时扣除 P 订单金额，最多扣至零；“否”不扣。Q 实付应为 0，E 已省金额不计入余额。不处理退款或取消。H 订单编号按公司去重，保留前导零；同单多行只扣一次，已入账的相同订单标记 `DUPLICATE`。同编号客户、到期日、金额或中奖标识冲突时阻断整批。一个文件中按订单首次出现的顺序计算。
-- `confirmable=true` 才能提交。`POST /api/commerce/imports/member-orders/confirm` 使用 multipart 字段 `file`（本次预检原文件）、`previewToken` 和请求头 `Idempotency-Key`。预检有错误、无有效订单，或文件、客户、日期、余额等已变时，不写入业务数据。预检失效及同键异内容返回 409；同键同内容重试返回原回执。成功返回 `batchId,imported,opened,renewed,skipped,deducted`，分别表示批次、入账订单数、开通人数、续期人数、跳过订单组数和实际扣减总额。网络中断时用原文件、原预检值和原键重试。权限不足 403。
+- `confirmable=true` 才能提交。`POST /api/commerce/imports/member-orders/confirm` 使用 multipart 字段 `file`（本次预检原文件）、`previewToken` 和请求头 `Idempotency-Key`。预检有错误、无有效订单，或文件、客户、日期、余额等已变时，不写入业务数据。预检失效及同键异内容返回 409；同键同内容重试返回原回执。成功将确认原表归档至私有 OSS，返回 `batchId,archiveAttachmentId,imported,opened,renewed,skipped,deducted`，分别表示批次、归档附件 ID、入账订单数、开通人数、续期人数、跳过订单组数和实际扣减总额；指定 Web 管理员可通过 `GET /api/commerce/imports/member-orders/batches/{batchId}/file` 下载批次原表。网络中断时用原文件、原预检值和原键重试。权限不足 403。
 
 ## 认证 `/auth`
 
@@ -88,7 +86,7 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 任务事件 `actor_name`、审核步骤 `reviewer_name`、审计 `actor_name` 为同公司 `users.name`。姓名缺失显示未知成员，不回退登录账号/内部ID。日志保留业务日期，但列表/卡片标题从work首个非空行生成最多48字符摘要，无正文显示工作日志，无新增存储字段。运行时OpenAPI模式已同步；`docs/openapi.json`快照留待统一验收时重新导出。
 
-组织树和 `/people` 返回范围内数据。人员目录项增加可空 `employmentStartDate`（真实入职日期，YYYY-MM-DD），沿用原组织查询权限，无新增表或接口。移动端点击授权员工可展示入职日期及按上海业务日计算的工龄；缺失/未来日期不从注册时间推测。管理员策略、人员和组织单元的关键变更使用 `version`、`reason`，通过审核后生效。主要接口：`GET /organization`、`GET /organization/departments`、`GET /organization/people`、`GET /organization/review-policy`、`POST /organization/review-policy/revisions`、`POST /organization/reviewer-application`、`POST /organization/users/{id}/revisions`、`POST /organization/{departments|teams}/revisions`、`GET /organization/audit`。
+组织树和 `/people` 返回范围内数据。人员目录项增加可空 `employmentStartDate`（真实入职日期，YYYY-MM-DD），沿用原组织查询权限，无新增表或接口。移动端点击授权员工可展示入职日期及按上海业务日计算的工龄；缺失/未来日期不从注册时间推测。管理员策略、人员和组织单元的关键变更使用 `version`、`reason`，通过审核后生效。主要接口：`GET /organization`、`GET /organization/departments`、`GET /organization/people`、`GET /organization/review-policy`、`POST /organization/review-policy/revisions`、`POST /organization/users/{id}/revisions`、`POST /organization/{departments|teams}/revisions`、`GET /organization/audit`。（旧 `POST /organization/reviewer-application` 已随复核职责直配机制下线。）
 
 - `GET /api/organization/task-audit`：仅ADMIN，taskId可选（最多100字）、cursor>=0、limit为1至100。返回items/total/nextCursor；条目包含审计原字段及actor_name/task_id。过滤任务直接事件、任务审核申请/决定及最终生效；数据库按公司过滤后计数分页。无权/未知taskId均空，非法分页400、非ADMIN403。无版本及幂等键，只读。
 
@@ -160,11 +158,11 @@ Issue #94：“今日任务”候选来自完整的本人参与任务，仅 `REC
 
 ## AI `/ai`
 
-`POST /ai/jobs` 创建异步草稿，`GET/DELETE /ai/jobs/{id}` 查询或取消，`POST /ai/jobs/{id}/retry` 重试，`PUT /ai/jobs/{id}/draft` 按版本编辑，`GET /ai/jobs/{id}/stream` 读取 SSE，`GET /ai/usage` 查看用量。`GET /ai-maps` 和 `POST /ai-maps/edges` 管理本人范围内地图。`POST /ai/jobs/{id}/confirm-task` 必须带幂等键，确认后重新走任务派发权限和事务；AI 失败返回 job 状态，不影响普通任务和日志。
+AI 协作工作台主入口为 `/api/ai/work-items*`（含创建/重试 25 次/分钟限流）、`/api/procedures*`（含 `POST /api/procedures/{id}/template-files/{file}` 返回 `X-Generated-File-Id`）与下方长期记忆/发展分析接口。早期 `/api/ai/jobs*`、`GET /api/ai/usage`、`GET /api/ai-maps` 与 `/api/ai-maps/edges` 已退役，保留 `/api/ai-maps/development`。
 
 ## Flutter 接口缺口（待完成）
 
-2026-10-29剩余接口实现状态见 [统一接入状态](backend-interface-gaps.md)。任务评论/日志回复和RETURNED后端已存在，本批接通客户端退回及通知映射；成果反馈增加最多5个attachments（仅本人上传同公司可用材料，复用任务读取授权）。`GET /organization/teams`返回当前组织树范围内团队目录。意见反馈已由用户取消，移动端入口/表单/Mock资源移除，旧深链返回帮助页；不新增feedback接口。阅读登记已停用，不新增阅读人员清单。
+任务评论/日志回复和 RETURNED 已接通客户端退回及通知映射；成果反馈增加最多5个attachments（仅本人上传同公司可用材料，复用任务读取授权）。`GET /organization/teams`返回当前组织树范围内团队目录。意见反馈已由用户取消，移动端入口/表单/Mock资源移除，旧深链返回帮助页；不新增feedback接口。阅读登记已停用，不新增阅读人员清单。
 
 AI作业创建增加 `scope=SELF|AUTHORIZED`（默认AUTHORIZED），服务端权限仍是上限，SELF仅本人日志、参与/派发任务和本人重点，后台执行/重试保留范围。确认请求为 `{version,actionIndex,task}`，必须携带1–128位Idempotency-Key；作业行锁、当前来源及派发权限、版本检查、任务/审核创建和V23确认回执同事务。首次旧版本返回409 VERSION_CONFLICT，同键同规范化命令重放原结果，同键异内容409 IDEMPOTENCY_CONFLICT；重放仍重验当前及原行动来源。返回TASK_CREATE审核对象，客户端跳转审核结果，不能将申请ID当任务ID。上述源码均未编译、测试、启动或迁移；最终统一验收时重新生成运行时快照。
 
@@ -267,7 +265,9 @@ Web 合同管理中，「待签署」对应 `DRAFT`，预览后经管理员确�
 
 ## 员工合同生命周期（#130）
 
-入职前可用 `GET /api/hr/contracts/template` 下载通用 DOCX。`POST /api/hr/contracts/prepare` 提交 `title,startsOn,endsOn,fields`，`fields` 必填 `employer,employee,term,work,hours,pay,benefits,protection,termination`，可选 `additional`。返回同一份待签信息的 DOCX/PDF 压缩包，响应头 `X-Template-Version` 标明版本。此操作不创建员工。来源：平顶山市人社局《劳动合同（通用）》`https://rsj.pds.gov.cn/contents/66103/753807.html`，模板版本 `general-pds-2020-b5de5d49`。
+指定 Web 管理员可通过 `POST /api/hr/contracts/template` 上传企业模板：multipart `file` 为不超过 10 MiB 的 DOCX，`sourceNote` 可选，最多 500 字。返回 `id,attachmentId,templateVersion,sourceNote`。无前置版本或幂等键，即使文件内容相同也会新增历史和审计记录，网络中断后应先核对当前模板；格式或说明错误 400，失权 403，超限 413，存储不可用 503。
+
+入职前可用 `GET /api/hr/contracts/template` 下载当前生效劳动合同 DOCX（优先返回本公司上传至私有 OSS 的确认版正式模板，未上传时回退通用示范文本），响应头 `X-Template-Version` 标明版本（企业模板为 `custom-<sha256前12位>`，回退示范文本为 `general-pds-2020-b5de5d49`）。`POST /api/hr/contracts/prepare` 提交 `title,startsOn,endsOn,fields`，`fields` 必填 `employer,employee,term,work,hours,pay,benefits,protection,termination`，可选 `additional`。返回同一份待签信息的 DOCX/PDF 压缩包，同时持久化至私有 OSS（默认 24h）并返回响应头 `X-Template-Version` 与 `X-Generated-File-Id`。此操作不创建员工。回退示范来源：平顶山市人社局《劳动合同（通用）》`https://rsj.pds.gov.cn/contents/66103/753807.html`。
 
 在既有未签草稿接口上增加状态推进；全部接口仅限同公司配置管理账号，401/403/404/409 语义沿用 `/api/hr`。
 

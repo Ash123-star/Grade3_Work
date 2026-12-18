@@ -86,9 +86,14 @@ class RateLimitIntegrationTest {
     }
 
     HttpResponse<String> request(String method, String path, String bearer, Object body) throws Exception {
+        return request(method, path, bearer, body, null);
+    }
+
+    HttpResponse<String> request(String method, String path, String bearer, Object body, String idempotencyKey) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api" + path))
             .timeout(Duration.ofSeconds(15));
         if (bearer != null) builder.header("Authorization", "Bearer " + bearer);
+        if (idempotencyKey != null) builder.header("Idempotency-Key", idempotencyKey);
         if (body != null) builder.header("Content-Type", "application/json");
         return http.send(builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
             : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(), HttpResponse.BodyHandlers.ofString());
@@ -138,13 +143,13 @@ class RateLimitIntegrationTest {
         assertEquals("601", redis.opsForValue().get("workpanel:api:" + firstId));
     }
 
-    @Test void aiJobAllowsTwentyFifthAndRejectsNextBeforeCreatingJob() throws Exception {
+    @Test void aiWorkAllowsTwentyFifthAndRejectsNextBeforeCreatingItem() throws Exception {
         seed("ai:" + actor.id(), 24);
-        Map<String, Object> command = Map.of("date", LocalDate.now(ZoneId.of("Asia/Shanghai")).toString(), "period", "day", "scope", "SELF");
-        var allowed = request("POST", "/ai/jobs", token, command);
-        assertEquals(200, allowed.statusCode(), allowed.body());
-        rateLimited(request("POST", "/ai/jobs", token, command));
-        assertEquals(1, db.count("SELECT count(*) FROM ai_jobs WHERE owner_id=?", actor.id()));
+        Map<String, Object> command = Map.of("text", "整理限流测试事项");
+        var allowed = request("POST", "/ai/work-items", token, command, "rate-work-1");
+        assertEquals(202, allowed.statusCode(), allowed.body());
+        rateLimited(request("POST", "/ai/work-items", token, command, "rate-work-2"));
+        assertEquals(1, db.count("SELECT count(*) FROM ai_work_items WHERE owner_id=?", actor.id()));
     }
 
     @Test void memoryModelAllowsTwentyFifthAndRejectsNextBeforeCallingProvider() throws Exception {

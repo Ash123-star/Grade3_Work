@@ -40,8 +40,6 @@ public class OrganizationController {
         @RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="30") int limit) {
         return service.proposalPeople(Actor.current(request),search,cursor,limit);
     }
-    /** ACTIVE 非复核人申请公司复核职责：version/reason；已具备409、无效400；当前直属上级批准，员工角色不改变；此职责不授予多级审核权限。 */
-    @PostMapping("/reviewer-application") public Map<String, Object> reviewer(HttpServletRequest request, @RequestBody Map<String, Object> body) { return service.reviewer(Actor.current(request), body); }
     /** 管理员申请人员变更：version/reason及组织/角色/状态字段；非法400、范围外404；审核通过前旧值有效，最终版本冲突409。
      * 创建候选不采用幂等键；重复候选仍在最终版本校验时解决冲突。 */
     @PostMapping("/users/{id}/revisions") public Map<String, Object> revise(HttpServletRequest request, @PathVariable String id, @RequestBody Map<String, Object> body) { return service.revise(Actor.current(request), id, body); }

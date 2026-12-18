@@ -4,13 +4,17 @@ import cn.workpanel.core.Actor;
 import cn.workpanel.core.ApiError;
 import cn.workpanel.core.Db;
 import cn.workpanel.module.attachment.application.BinaryFiles;
+import cn.workpanel.module.attachment.application.GeneratedFiles;
 import cn.workpanel.module.organization.domain.ContractDates;
 import cn.workpanel.module.organization.infrastructure.ContractDraftRepository;
 import cn.workpanel.module.organization.infrastructure.HrRepository;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.io.IOException;
@@ -29,46 +33,113 @@ public class ContractDraftService {
     private final ContractDraftRepository drafts;
     private final ContractDocumentGenerator generator;
     private final BinaryFiles files;
+    private final GeneratedFiles generated;
+    private final TransactionTemplate tx;
     private final ContractDraftFailureRecorder failures;
 
     public ContractDraftService(HrAccess access, HrRepository hr, ContractDraftRepository drafts,
                                 ContractDocumentGenerator generator, BinaryFiles files,
-                                ContractDraftFailureRecorder failures,HrService contracts) {
-        this.contracts=contracts;
+                                GeneratedFiles generated, PlatformTransactionManager manager,
+                                ContractDraftFailureRecorder failures, HrService contracts) {
+        this.contracts = contracts;
         this.access = access;
         this.hr = hr;
         this.drafts = drafts;
         this.generator = generator;
         this.files = files;
+        this.generated = generated;
+        this.tx = new TransactionTemplate(manager);
         this.failures = failures;
     }
 
-    public byte[] template(Actor request){
-        access.require(request);
-        return PoiPdfContractDocumentGenerator.template();
+    public record TemplateFile(byte[] bytes, String version, String filename) {}
+    public record PreparedPackage(String id, String version, byte[] bytes) {}
+
+    public TemplateFile templateFile(Actor request) {
+        var actor = access.require(request);
+        var custom = drafts.activeTemplate(actor.company());
+        if (custom.isPresent()) {
+            var row = custom.get();
+            return new TemplateFile(files.bytes(row), Db.str(row, "template_version"), Db.str(row, "filename"));
+        }
+        return new TemplateFile(PoiPdfContractDocumentGenerator.template(), PoiPdfContractDocumentGenerator.TEMPLATE_VERSION, "contract.docx");
     }
 
-    @Transactional
-    public byte[] prepare(Actor request,Map<String,Object> body){
-        var actor=access.require(request);
-        Db.fields(body,"title","startsOn","endsOn","fields");
-        var start=ContractDates.date(body,"startsOn");
-        var end=ContractDates.date(body,"endsOn");
-        if(start.isAfter(end))throw ApiError.bad("INVALID_CONTRACT_DATE","到期日不能早于开始日");
-        var title=title(Db.required(body,"title"));
-        if(title==null||title.indexOf(0)>=0||!(body.get("fields") instanceof Map<?,?> fields)
-                || !FIELDS.containsAll(fields.keySet()) || !fields.keySet().containsAll(REQUIRED))
-            throw ApiError.bad("CONTRACT_INCOMPLETE","请填全待签信息");
-        for(var entry:fields.entrySet())if(!(entry.getValue() instanceof String text)||text.length()>4000||text.indexOf(0)>=0
-                ||(REQUIRED.contains(entry.getKey())&&text.isBlank()))throw ApiError.bad("INVALID_DRAFT_FIELDS","请核对待签字段");
-        var documents=generator.generate(Map.of("title",title,"employee_name",fields.get("employee"),"starts_on",start,"ends_on",end,"fields",fields));
-        lock(actor,actor.id());
-        drafts.rememberUnsigned(actor,PoiPdfContractDocumentGenerator.TEMPLATE_VERSION,Db.hash(documents.docx()),Db.hash(documents.pdf()));
-        try(var out=new java.io.ByteArrayOutputStream();var zip=new java.util.zip.ZipOutputStream(out)){
-            zip.putNextEntry(new java.util.zip.ZipEntry("待签合同.docx"));zip.write(documents.docx());zip.closeEntry();
-            zip.putNextEntry(new java.util.zip.ZipEntry("待签合同.pdf"));zip.write(documents.pdf());zip.closeEntry();
-            zip.finish();return out.toByteArray();
-        }catch(IOException e){throw new ApiError(502,"CONTRACT_GENERATION_FAILED","待签文件生成失败");}
+    public byte[] template(Actor request){
+        return templateFile(request).bytes();
+    }
+
+    public Map<String, Object> uploadTemplate(Actor request, String filename, byte[] bytes, String sourceNote) {
+        var actor = access.require(request);
+        if (filename == null || !filename.toLowerCase(Locale.ROOT).endsWith(".docx") || bytes == null || bytes.length < 4 || bytes[0] != 80 || bytes[1] != 75) {
+            throw ApiError.bad("INVALID_CONTRACT_TEMPLATE", "请上传有效的 DOCX 劳动合同模板");
+        }
+        if (bytes.length > BinaryFiles.MAX_BYTES) {
+            throw new ApiError(413, "FILE_TOO_LARGE", "合同模板不能超过 10 MiB");
+        }
+        String note = sourceNote == null ? "" : sourceNote.strip();
+        if (note.length() > 500) throw ApiError.bad("INVALID_SOURCE_NOTE", "模板来源说明不能超过 500 字");
+        try (var ignored = new XWPFDocument(new java.io.ByteArrayInputStream(bytes))) {
+            // Validates DOCX archive and XML structure before storing in private OSS.
+        } catch (Exception e) {
+            throw ApiError.bad("INVALID_CONTRACT_TEMPLATE", "DOCX 模板内容无法解析，请核对文件");
+        }
+        String safe = filename.replaceAll("[\\\\/\\r\\n]", "_");
+        if (safe.length() > 200) safe = safe.substring(safe.length() - 200);
+        String version = "custom-" + Db.hash(bytes).substring(0, 12);
+        var saved = files.saveContract(actor, safe, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        String attachmentId = Db.str(saved, "id");
+        return Objects.requireNonNull(tx.execute(status -> {
+            var fresh = access.require(request);
+            lock(fresh, fresh.id());
+            var result = drafts.saveCompanyTemplate(fresh, attachmentId, version, note);
+            hr.audit(fresh, "CONTRACT_TEMPLATE_UPDATED", attachmentId, result, note.isBlank() ? "更新企业正式合同模板" : note);
+            return result;
+        }));
+    }
+
+    public PreparedPackage preparePackage(Actor request, Map<String, Object> body) {
+        var actor = access.require(request);
+        Db.fields(body, "title", "startsOn", "endsOn", "fields");
+        var start = ContractDates.date(body, "startsOn");
+        var end = ContractDates.date(body, "endsOn");
+        if (start.isAfter(end)) throw ApiError.bad("INVALID_CONTRACT_DATE", "到期日不能早于开始日");
+        var title = title(Db.required(body, "title"));
+        if (title == null || title.indexOf(0) >= 0 || !(body.get("fields") instanceof Map<?, ?> fields)
+                || !FIELDS.containsAll(fields.keySet()) || !fields.keySet().containsAll(REQUIRED)) {
+            throw ApiError.bad("CONTRACT_INCOMPLETE", "请填全待签信息");
+        }
+        for (var entry : fields.entrySet()) {
+            if (!(entry.getValue() instanceof String text) || text.length() > 4000 || text.indexOf(0) >= 0
+                    || (REQUIRED.contains(entry.getKey()) && text.isBlank())) {
+                throw ApiError.bad("INVALID_DRAFT_FIELDS", "请核对待签字段");
+            }
+        }
+        var activeTemplate = drafts.activeTemplate(actor.company());
+        byte[] customBytes = activeTemplate.map(files::bytes).orElse(null);
+        String templateVersion = activeTemplate.map(r -> Db.str(r, "template_version")).orElse(PoiPdfContractDocumentGenerator.TEMPLATE_VERSION);
+        var documents = generator.generate(Map.of("title", title, "employee_name", fields.get("employee"), "starts_on", start, "ends_on", end, "fields", fields), customBytes);
+        byte[] zipBytes;
+        try (var out = new java.io.ByteArrayOutputStream(); var zip = new java.util.zip.ZipOutputStream(out)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("待签合同.docx")); zip.write(documents.docx()); zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("待签合同.pdf")); zip.write(documents.pdf()); zip.closeEntry();
+            zip.finish();
+            zipBytes = out.toByteArray();
+        } catch (IOException e) {
+            throw new ApiError(502, "CONTRACT_GENERATION_FAILED", "待签文件生成失败");
+        }
+        tx.executeWithoutResult(status -> {
+            var fresh = access.require(request);
+            lock(fresh, fresh.id());
+            drafts.rememberUnsigned(fresh, templateVersion, Db.hash(documents.docx()), Db.hash(documents.pdf()));
+        });
+        var stored = generated.create(actor, "TEMPLATE", "unsigned.zip", zipBytes,
+            List.of(Map.of("type", "HR_PREPARE", "id", templateVersion)));
+        return new PreparedPackage(stored.id(), templateVersion, stored.bytes());
+    }
+
+    public byte[] prepare(Actor request, Map<String, Object> body) {
+        return preparePackage(request, body).bytes();
     }
 
     public Map<String,Object> get(Actor request, String employee) {
@@ -143,7 +214,8 @@ public class ContractDraftService {
         String docx;
         String pdf;
         try {
-            var documents = generator.generate(draft);
+            byte[] customBytes = drafts.activeTemplate(actor.company()).map(files::bytes).orElse(null);
+            var documents = generator.generate(draft, customBytes);
             String base = safeName(Db.str(draft, "employee_name"), Db.str(draft, "title"));
             docx = Db.str(files.saveContract(actor,base+".docx",documents.docx(),"application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "id");
             pdf = Db.str(files.saveContract(actor,base+".pdf",documents.pdf(),"application/pdf"), "id");

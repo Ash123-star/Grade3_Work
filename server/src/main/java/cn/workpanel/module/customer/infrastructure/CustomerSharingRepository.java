@@ -166,8 +166,4 @@ public class CustomerSharingRepository {
     public List<Map<String,Object>> grantsForFounder(Actor a,String customer) {
         return db.rows("SELECT g.recipient_id AS \"recipientId\",u.name AS \"recipientName\",u.status AS \"recipientStatus\",g.resource,g.granted_by AS \"grantedBy\",g.created_at AS \"createdAt\" FROM customer_entry_grants g JOIN users u ON u.company_id=g.company_id AND u.id=g.recipient_id WHERE g.company_id=? AND g.customer_id=? ORDER BY u.name,g.recipient_id,g.resource",a.company(),customer);
     }
-    public List<String> visibleCustomers(Actor a) {
-        return db.rows("SELECT DISTINCT customer_id FROM effective_customer_grants WHERE company_id=? AND recipient_id=? ORDER BY customer_id",a.company(),a.id())
-            .stream().map(r->Db.str(r,"customer_id")).toList();
-    }
 }

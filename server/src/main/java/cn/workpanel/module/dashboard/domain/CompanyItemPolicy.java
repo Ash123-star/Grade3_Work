@@ -14,9 +14,4 @@ public final class CompanyItemPolicy {
         for(String key:java.util.List.of("pinned","archived")) if(body.containsKey(key)&&!(body.get(key) instanceof Boolean)) throw ApiError.bad("INVALID_BOOLEAN",key+"必须为布尔值");
         if(body.containsKey("position")&&(!(body.get("position") instanceof Number number)||!Double.isFinite(number.doubleValue())||number.doubleValue()!=number.intValue()||number.intValue()<0||number.intValue()>10000)) throw ApiError.bad("INVALID_POSITION","排序位置需为0到10000的整数");
     }
-    public static String reason(Map<String,Object> body) {
-        String reason=Db.required(body,"reason");
-        if(reason.length()>2000) throw ApiError.bad("INVALID_REASON","修改理由不能超过2000字");
-        return reason;
-    }
 }

@@ -18,6 +18,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -51,7 +52,7 @@ class ContractGenerationFailureIntegrationTest extends IntegrationTestSupport {
         body.put("fields", fields);
         int updated = call(200, "PUT", path, admin, body).path("version").asInt();
 
-        when(generator.generate(any()))
+        when(generator.generate(any(), nullable(byte[].class)))
             .thenThrow(new IllegalStateException("renderer unavailable"))
             .thenReturn(new ContractDocumentGenerator.GeneratedDocuments(
                 "docx".getBytes(StandardCharsets.UTF_8), "pdf".getBytes(StandardCharsets.UTF_8)));

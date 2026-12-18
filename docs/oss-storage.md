@@ -8,19 +8,34 @@
 
 服务端 `deploy/backend/.env` 配置 `OSS_BUCKET/OSS_REGION/OSS_ENDPOINT/OSS_PREFIX`（默认 `workpanel`），以及 `OSS_ACCESS_KEY_ID/OSS_ACCESS_KEY_SECRET`，短期凭据另设 `OSS_SECURITY_TOKEN`。也可在ECS使用 `OSS_ROLE_NAME` 的实例角色；两种方式择一。不向客户端分发密钥、不提交真实环境文件。Compose已透传配置，修改后重新创建API容器才能生效。
 
-RAM用户只授予Bucket的 `workpanel/*` 对象读写删除权限；用于迁移盘点时再授予该前缀的ListObjects。不应修改整桶公共读；对象上传显式private。公开产品素材只能通过服务器白名单接口访问，业务下载先检查当前会话、公司和业务权限。无配置/供应商失败返回503，不静默回退数据库。SDK诊断日志关闭，错误响应不包含凭据和供应商异常正文。
+RAM 业务账号默认可读写删除 `workpanel/*` 与历史 `attachments/*` 下的对象，`oss:ListObjects` 限定这两个前缀；显式禁止读取、写入和删除 `workpanel/terraform/*` 下的状态对象（见 `infra/terraform/ram.tf`，`expand_oss_policy_to_workpanel_prefix` 默认 `true`）。Bucket 在 `infra/terraform/oss.tf` 声明版本控制（`Enabled`）与生命周期规则（7天清理未完成分片、90天清理非当前历史版本、`workpanel/backups/` 30天转低频/180天过期）。不应修改整桶公共读；对象上传显式private。公开产品素材只能通过服务器白名单接口访问，业务下载先检查当前会话、公司和业务权限。无配置/供应商失败返回503，不静默回退数据库。SDK诊断日志关闭，错误响应不包含凭据和供应商异常正文。
 
 ## 存储与实际调用
 
-- 头像、任务附件、交付、AI材料、制度流程原文件均经attachment的存储端口读写。新文件正文只在OSS，元数据在数据库。
-- 既有统计CSV导出和模板预填产物先写OSS并读回；接口仍返回原二进制响应。`GET /api/generated-files/{id}`支持24小时内再次读取，每次核对本人身份及来源权限/版本；配置 `GENERATED_FILE_HOURS` 支持1–168小时。附件兼容下载入口也执行同一来源检查。
-- 图片、字体、许可证发布为不可变 manifest。项目运行时大体积素材源文件（`assets/fonts/GenSenRoundedTW-B.ttf`、`assets/generated_ui/sunshine/*`、`assets/icon_desktop.png`）已全部迁出 Git 并存放在私有 OSS 前缀 `workpanel/asset-sources/`；文档截图、原始 PRD 与归档素材存放在 `workpanel/repo-archive/`；仓库本地保留 Android 原生启动图标/启动页 XML、`mobile/assets/licenses/` 许可证文件与 `server/src/main/resources/identity/county-codes.txt`。Web JSON 导入入口及其示例已移除，原 JSON API 仅作兼容保留。
-- Flutter 通过 `DefaultAssetBundle`（`OssAssetBundle`）与 `OssAssetImage` 接管 `assets/`、`fonts/` 资源，并在 `loadDisplayFont()` 中自动从远程清单加载 `TuantuanDisplay`（`assets/fonts/GenSenRoundedTW-B.ttf`），离线或测试环境缺失时平滑回退系统字体/图标；Web 仅在 `/legacy` 旧 AI 工作台按需加载标题字体（默认管理后台不再拉取 16MB 字体）。`forui`/`flutter_svg`/`cute_ui` 与未引用素材已从客户端移除。
-- 业务文件使用 `workpanel/business/{companyId}/{id}`；静态发布使用 `workpanel/static/{release}/{hash}/{logicalPath}`；源素材与文档归档分别使用 `workpanel/asset-sources/` 与 `workpanel/repo-archive/`。客户端仅知道公开逻辑路径，不能传任意 OSS Key。
+- 头像、任务附件、交付、AI材料、制度流程原文件、客户跟进/合同原件均经 `BinaryFiles` 端口写入私有 OSS，元数据存 PostgreSQL。
+- 临时生成产物经 `GeneratedFiles` 持久化到私有 OSS（默认 24h 过期，可由 `GENERATED_FILE_HOURS` 配置 1–168h），原接口继续直接返回二进制并附响应头 `X-Generated-File-Id`，支持 `GET /api/generated-files/{id}` 再次下载并在每次读取时重验身份、来源权限与版本：
+  - 统计 CSV 导出（`GET /api/analytics/export`）
+  - 制度模板预填（`POST /api/procedures/{id}/template-files/{file}`）
+  - 客户基础资料导出（`GET /api/customers/export`，逐客户校验创建人/有效授权及版本）
+  - 入职前待签劳动合同打包（`POST /api/hr/contracts/prepare`，校验指定 Web 管理员会话）
+- 业务审计原件归档与企业合同模板（Flyway V77）：
+  - 商城 20 列会员订单导入在 `POST /api/commerce/imports/member-orders/confirm` 时将确认原表 `.xlsx` 归档至私有 OSS（`member_import_batches.attachment_id`），返回 `archiveAttachmentId`，并支持指定 Web 管理员经 `GET /api/commerce/imports/member-orders/batches/{batchId}/file` 下载原表。
+  - 客户批量导入在 `POST /api/customers/imports/preview` 时将原始 CSV/XLSX 存入私有 OSS（预览期 2 小时 TTL），`confirm` 成功后清除过期时间转为永久审计归档（`customer_import_batches.attachment_id`），创始人可经 `GET /api/customers/imports/{id}/file` 下载原件。
+  - 企业确认版正式劳动合同模板可由指定 Web 管理员经 `POST /api/hr/contracts/template` 上传 `.docx` 至私有 OSS（`company_contract_templates`，保留历史版本并写审计）；`GET /api/hr/contracts/template` 与 `POST /api/hr/contracts/prepare` 优先使用企业模板，未上传时回退内置平顶山示范文本。
+  - 服务端 PDF 渲染字体（`PoiPdfContractDocumentGenerator`）支持多源加载：`PDF_FONT_PATH`（本地路径）→ `PDF_FONT_OSS_KEY`（私有 OSS，进程内缓存）→ 内置 classpath 字体。对象键相对于 `OSS_PREFIX`，例如对象 `workpanel/fonts/SourceHanSansCN-Normal.ttf` 在默认前缀下应配置 `PDF_FONT_OSS_KEY=fonts/SourceHanSansCN-Normal.ttf`。
+- 静态与公开资源发布为不可变 manifest：
+  - 移动运行时大体积素材源文件存放在私有 OSS `workpanel/asset-sources/`；文档截图、历史退役文档与归档素材存放在 `workpanel/repo-archive/`（含 `workpanel/repo-archive/docs/`）。
+  - Web 品牌静态图（`web/src/assets/pandora.png`、`web/src/assets/collaboration.webp`）随 `AssetPublisher` 自动纳入 `workpanel/static/{release}/{hash}/web/src/assets/...`，前端通过 `useOssAsset()` 渐进式解析 `/api/assets/manifest` 并以本地打包资源瞬时兜底。
+  - Flutter 通过 `DefaultAssetBundle`（`OssAssetBundle`）与 `OssAssetImage` 接管 `assets/`、`fonts/` 资源，离线或测试环境平滑回退系统字体/图标。
+- 运维备份与发布包前缀（均可选、不阻断默认本地流程）：
+  - 本地数据库备份与遗忘账本：`scripts/backup-backend.ps1 -UploadToOss` 上传至 `workpanel/backups/local/{yyyy-MM-dd}/`。
+  - 生产部署前库备份：`scripts/deploy-production.sh` 在宿主机已装 `ossutil` 且配置 `OSS_BUCKET` 时上传至 `workpanel/backups/prod/{releaseTag}/`。在宿主机环境或 `/etc/workpanel/backend.env` 设置 `OSS_BACKUP_REQUIRED=true` 后，缺少工具、未配置桶或上传失败均中止发布。
+  - CI 发布归档：`.github/workflows/build-android-apk.yml` 与 `.github/workflows/deploy-production.yml` 在配置仓库 Secrets `OSS_ACCESS_KEY_ID`/`OSS_ACCESS_KEY_SECRET` 后分别归档至 `workpanel/releases/android/` 与 `workpanel/releases/prod/{releaseTag}/`。
+- 业务文件使用 `workpanel/business/{companyId}/{id}`；静态发布使用 `workpanel/static/{release}/{hash}/{logicalPath}`；源素材与历史归档分别使用 `workpanel/asset-sources/` 与 `workpanel/repo-archive/`。客户端仅知道公开逻辑路径，不能传任意 OSS Key。
 
 ## 运维工具
 
-先完成后端构建并启动新版本，Flyway执行新增V33；不能直接在未升级数据库上调用发布/迁移命令。线上已存在V22–V30，不能占用这些编号，也不能用旧分支应用覆盖线上新功能；上线前须将本次变更整合到实际部署基线并验证。工具读取指定环境文件，不启动业务定时任务，不输出密钥。输出报告保存在Git忽略的 `output/oss`。
+先完成后端构建并启动新版本，由 Flyway 在保留已有迁移的基础上执行 V77；不能直接在未升级数据库上调用发布/迁移命令。上线前须将本次变更整合到实际部署基线并验证。工具读取指定环境文件，不启动业务定时任务，不输出密钥。输出报告保存在 Git 忽略的 `output/oss`。
 
 ```powershell
 # 如本地尚未同步源素材，可先附加 -SyncFromOss 从 oss://panduola-work/workpanel/asset-sources/ 拉取至 output/oss/asset-sources/
@@ -46,9 +61,9 @@ powershell -ExecutionPolicy Bypass -File scripts/oss-resources.ps1 -Command purg
 
 ## 故障恢复与清理
 
-客户基础资料及商城订单的即时Excel/CSV清单、空白客户导入模板不建立历史产物，直接通过授权接口返回且no-store，不提供`generated-files` ID。此范围与统计CSV/制度模板预填不同，详见 [产品需求文档第 7 节](../方案.md#7-客户经营员工档案与合同)；如要增加再次下载历史，须同步扩展GeneratedFiles来源授权和过期策略。
+空白客户/商城导入模板仍即时生成并返回 `no-store`；客户基础资料导出与入职前待签合同打包现已接入 `GeneratedFiles`（24h TTL + 来源权限与版本复验），商城 20 列确认原表、客户导入原表与企业正式合同模板则存入私有 OSS 并受 `StorageCleanup` 引用保护（`member_import_batches`、`customer_import_batches`、`company_contract_templates`、`hr_reserved_attachments`），不会在归档后被孤儿清理任务误删。
 
-上传先提交PENDING意图，上传/数据库READY提交失败时不报告成功；超时PENDING对象进入持久化删除任务。清理与绑定均锁附件行，DELETING不接受新绑定。删除网络调用在事务外执行，失败保留任务并退避，完成后才标DELETED。私人AI原件继续遵循既有30/90天保留规则，正式任务/交付/制度/头像仍引用时保留。生成文件默认24小时过期；未绑定OSS上传超过一天进入清理。V70 起，合同历史版本的 `original_id` 也属于有效引用。换版只更新当前指向，不能清理旧原件。已有员工的签署件在写入前按公司和员工绑定，归档时再次读取并校验内容。
+上传先提交PENDING意图，上传/数据库READY提交失败时不报告成功；超时PENDING对象进入持久化删除任务。清理与绑定均锁附件行，DELETING不接受新绑定。删除网络调用在事务外执行，失败保留任务并退避，完成后才标DELETED。私人AI原件继续遵循既有30/90天保留规则，正式任务/交付/制度/头像/合同模板及已确认导入原件仍引用时保留。生成文件默认24小时过期；未确认的客户导入预览文件2小时过期；未绑定OSS上传超过一天进入清理。V70 起，合同历史版本的 `original_id` 也属于有效引用。换版只更新当前指向，不能清理旧原件。已有员工的签署件在写入前按公司和员工绑定，归档时再次读取并校验内容。
 
 迁移意图、发布版本和删除任务可通过数据库定位；不在日志打印私有Key、材料正文或凭据。中断的历史迁移重新运行即可继续；发布失败的不可达静态对象可重试同版本发布，旧完整版本持续生效。
 

@@ -51,8 +51,6 @@ public final class TaskParticipants {
         var rows=db.rows("SELECT DISTINCT u.id,u.name,u.profile->>'avatarAttachmentId' AS avatar_id FROM users u JOIN task_participants p ON p.user_id=u.id WHERE p.task_id=? ORDER BY u.id",taskId);
         if(!rows.isEmpty()) return rows;
         // 历史数据库升级失败时的安全只读兜底；V16 正常迁移后不会使用。
-        return db.rows("SELECT DISTINCT u.id,u.name,u.profile->>'avatarAttachmentId' AS avatar_id FROM users u JOIN tasks t ON t.id=? LEFT JOIN task_assignees a ON a.task_id=t.id JOIN users u ON u.id=t.owner_id OR u.id=a.user_id WHERE t.id=? ORDER BY u.id",taskId,taskId);
+        return db.rows("SELECT DISTINCT u.id,u.name,u.profile->>'avatarAttachmentId' AS avatar_id FROM tasks t LEFT JOIN task_assignees a ON a.task_id=t.id JOIN users u ON u.id=t.owner_id OR u.id=a.user_id WHERE t.id=? ORDER BY u.id",taskId);
     }
-
-    @Deprecated public static List<String> collaborators(Db db,String taskId) { return list(db,taskId).stream().map(r->Db.str(r,"id")).toList(); }
 }

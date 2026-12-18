@@ -1,7 +1,6 @@
 package cn.workpanel.module.customer.infrastructure;
 
 import cn.workpanel.core.*;
-import cn.workpanel.module.customer.domain.CustomerOperations.*;
 import java.util.*;
 import org.springframework.stereotype.Repository;
 

@@ -6,5 +6,9 @@ import java.util.Map;
 public interface ContractDocumentGenerator {
     GeneratedDocuments generate(Map<String, Object> draft);
 
+    default GeneratedDocuments generate(Map<String, Object> draft, byte[] templateBytes) {
+        return generate(draft);
+    }
+
     record GeneratedDocuments(byte[] docx, byte[] pdf) { }
 }

@@ -47,16 +47,20 @@ public class MemberSettlementRepository {
                 (BigDecimal)r.get("amount"),(Boolean)r.get("won")));
         return result;
     }
-    public Map<String,Object> apply(Actor actor,Plan plan,String hash,int rows,LocalDate today){
+    public Map<String,Object> apply(Actor actor,Plan plan,String hash,int rows,LocalDate today,String archiveAttachmentId){
         String batch=Db.id(),company=actor.company();
         var periods=new HashMap<String,String>();
         var total=plan.postings().stream().map(p->new BigDecimal(p.line().deducted())).reduce(BigDecimal.ZERO,BigDecimal::add);
-        var receipt=Map.<String,Object>of("batchId",batch,"imported",plan.postings().size(),"deducted",total.toPlainString(),
-            "opened",plan.lines().stream().filter(l->l.action()==Action.OPEN).count(),
-            "renewed",plan.lines().stream().filter(l->l.action()==Action.RENEW).count(),
-            "skipped",plan.lines().size()-plan.postings().size());
-        db.update("INSERT INTO member_import_batches(company_id,id,actor_id,file_hash,source_rows,receipt) VALUES (?,?,?,?,?,?::jsonb)",
-            company,batch,actor.id(),hash,rows,db.write(receipt));
+        var receipt=new LinkedHashMap<String,Object>();
+        receipt.put("batchId",batch);
+        receipt.put("imported",plan.postings().size());
+        receipt.put("deducted",total.toPlainString());
+        receipt.put("opened",plan.lines().stream().filter(l->l.action()==Action.OPEN).count());
+        receipt.put("renewed",plan.lines().stream().filter(l->l.action()==Action.RENEW).count());
+        receipt.put("skipped",plan.lines().size()-plan.postings().size());
+        if(archiveAttachmentId!=null) receipt.put("archiveAttachmentId",archiveAttachmentId);
+        db.update("INSERT INTO member_import_batches(company_id,id,actor_id,file_hash,source_rows,receipt,attachment_id) VALUES (?,?,?,?,?,?::jsonb,?)",
+            company,batch,actor.id(),hash,rows,db.write(receipt),archiveAttachmentId);
         for(var p:plan.postings()){
             var c=p.customer();var line=p.line();
             if(line.action()==Action.OPEN||line.action()==Action.RENEW){
@@ -79,5 +83,13 @@ public class MemberSettlementRepository {
         }
         db.audit(actor,"MEMBER_ORDERS_CONFIRMED",batch,null,receipt,"商城会员订单导入");
         return receipt;
+    }
+
+    public Map<String,Object> archiveAttachment(String company,String batchId){
+        return db.one("""
+            SELECT f.* FROM member_import_batches b
+            JOIN attachments f ON f.company_id=b.company_id AND f.id=b.attachment_id
+            WHERE b.company_id=? AND b.id=? AND f.storage_state='READY'
+            """,company,batchId);
     }
 }

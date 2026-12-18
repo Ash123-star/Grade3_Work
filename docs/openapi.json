@@ -3191,125 +3191,6 @@
         }
       }
     },
-    "/api/ai/jobs/{id}/draft" : {
-      "put" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "edit",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/AiDraftEdit"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/ai-memories/preferences/me" : {
       "get" : {
         "tags" : [ "memory-controller" ],
@@ -6951,117 +6832,6 @@
         }
       }
     },
-    "/api/organization/reviewer-application" : {
-      "post" : {
-        "tags" : [ "organization-controller" ],
-        "operationId" : "reviewer",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ReviewerApplication"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/organization/review-policy/revisions" : {
       "post" : {
         "tags" : [ "organization-controller" ],
@@ -8456,6 +8226,229 @@
               "*/*" : {
                 "schema" : {
                   "type" : "object"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hr/contracts/template" : {
+      "get" : {
+        "tags" : [ "contract-preparation-controller" ],
+        "operationId" : "template_1",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "byte"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "contract-preparation-controller" ],
+        "operationId" : "uploadTemplate",
+        "parameters" : [ {
+          "name" : "sourceNote",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object",
+                "properties" : {
+                  "file" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  }
+                },
+                "required" : [ "file" ]
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "object"
+                  }
                 }
               }
             }
@@ -12647,349 +12640,6 @@
         }
       }
     },
-    "/api/ai/jobs" : {
-      "post" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "create_5",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/AiJobRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/jobs/{id}/retry" : {
-      "post" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "retry_1",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/jobs/{id}/confirm-task" : {
-      "post" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "confirm_2",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        }, {
-          "name" : "Idempotency-Key",
-          "in" : "header",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ConfirmTask"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "当前授权结果",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/AiTaskConfirmationResult"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/ai-memories" : {
       "get" : {
         "tags" : [ "memory-controller" ],
@@ -13132,7 +12782,7 @@
       },
       "post" : {
         "tags" : [ "memory-controller" ],
-        "operationId" : "create_6",
+        "operationId" : "create_5",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -13356,7 +13006,7 @@
     "/api/ai-memories/{id}/confirm" : {
       "post" : {
         "tags" : [ "memory-controller" ],
-        "operationId" : "confirm_3",
+        "operationId" : "confirm_2",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -13798,117 +13448,6 @@
         }
       }
     },
-    "/api/ai-maps/edges" : {
-      "post" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "edge",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/MapEdge"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/ai-maps/development/{id}/feedback" : {
       "post" : {
         "tags" : [ "development-controller" ],
@@ -14035,7 +13574,7 @@
     "/api/ai-maps/development/jobs" : {
       "post" : {
         "tags" : [ "development-controller" ],
-        "operationId" : "create_7",
+        "operationId" : "create_6",
         "parameters" : [ {
           "name" : "Idempotency-Key",
           "in" : "header",
@@ -14151,7 +13690,7 @@
     "/api/ai-maps/development/jobs/{id}/retry" : {
       "post" : {
         "tags" : [ "development-controller" ],
-        "operationId" : "retry_2",
+        "operationId" : "retry_1",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -15360,6 +14899,260 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ReceivedTaskPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/management" : {
+      "get" : {
+        "tags" : [ "task-management-controller" ],
+        "summary" : "读取任务管理表",
+        "description" : "v1只读；服务端按实时组织权限筛选，cursor为非负偏移，limit为1到50。filters为任务名称/标签/参与人/完成情况到文本数组的JSON，同列或、跨列且；空字符串表示未设置。dates为开始时间下界、截止时间上界和派发自然日的JSON，按Asia/Shanghai解释。400无效输入，401/403鉴权，无版本或幂等键。",
+        "operationId" : "page",
+        "parameters" : [ {
+          "name" : "cursor",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 0
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        }, {
+          "name" : "search",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        }, {
+          "name" : "filters",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "{}"
+          }
+        }, {
+          "name" : "dates",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "{}"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TaskPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/management/options" : {
+      "get" : {
+        "tags" : [ "task-management-controller" ],
+        "summary" : "读取任务筛选选项",
+        "description" : "v1只读；column为任务名称、标签、参与人或完成情况。返回items文本数组，候选只来自当前组织范围的正式任务；空字符串为未设置。400无效列，401/403鉴权，无版本或幂等键。",
+        "operationId" : "options",
+        "parameters" : [ {
+          "name" : "column",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "object"
+                  }
                 }
               }
             }
@@ -19317,105 +19110,6 @@
         }
       }
     },
-    "/api/hr/contracts/template" : {
-      "get" : {
-        "tags" : [ "contract-preparation-controller" ],
-        "operationId" : "template_1",
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "string",
-                  "format" : "byte"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/health" : {
       "get" : {
         "tags" : [ "analytics-controller" ],
@@ -19974,6 +19668,124 @@
         }
       }
     },
+    "/api/customers/{id}/tasks/{task}" : {
+      "get" : {
+        "tags" : [ "customer-controller" ],
+        "summary" : "读取客户关联任务详情",
+        "description" : "v1只读；同时复核客户访问、有效标签关联、原任务范围或collection:tasks授权。返回正式详情及事件和readOnly=true；不附带评论、置顶、修改或验收权。401鉴权，404无客户访问、未关联、失权或跨公司。无版本或幂等键。",
+        "operationId" : "task",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "task",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "object"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/customers/{id}/task-labels" : {
       "get" : {
         "tags" : [ "customer-controller" ],
@@ -20112,6 +19924,113 @@
                       "type" : "object"
                     }
                   }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/imports/{id}/file" : {
+      "get" : {
+        "tags" : [ "customer-transfer-controller" ],
+        "operationId" : "importArchive",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "byte"
                 }
               }
             }
@@ -21207,6 +21126,113 @@
           "schema" : {
             "type" : "string",
             "default" : "xlsx"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "byte"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/commerce/imports/member-orders/batches/{batchId}/file" : {
+      "get" : {
+        "tags" : [ "member-order-sheet-controller" ],
+        "operationId" : "archive",
+        "parameters" : [ {
+          "name" : "batchId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -22993,429 +23019,6 @@
         }
       }
     },
-    "/api/ai/usage" : {
-      "get" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "usage",
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/jobs/{id}" : {
-      "get" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "get_5",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "cancel_1",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/jobs/{id}/stream" : {
-      "get" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "stream_2",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "text/event-stream" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/SseEmitter"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/ai-memories/knowledge-status" : {
       "get" : {
         "tags" : [ "memory-controller" ],
@@ -23664,107 +23267,6 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MemoryForgetJob"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai-maps" : {
-      "get" : {
-        "tags" : [ "ai-http-controller" ],
-        "operationId" : "map",
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
                 }
               }
             }
@@ -24206,7 +23708,7 @@
       },
       "delete" : {
         "tags" : [ "development-controller" ],
-        "operationId" : "cancel_2",
+        "operationId" : "cancel_1",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -24312,7 +23814,7 @@
     "/api/ai-maps/development/jobs/{id}/stream" : {
       "get" : {
         "tags" : [ "development-controller" ],
-        "operationId" : "stream_3",
+        "operationId" : "stream_2",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -25003,7 +24505,7 @@
     "/api/admin/console/employees/{employeeId}/archive" : {
       "get" : {
         "tags" : [ "contract-intake-controller" ],
-        "operationId" : "archive",
+        "operationId" : "archive_1",
         "parameters" : [ {
           "name" : "employeeId",
           "in" : "path",
@@ -25568,378 +25070,6 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MemoryForgetJob"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/tasks/management" : {
-      "get" : {
-        "tags" : [ "task-management-controller" ],
-        "summary" : "读取任务管理表",
-        "description" : "v1只读；服务端按实时组织权限筛选，cursor为非负偏移，limit为1到50。filters为任务名称/标签/参与人/完成情况到文本数组的JSON，同列或、跨列且；空字符串表示未设置。dates为开始时间下界、截止时间上界和派发自然日的JSON，按Asia/Shanghai解释。400无效输入，401/403鉴权，无版本或幂等键。",
-        "operationId" : "page",
-        "parameters" : [ {
-          "name" : "cursor",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int32",
-            "default" : 0
-          }
-        }, {
-          "name" : "limit",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int32",
-            "default" : 50
-          }
-        }, {
-          "name" : "search",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "string",
-            "default" : ""
-          }
-        }, {
-          "name" : "filters",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "string",
-            "default" : "{}"
-          }
-        }, {
-          "name" : "dates",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "string",
-            "default" : "{}"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/TaskPage"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/tasks/management/options" : {
-      "get" : {
-        "tags" : [ "task-management-controller" ],
-        "summary" : "读取任务筛选选项",
-        "description" : "v1只读；column为任务名称、标签、参与人或完成情况。返回items文本数组，候选只来自当前组织范围的正式任务；空字符串为未设置。400无效列，401/403鉴权，无版本或幂等键。",
-        "operationId" : "options",
-        "parameters" : [ {
-          "name" : "column",
-          "in" : "query",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "错误码及 traceId，详情参见后端接口说明",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/customers/{id}/tasks/{task}" : {
-      "get" : {
-        "tags" : [ "customer-controller" ],
-        "summary" : "读取客户关联任务详情",
-        "description" : "v1只读；同时复核客户访问、有效标签关联、原任务范围或collection:tasks授权。返回正式详情及事件和readOnly=true；不附带评论、置顶、修改或验收权。401鉴权，404无客户访问、未关联、失权或跨公司。无版本或幂等键。",
-        "operationId" : "task",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        }, {
-          "name" : "task",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "object",
-                  "additionalProperties" : {
-                    "type" : "object"
-                  }
                 }
               }
             }
@@ -26856,23 +25986,6 @@
         },
         "required" : [ "approve", "expectedVersion" ]
       },
-      "ReviewerApplication" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "version" : {
-            "type" : "integer",
-            "format" : "int32",
-            "minimum" : 0
-          },
-          "reason" : {
-            "type" : "string",
-            "maxLength" : 20000,
-            "minLength" : 1
-          }
-        },
-        "required" : [ "reason", "version" ]
-      },
       "ReviewPolicy" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -26893,6 +26006,12 @@
           "aiWorkSubmitAuthorization" : {
             "type" : "boolean"
           },
+          "aiWorkAuthorizationMaxActions" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 5,
+            "minimum" : 1
+          },
           "aiWorkAuthorizationMaxObjects" : {
             "type" : "integer",
             "format" : "int32",
@@ -26903,12 +26022,6 @@
             "type" : "integer",
             "format" : "int32",
             "maximum" : 30,
-            "minimum" : 1
-          },
-          "aiWorkAuthorizationMaxActions" : {
-            "type" : "integer",
-            "format" : "int32",
-            "maximum" : 5,
             "minimum" : 1
           }
         },
@@ -27127,162 +26240,6 @@
           }
         },
         "required" : [ "version" ]
-      },
-      "AiJobRequest" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "date" : {
-            "type" : "string",
-            "format" : "date"
-          },
-          "period" : {
-            "type" : "string",
-            "enum" : [ "day", "week", "month" ]
-          },
-          "purpose" : {
-            "type" : "string",
-            "enum" : [ "SUMMARY", "EXPLAIN_RISK", "SPLIT_STEPS", "DRAFT_TASK" ]
-          },
-          "focusSourceId" : {
-            "type" : "string",
-            "description" : "非 SUMMARY 操作必填，且须为当前范围内来源",
-            "maxLength" : 20000
-          },
-          "scope" : {
-            "type" : "string",
-            "default" : "AUTHORIZED",
-            "enum" : [ "SELF", "AUTHORIZED" ]
-          }
-        },
-        "required" : [ "date", "period" ]
-      },
-      "ConfirmTask" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "version" : {
-            "type" : "integer",
-            "format" : "int32",
-            "minimum" : 0
-          },
-          "actionIndex" : {
-            "type" : "integer",
-            "format" : "int32",
-            "maximum" : 2,
-            "minimum" : 0
-          },
-          "task" : {
-            "$ref" : "#/components/schemas/TaskDraft"
-          }
-        },
-        "required" : [ "actionIndex", "task", "version" ]
-      },
-      "AiNode" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "title" : {
-            "type" : "string",
-            "maxLength" : 20000,
-            "minLength" : 1
-          },
-          "type" : {
-            "type" : "string",
-            "enum" : [ "GOAL", "RESULT", "BLOCKER", "RISK" ]
-          },
-          "sourceIds" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            },
-            "maxItems" : 100,
-            "uniqueItems" : true
-          }
-        },
-        "required" : [ "sourceIds", "title", "type" ]
-      },
-      "AiAction" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "title" : {
-            "type" : "string",
-            "maxLength" : 20000,
-            "minLength" : 1
-          },
-          "ownerId" : {
-            "type" : "string",
-            "maxLength" : 20000
-          },
-          "sourceIds" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            },
-            "maxItems" : 100,
-            "uniqueItems" : true
-          }
-        },
-        "required" : [ "sourceIds", "title" ]
-      },
-      "AiDraftEdit" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "version" : {
-            "type" : "integer",
-            "format" : "int32",
-            "minimum" : 0
-          },
-          "summary" : {
-            "type" : "string",
-            "maxLength" : 20000,
-            "minLength" : 1
-          },
-          "sourceIds" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            },
-            "maxItems" : 100,
-            "uniqueItems" : true
-          },
-          "nodes" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/AiNode"
-            },
-            "maxItems" : 10
-          },
-          "actions" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/AiAction"
-            },
-            "maxItems" : 3
-          }
-        },
-        "required" : [ "actions", "nodes", "sourceIds", "summary", "version" ]
-      },
-      "MapEdge" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "sourceId" : {
-            "type" : "string",
-            "maxLength" : 20000
-          },
-          "targetId" : {
-            "type" : "string",
-            "maxLength" : 20000
-          },
-          "label" : {
-            "type" : "string",
-            "maxLength" : 20000
-          }
-        },
-        "required" : [ "sourceId", "targetId" ]
       },
       "DevelopmentRequest" : {
         "type" : "object",

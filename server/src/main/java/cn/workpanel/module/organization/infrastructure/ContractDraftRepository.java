@@ -18,6 +18,28 @@ public class ContractDraftRepository {
             ON CONFLICT DO NOTHING
             """,actor.company(),hash,version);
     }
+
+    public java.util.Optional<Map<String,Object>> activeTemplate(String company) {
+        var rows = db.rows("""
+            SELECT t.id,t.template_version,t.source_note,t.attachment_id,t.created_at,
+                   f.filename,f.content_type,f.file_hash,f.storage_provider,f.object_key,f.size_bytes,f.data
+            FROM company_contract_templates t
+            JOIN attachments f ON f.company_id=t.company_id AND f.id=t.attachment_id
+            WHERE t.company_id=? AND t.active AND f.storage_state='READY'
+            ORDER BY t.created_at DESC LIMIT 1
+            """, company);
+        return rows.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(rows.getFirst());
+    }
+
+    public Map<String,Object> saveCompanyTemplate(Actor actor, String attachmentId, String templateVersion, String sourceNote) {
+        String id = Db.id();
+        db.update("UPDATE company_contract_templates SET active=false WHERE company_id=? AND active", actor.company());
+        db.update("""
+            INSERT INTO company_contract_templates(id,company_id,attachment_id,template_version,source_note,active,created_by)
+            VALUES (?,?,?,?,?,true,?)
+            """, id, actor.company(), attachmentId, templateVersion, sourceNote, actor.id());
+        return Map.of("id", id, "attachmentId", attachmentId, "templateVersion", templateVersion, "sourceNote", sourceNote);
+    }
     public Map<String,Object> get(String company, String employee, boolean lock) {
         return db.one("""
             SELECT d.employee_id,d.version,d.template_version,d.fields,d.status,d.title,d.starts_on,d.ends_on,

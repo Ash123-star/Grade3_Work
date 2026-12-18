@@ -119,10 +119,7 @@ public class OrganizationIntegrationTest extends IntegrationTestSupport {
         assertEquals("PENDING",call(200,"GET","/auth/me",employee,null).get("status").asText());
         employee=user(company,department,team,"EMPLOYEE",false);
         db.update("INSERT INTO reporting_relations VALUES (?,?,?)", employee, leader, company);
-        var reviewerRequest = call(200, "POST", "/organization/reviewer-application", employee, Map.of("version", 1, "reason", "复核职责"));
-        approve(reviewerRequest.get("id").asText(), employee);
-        var user = call(200, "GET", "/auth/me", employee, null);
-        assertEquals("EMPLOYEE", user.get("role").asText()); assertTrue(user.get("company_reviewer").asBoolean());
+        call(404, "POST", "/organization/reviewer-application", employee, Map.of("version", 1, "reason", "复核职责"));
         var policy = call(200, "GET", "/organization/review-policy", admin, null);
         call(400, "POST", "/organization/review-policy/revisions", admin, Map.of("version", policy.get("version").asInt(), "reason", "退役多级策略", "taskTeamReview", false));
         var request = call(200, "POST", "/organization/review-policy/revisions", admin, Map.of("version", policy.get("version").asInt(), "reason", "授权策略审核", "aiWorkAuthorizationMaxDays", 15));

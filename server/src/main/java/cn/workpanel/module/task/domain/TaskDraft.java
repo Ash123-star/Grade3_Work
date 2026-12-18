@@ -29,10 +29,6 @@ public record TaskDraft(String title,List<String> participants,String startAt,St
         this(title, legacyParticipants(ownerId,collaborators), null, deadline, urgency, group, content, List.of(), attachments, acceptanceChecklist);
     }
     @Deprecated public String ownerId() { return participants.isEmpty()?"":participants.getFirst(); }
-    @Deprecated public List<String> collaborators() { return participants.size()<2?List.of():participants.subList(1,participants.size()); }
-    @Deprecated public String progressNote() { return null; }
-    /** 旧读取方只识别单标签；多标签时不伪造一个主标签。 */
-    @Deprecated public String labelId() { return labelIds.size()==1 ? labelIds.getFirst() : null; }
     private static List<String> legacyParticipants(String ownerId,List<String> collaborators) {
         var ids=new TreeSet<String>(); if(ownerId!=null&&!ownerId.isBlank()) ids.add(ownerId);
         if(collaborators!=null) ids.addAll(collaborators); return List.copyOf(ids);

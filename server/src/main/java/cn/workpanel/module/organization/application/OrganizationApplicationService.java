@@ -58,11 +58,6 @@ public class OrganizationApplicationService {
         candidate.putAll(cn.workpanel.module.aiwork.domain.AuthorizationPolicy.from(candidate).values());
         return reviews.create(actor, "POLICY", actor.company(), Db.version(body), before, candidate, Db.required(body, "reason"));
     }
-    @Transactional public Map<String, Object> reviewer(Actor actor, Map<String, Object> body) {
-        requireActive(actor); Db.fields(body, "reason", "version"); if (actor.reviewer()) throw ApiError.conflict();
-        var user = repository.user(actor.id(), actor.company());
-        return reviews.create(actor, "REVIEWER", actor.id(), Db.version(body), Map.of("companyReviewer", user.get("company_reviewer")), Map.of("companyReviewer", true), Db.required(body, "reason"));
-    }
     @Transactional public Map<String, Object> revise(Actor actor, String id, Map<String, Object> body) {
         requireActive(actor); actor.requireAdmin(); Db.fields(body, "version", "reason", "name", "departmentId", "teamId", "role", "status", "dispatchEnabled", "companyReviewer", "managerId");
         var old = repository.user(id, actor.company());

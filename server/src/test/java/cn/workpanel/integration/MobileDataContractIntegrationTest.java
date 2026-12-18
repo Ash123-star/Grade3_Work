@@ -42,13 +42,6 @@ class MobileDataContractIntegrationTest extends IntegrationTestSupport {
         db.update("INSERT INTO task_events(company_id,task_id,actor_id,type,body) VALUES (?,?,?,'DISPATCHED','{}')",company,id,founder);
         return id;
     }
-    String job() {
-        String id=Db.id();
-        db.update("UPDATE users SET dispatch_enabled=true WHERE id=?",founder);
-        var output=Map.of("summary","建议","sourceIds",List.of(),"nodes",List.of(),"actions",List.of(Map.of("title","跟进","sourceIds",List.of())));
-        db.update("INSERT INTO ai_jobs(id,company_id,owner_id,state,input,output) VALUES (?,?,?,'SUCCEEDED',?::jsonb,?::jsonb)",id,company,founder,db.write(Map.of("sources",List.of(),"scope","SELF")),db.write(output));
-        return id;
-    }
 
     @Test void profileColumnsRoundTripAndRejectStaleDuplicateAndProtectedFields() throws Exception {
         db.update("INSERT INTO reporting_relations(employee_id,manager_id,company_id) VALUES (?,?,?),(?,?,?)",employee,leader,company,leader,director,company);
@@ -125,37 +118,10 @@ class MobileDataContractIntegrationTest extends IntegrationTestSupport {
         assertNotEquals(200,send("GET","/attachments/"+file,outside,null,null).statusCode());
     }
 
-    @Test void aiConfirmationVersionAndConcurrentReplayCreateOnlyOneResult() throws Exception {
-        String job=job(); var body=Map.of("version",1,"actionIndex",0,"task",draft("AI确认任务"));
-        db.update("UPDATE ai_jobs SET version=2 WHERE id=?",job);
-        keyed(409,"/ai/jobs/"+job+"/confirm-task",founder,body,"confirm");
-        assertEquals(0,db.count("SELECT count(*) FROM ai_task_confirmations WHERE job_id=?",job));
-        assertEquals(0,db.count("SELECT count(*) FROM review_requests WHERE company_id=?",company));
-        var current=Map.of("version",2,"actionIndex",0,"task",draft("AI确认任务"));
-        try(var pool=Executors.newFixedThreadPool(2)) {
-            var one=pool.submit(()->keyed(200,"/ai/jobs/"+job+"/confirm-task",founder,current,"confirm"));
-            var two=pool.submit(()->keyed(200,"/ai/jobs/"+job+"/confirm-task",founder,current,"confirm"));
-            assertEquals(one.get(30,TimeUnit.SECONDS).get("id"),two.get(30,TimeUnit.SECONDS).get("id"));
-        }
-        db.update("UPDATE ai_jobs SET version=3 WHERE id=?",job);
-        keyed(200,"/ai/jobs/"+job+"/confirm-task",founder,current,"confirm");
-        keyed(409,"/ai/jobs/"+job+"/confirm-task",founder,Map.of("version",2,"actionIndex",0,"task",draft("不同任务")),"confirm");
-        assertEquals(1,db.count("SELECT count(*) FROM ai_task_confirmations WHERE job_id=?",job));
-        assertEquals(1,db.count("SELECT count(*) FROM tasks WHERE company_id=?",company));
-        assertEquals(1,db.count("SELECT count(*) FROM review_requests WHERE company_id=? AND status='APPROVED'",company));
-    }
-
-    @Test void aiScopeAndStatisticsMatchPersistedFacts() throws Exception {
+    @Test void statisticsAndExportMatchPersistedFacts() throws Exception {
         task(); db.update("UPDATE users SET dispatch_enabled=true WHERE id=?",founder);
         for(String owner:List.of(founder,employee)) db.update("INSERT INTO daily_logs(id,company_id,owner_id,business_date,body,submitted,submitted_at) VALUES (?,?,?,?::date,'{\"work\":\"日报正文\"}',true,now())",Db.id(),company,owner,today);
-        var self=call(200,"POST","/ai/jobs",founder,Map.of("date",today,"period","day","scope","SELF"));
-        assertEquals("SELF",self.at("/input/scope").asText());
-        for(var source:self.at("/input/sources")) assertEquals(founder.equals(source.path("ownerId").asText())||source.path("id").asText().startsWith("task:"),true);
-        assertEquals(1,self.at("/input/candidates").size());
-        var all=call(200,"POST","/ai/jobs",founder,Map.of("date",today,"period","day"));
-        assertEquals("AUTHORIZED",all.at("/input/scope").asText());
-        assertTrue(all.at("/input/sources").size()>self.at("/input/sources").size());
-        call(400,"POST","/ai/jobs",founder,Map.of("date",today,"period","day","scope","ALL_COMPANIES"));
+        call(404,"POST","/ai/jobs",founder,Map.of("date",today,"period","day","scope","SELF"));
         String query="?date="+today+"&period=day&groupBy=person&ownerId="+employee;
         var stats=call(200,"GET","/analytics"+query,admin,null);
         var details=call(200,"GET","/analytics/details"+query+"&metric=diarySubmitted",admin,null);

@@ -23,7 +23,7 @@ public class ProcedureController {
     /** v1即时预填并下载已发布模板的DOCX/XLSX附件；version/reason，姓名/部门/日期仅来自当前身份，未知占位/公式保留。每次按资料范围和附件绑定鉴权，过期/撤回404、版本变化409、不支持400；只读无副作用，无需幂等键。 */
     @PostMapping("/{id}/template-files/{file}")public org.springframework.http.ResponseEntity<byte[]> templateFile(HttpServletRequest r,@PathVariable String id,@PathVariable String file,@RequestBody Map<String,Object>b){
         var result=templates.prepare(Actor.current(r),id,file,b);
-        return org.springframework.http.ResponseEntity.ok().header("Cache-Control","no-store").header("Content-Disposition",org.springframework.http.ContentDisposition.attachment().filename(result.filename(),java.nio.charset.StandardCharsets.UTF_8).build().toString()).contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM).body(result.bytes());
+        return org.springframework.http.ResponseEntity.ok().header("Cache-Control","no-store").header("X-Content-Type-Options","nosniff").header("X-Generated-File-Id",result.id()).header("Content-Disposition",org.springframework.http.ContentDisposition.attachment().filename(result.filename(),java.nio.charset.StandardCharsets.UTF_8).build().toString()).contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM).body(result.bytes());
     }
     /** 新建资料草稿：title/type/content与适用范围；幂等键必需，同键异内容409，无效字段400；不会发布。 */
     @PostMapping public Map<String,Object> create(HttpServletRequest r,@RequestBody Map<String,Object>b,@RequestHeader("Idempotency-Key")String key){return service.create(Actor.current(r),b,key);}

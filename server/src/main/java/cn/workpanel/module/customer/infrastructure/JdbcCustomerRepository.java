@@ -132,13 +132,6 @@ public class JdbcCustomerRepository implements CustomerRepository {
             """,a.company(),d.kind(),d.name(),d.phone(),d.phone(),d.email(),d.email(),d.profile().get("creditCode")).isEmpty();
     }
 
-    @Override public void requireActiveOwners(Actor a,List<String> ids) {
-        if(ids.isEmpty())return;
-        var args=new ArrayList<>(ids);args.addFirst(a.company());
-        if(db.rows("SELECT id FROM users WHERE company_id=? AND id IN ("+Db.placeholders(ids.size())+") AND status='ACTIVE' ORDER BY id FOR SHARE",args.toArray()).size()!=ids.size())
-            throw ApiError.bad("INVALID_EMPLOYEE","业务负责人不是本公司在职员工");
-    }
-
     @Override public Map<String,Object> create(Actor a,CustomerDraft d,List<CustomerDraft.Contact> contacts) {
         String id="cus_"+Db.id();
         db.update("""
@@ -152,9 +145,9 @@ public class JdbcCustomerRepository implements CustomerRepository {
     @Override public Map<String,Object> update(Actor a,String id,CustomerDraft d,List<CustomerDraft.Contact> contacts) {
         Db.conflict(db.update("""
             UPDATE customers SET kind=?,name=?,phone=?,email=?,external_id=?,note=?,status=?,version=version+1,updated_at=now(),
-                owner_id=CASE WHEN ? THEN ? ELSE owner_id END,contacts=COALESCE(?::jsonb,contacts)
+                contacts=COALESCE(?::jsonb,contacts)
             WHERE company_id=? AND id=? AND version=?
-            """,d.kind(),d.name(),d.phone(),d.email(),d.externalId(),d.note(),d.status(),d.ownerProvided(),d.ownerId(),
+            """,d.kind(),d.name(),d.phone(),d.email(),d.externalId(),d.note(),d.status(),
             contacts==null?null:db.write(contacts),a.company(),id,d.version()));
         writeExtensions(a,id,d);
         if(contacts!=null) db.update("""
@@ -165,12 +158,6 @@ public class JdbcCustomerRepository implements CustomerRepository {
         return get(a,id);
     }
     private void writeExtensions(Actor a,String id,CustomerDraft d) {
-        if(d.ownerProvided()){
-            db.update("DELETE FROM customer_owners WHERE company_id=? AND customer_id=?",a.company(),id);
-            int position=0;
-            for(String owner:d.ownerIds())db.update("INSERT INTO customer_owners(company_id,customer_id,user_id,position,assigned_by) VALUES (?,?,?,?,?)",
-                a.company(),id,owner,position++,a.id());
-        }
         if(d.profile().isEmpty())return;
         var columns=new StringJoiner(",");var args=new ArrayList<Object>();
         d.profile().forEach((key,value)->{

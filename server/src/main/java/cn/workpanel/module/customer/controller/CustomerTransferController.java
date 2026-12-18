@@ -44,6 +44,10 @@ public class CustomerTransferController {
      */
     @PostMapping("/imports/{id}/confirm") public Map<String,Object> confirm(HttpServletRequest r,@PathVariable String id,@RequestHeader("Idempotency-Key") String key,@RequestBody Confirmation body){return service.confirm(Actor.current(r),id,body.skipInvalid(),key);}
 
+    /** v1 创始人按批次 id 下载已归档或有效预览期的 CSV/XLSX 原表；幂等只读，无版本要求。
+     * 403 失权，404 跨公司、未归档或预览已失效，503 存储不可用。 */
+    @GetMapping("/imports/{id}/file") public ResponseEntity<byte[]> importArchive(HttpServletRequest r,@PathVariable String id){return download(service.archiveFile(Actor.current(r),id),null);}
+
     /** 当前在职用户导出可见档案字段，未授权字段留空；筛选同客户目录，format=xlsx/csv。
      * 全部筛选结果最多2000行，超限/参数错误400；无权限403。只读，无版本/幂等参数。
      */
@@ -58,8 +62,16 @@ public class CustomerTransferController {
             @Parameter(name="sort",in=ParameterIn.QUERY,schema=@Schema(type="string",allowableValues={"updatedAt","lastFollowUpAt"}))})
     @GetMapping("/export") public ResponseEntity<byte[]> export(HttpServletRequest r,@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="") String kind,@RequestParam(defaultValue="xlsx") String format){
         CustomerController.query(r,"search","kind","format","lifecycleStage","source","tag","ownerId","status","silentDays","sort");
-        return download(service.export(Actor.current(r),search,kind,format,CustomerController.filters(r)));
+        var exported=service.exportStored(Actor.current(r),search,kind,format,CustomerController.filters(r));
+        return download(exported.file(),exported.id());
     }
 
-    public static ResponseEntity<byte[]> download(SpreadsheetFiles.File file){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(file.contentType())).header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(file.filename(),StandardCharsets.UTF_8).build().toString()).body(file.bytes());}
+    public static ResponseEntity<byte[]> download(SpreadsheetFiles.File file){return download(file,null);}
+    public static ResponseEntity<byte[]> download(SpreadsheetFiles.File file,String generatedFileId){
+        var builder=ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Content-Type-Options","nosniff")
+            .contentType(MediaType.parseMediaType(file.contentType()))
+            .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(file.filename(),StandardCharsets.UTF_8).build().toString());
+        if(generatedFileId!=null&&!generatedFileId.isBlank())builder.header("X-Generated-File-Id",generatedFileId);
+        return builder.body(file.bytes());
+    }
 }

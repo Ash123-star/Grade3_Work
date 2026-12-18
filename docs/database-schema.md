@@ -1,6 +1,6 @@
 # 后端数据库字段说明
 
-## v4.0 工作区迁移 V68–V76
+## v4.0 工作区迁移 V68–V77
 
 - V68–V69：`sessions.web_admin` 默认 false。`customers.created_by` 保留有证据的创建人，`review_founder_id` 记录审核责任；历史注册和线下待审单作废。`customer_share_windows.revoked_at` 仅撤销单个来源。`customer_personal_plans` 按客户、提交人、提交时间取最新正式记录。`customer_member_periods` 保存独立会员期和核销引用，金额未知时保留 NULL，不迁移旧 VIP 余额。
 - V70–V71：`attachments.signed_for` 绑定已有员工；`employee_contract_versions.original_id` 只关联同公司快照中的原件。`unsigned_contract_hashes` 记录入职前待签件摘要，`employee_contracts.proof_type` 区分劳动合同与任职证明，历史未知留空。
@@ -9,6 +9,8 @@
 - V75：`signed_original_previews` 将已有员工的非 PDF 原件和转换件一一配对，两个附件与员工均以公司内复合外键校验。原始 PDF 仍使用 V70 的 `signed_for`。配对不代表归档；签署、换版前需复查员工、上传人、文件状态及两份内容的摘要。归档后按版本引用读取，未归档对象仍按暂存策略清理。
 
 - V76：`customer_member_periods.allowance` 保存授权额度，区别于实付 `paid`。新期额度为 10000.00，实付为 0；`redeemed + remaining = allowance`。历史额度不自动填充。`member_import_batches` 保存文件摘要、操作者、行数及回执，`member_import_orders` 以公司和订单编号为主键，关联批次及会员期，保存来源行、中奖、订单金额、实际扣减和前后余额。文件正文、备注、电话、物流不写入流水。沿用 `CommandKeys` 记录确认请求，操作类型 `MEMBER_IMPORT_V4`。
+
+- V77：`member_import_batches` 与 `customer_import_batches` 新增可空 `attachment_id`，新增 `company_contract_templates`（单公司同时至多一条 `active=true`，保留历史模板版本），三处均以同公司复合外键引用 `attachments`。扩展 `hr_reserved_attachments`、`customer_bound_files` 防止模板与导入原件被跨用途复用。已确认的导入原件和历史模板受清理保护；未确认的客户预检在批次和附件均过期后可清理。
 
 以下历史模型与上述变更冲突时，以 Flyway 已应用版本及[运行契约](backend-interface.md)为准。
 
