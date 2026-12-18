@@ -846,9 +846,18 @@ String prettyDate(dynamic value) {
 }
 
 class DetailPage extends ConsumerStatefulWidget {
-  const DetailPage(this.resource, this.id, {super.key, this.ownerId});
+  const DetailPage(
+    this.resource,
+    this.id, {
+    super.key,
+    this.ownerId,
+    this.customerId,
+    this.readOnly = false,
+  });
   final String resource, id;
   final String? ownerId;
+  final String? customerId;
+  final bool readOnly;
   @override
   ConsumerState<DetailPage> createState() => _DetailPageState();
 }
@@ -1185,7 +1194,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         ),
       );
     }
-    final provider = widget.ownerId == null
+    final provider = widget.customerId != null
+        ? scopedItemProvider(('customer-tasks', widget.id, widget.customerId!))
+        : widget.ownerId == null
         ? itemProvider(key)
         : scopedItemProvider((widget.resource, widget.id, widget.ownerId!));
     return ref
@@ -1211,13 +1222,16 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             final actions = <Widget>[];
             final children = <Widget>[];
             if (resource == 'tasks') {
+              final readOnly = widget.readOnly || f['readOnly'] == true;
               final participantIds = (f['participantIds'] as List? ?? const [])
                   .map((value) => '$value')
                   .toSet();
               final participantNames = taskParticipantNames(f);
               final canActOnTask =
-                  participantIds.contains(user.id) || item.ownerId == user.id;
+                  !readOnly &&
+                  (participantIds.contains(user.id) || item.ownerId == user.id);
               final dispatcher =
+                  !readOnly &&
                   user.manager &&
                   (f['dispatcherId'] == user.id || user.administrator);
               if (canActOnTask && status == '待接收') {
@@ -1233,14 +1247,18 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                 bottom = button('归档任务', () => action(item, 'archive'));
               }
               final pinned = f['pinned'] == true;
-              actions.add(
-                IconButton(
-                  key: const ValueKey('task-detail-pin'),
-                  tooltip: pinned ? '取消置顶' : '置顶',
-                  onPressed: busy ? null : () => togglePin(item, pinned),
-                  icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
-                ),
-              );
+              if (!readOnly) {
+                actions.add(
+                  IconButton(
+                    key: const ValueKey('task-detail-pin'),
+                    tooltip: pinned ? '取消置顶' : '置顶',
+                    onPressed: busy ? null : () => togglePin(item, pinned),
+                    icon: Icon(
+                      pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    ),
+                  ),
+                );
+              }
               children.addAll([
                 Wrap(
                   spacing: 12,
@@ -1378,7 +1396,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                 if (f['验收意见'] != null) section('验收意见', f['验收意见']),
                 const SectionHeader('流转记录'),
                 timeline(f['events'] as List? ?? []),
-                PublicComments(resource: 'tasks', record: item),
+                if (!readOnly) PublicComments(resource: 'tasks', record: item),
               ]);
             } else if (resource == 'reviews') {
               final self = item.ownerId == user.id;

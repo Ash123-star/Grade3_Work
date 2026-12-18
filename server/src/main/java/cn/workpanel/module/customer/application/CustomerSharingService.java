@@ -44,6 +44,11 @@ public class CustomerSharingService {
         if(!CustomerSharing.canReadAll(a)&&sharing.grants(a,customer).isEmpty())throw ApiError.notFound();
         return taskLinks.page(a,customer,cursor,limit);
     }
+    public Map<String,Object> linkedTask(Actor request,String customer,String task) {
+        Actor a=actors.fresh(request);customers.get(a,customer);
+        if(!CustomerSharing.canReadAll(a)&&sharing.grants(a,customer).isEmpty())throw ApiError.notFound();
+        return taskLinks.detail(a,customer,task);
+    }
     public List<Map<String,Object>> taskLabels(Actor request,String customer) {
         Actor a=actors.fresh(request);CustomerSharing.requireFounder(a);customers.get(a,customer);
         return taskLinks.choices(a,customer);

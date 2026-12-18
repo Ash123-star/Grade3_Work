@@ -938,14 +938,6 @@ class _CustomerContentState extends State<_CustomerContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (data['customer']['ownerName'] != null ||
-            data['customer']['owners'] != null)
-          crmFields([
-            (
-              '我方跟进负责人',
-              _ownerNames(_owners(data['customer']), positions: true),
-            ),
-          ]),
         if (crmRows(data['pendingProgress']).isNotEmpty) crmSection('待审与近期驳回'),
         for (final p in crmRows(data['pendingProgress']))
           _tile(
@@ -1178,13 +1170,40 @@ class _CustomerContentState extends State<_CustomerContent> {
               empty: '暂无可查看的关联任务',
               row: (r) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: PaperFold(
-                  _shown(r, 'title', '关联任务'),
-                  crmFields([
-                    ('负责人', _shown(r, 'ownerName')),
-                    ('截止日期', _businessDay(r['deadline'])),
-                    ('状态', _shown(r, 'phase')),
-                  ]),
+                child: CrmSurface(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      crmText(_shown(r, 'title', '关联任务'), 16, bold: true),
+                      crmGap,
+                      crmFields([
+                        (
+                          '参与人',
+                          (r['participants'] as List? ?? const [])
+                              .whereType<Map>()
+                              .map((p) => p['name'])
+                              .join('、'),
+                        ),
+                        ('截止日期', _businessDay(r['deadline'])),
+                        (
+                          '完成情况',
+                          taskCompletionLabel(Map<String, dynamic>.from(r)),
+                        ),
+                      ]),
+                      CrmButton(
+                        '查看详情',
+                        () => widget.scope.open(
+                          context,
+                          DetailPage(
+                            'tasks',
+                            crmValue(r, 'id'),
+                            customerId: id,
+                            readOnly: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

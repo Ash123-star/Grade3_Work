@@ -22,6 +22,9 @@ import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
 import 'package:pandora_mobile/shared/widgets/floating_feedback.dart';
 
 import 'crm_components.dart';
+import '../common/detail_pages.dart' show DetailPage;
+import 'package:pandora_mobile/data/models/task_display.dart'
+    show taskCompletionLabel;
 import 'crm_live_api.dart';
 
 part 'crm_live_customer.dart';
@@ -385,10 +388,8 @@ class _Directory extends StatefulWidget {
 
 class _DirectoryState extends State<_Directory> {
   Map<String, String> filters = {};
-  String ownerLabel = '';
   final pageKey = GlobalKey<_PagedState>();
   Future<void> filter() async {
-    var owner = ownerLabel;
     final values = {...filters};
     final selected = await crmSheet<Map<String, String>>(context, (context) {
       final fields = [
@@ -431,34 +432,6 @@ class _DirectoryState extends State<_Directory> {
                 ),
                 crmGap,
               ],
-              if (widget.scope.founder) ...[
-                CrmButton(
-                  values.containsKey('ownerId') ? '负责人：$owner' : '选择跟进负责人',
-                  () async {
-                    final person = await widget.scope.open<CrmRow>(
-                      context,
-                      _EmployeePicker(
-                        widget.scope,
-                        const {},
-                        organization: true,
-                      ),
-                    );
-                    if (context.mounted && person != null) {
-                      update(() {
-                        owner = crmValue(person, 'name');
-                        values['ownerId'] = crmValue(person, 'id');
-                      });
-                    }
-                  },
-                ),
-                if (values.containsKey('ownerId'))
-                  CrmButton(
-                    '清除负责人',
-                    () => update(() => values.remove('ownerId')),
-                    plain: true,
-                  ),
-                crmGap,
-              ],
               crmSmall('未跟进天数'),
               Wrap(
                 spacing: 6,
@@ -491,7 +464,6 @@ class _DirectoryState extends State<_Directory> {
       );
     });
     if (mounted && selected != null) {
-      ownerLabel = owner;
       setState(
         () =>
             filters = Map.of(selected)
@@ -760,7 +732,6 @@ class _DirectoryState extends State<_Directory> {
               const SizedBox(height: 8),
               _DirectoryActiveFilters(
                 filters: filters,
-                ownerLabel: ownerLabel,
                 onRemove: (key) => setState(() {
                   filters = Map.of(filters)..remove(key);
                 }),
@@ -937,13 +908,11 @@ class _DirectoryDeckState extends State<_DirectoryDeck> {
 
 class _DirectoryActiveFilters extends StatelessWidget {
   const _DirectoryActiveFilters({
-    required this.ownerLabel,
     required this.filters,
     required this.onRemove,
     required this.onClearAll,
   });
   final Map<String, String> filters;
-  final String ownerLabel;
   final ValueChanged<String> onRemove;
   final VoidCallback onClearAll;
 
@@ -961,7 +930,6 @@ class _DirectoryActiveFilters extends StatelessWidget {
       'status' => '状态: ${choices[key]?[value] ?? value}',
       'sort' => '排序: ${choices[key]?[value] ?? value}',
       'silentDays' => '未跟进 ≥ $value天',
-      'ownerId' => '负责人: $ownerLabel',
       _ => '$key: $value',
     };
   }
@@ -1010,11 +978,7 @@ class _DirectoryCustomerCard extends StatelessWidget {
         ? '企业客户${industry.isEmpty ? '' : ' · $industry'}'
         : personal.isNotEmpty
         ? personal.join(' · ')
-        : [
-            '个人客户',
-            if (crmValue(row, 'ownerName').isNotEmpty)
-              crmValue(row, 'ownerName'),
-          ].join(' · ');
+        : ['个人客户'].join(' · ');
     return PaperItem(
       name,
       subtitle,

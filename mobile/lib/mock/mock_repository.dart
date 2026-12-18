@@ -8,6 +8,7 @@ import 'package:pandora_mobile/data/models/attachments.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/log_edit_window.dart';
 import 'package:pandora_mobile/data/models/task_display.dart';
+import 'package:pandora_mobile/data/models/task_management_query.dart';
 import 'package:pandora_mobile/data/models/notification_display.dart';
 import 'package:pandora_mobile/data/repositories/repository.dart';
 
@@ -1192,6 +1193,12 @@ class MockRepository implements Repository {
 
   @override
   Future<PageResult> list(String resource, Query query) async {
+    if (resource == 'tasks/management' || resource == 'tasks/management/options') {
+      final visible = (await list('tasks', const Query())).items;
+      if (resource == 'tasks/management') return taskManagementPage(visible, query);
+      final options = visible.expand((r) => taskColumnValues(r, query.search)).toSet().toList()..sort();
+      return PageResult([for (final v in options) Record(id: v, title: v)]);
+    }
     await _check(resource);
     if (resource == 'reviews/reviewer-candidates') {
       final review = rows('reviews')

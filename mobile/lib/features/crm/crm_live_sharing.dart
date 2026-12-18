@@ -8,8 +8,6 @@ const _shareFields = {
   'externalId': '商城外部编号',
   'note': '备注',
   'status': '客户状态',
-  'ownerName': '我方跟进负责人',
-  'ownerId': '负责人关联信息',
   'contacts': '企业联系人',
   'gender': '性别',
   'birthDate': '生日',
@@ -109,7 +107,7 @@ List<PaperNode> _fieldTree(Map<String, String> options) {
       'field:preferences',
       'field:cooperation',
     ],
-    '对接员工': ['field:ownerName', 'field:ownerId', 'field:lastFollowUpAt'],
+    '最近跟进': ['field:lastFollowUpAt'],
     '企业联系人': [
       'field:contacts',
       ...options.keys.where((k) => k.startsWith('contact:')),
