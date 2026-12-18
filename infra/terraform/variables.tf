@@ -41,9 +41,9 @@ variable "www_record_ip" {
 }
 
 variable "expand_oss_policy_to_workpanel_prefix" {
-  description = "是否将 workpanel-oss-server 的自定义策略从 attachments/* 扩展包含 workpanel/*（默认 false 保持与线上零漂移导入）"
+  description = "将 workpanel-oss-server 的自定义策略覆盖 workpanel/* 与 attachments/*（与运行时 OSS_PREFIX=workpanel 对齐）"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "swas_instance_name" {

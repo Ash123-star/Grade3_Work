@@ -13,7 +13,6 @@ public interface CustomerRepository {
     Map<String,Object> byExternal(Actor actor,String externalId);
     void lockProfileWrites(Actor actor);
     boolean hasSimilarActiveProfile(Actor actor,CustomerDraft draft);
-    void requireActiveOwners(Actor actor,List<String> ownerIds);
     Map<String,Object> create(Actor actor,CustomerDraft draft,List<CustomerDraft.Contact> contacts);
     Map<String,Object> update(Actor actor,String id,CustomerDraft draft,List<CustomerDraft.Contact> contacts);
     default List<Map<String,Object>> progress(Actor actor,String customerId) {

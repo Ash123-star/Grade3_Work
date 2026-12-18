@@ -55,6 +55,8 @@ public class ProcedureRepository {
     public void bind(Actor a,String id,String attachment) {
         var f=db.one("SELECT owner_id FROM attachments WHERE company_id=? AND id=? AND storage_state='READY' AND (expires_at IS NULL OR expires_at>now()) AND NOT EXISTS(SELECT 1 FROM generated_files g WHERE g.attachment_id=attachments.id) FOR UPDATE",a.company(),attachment);
         if(!a.id().equals(f.get("owner_id"))) throw ApiError.forbidden();
+        if(db.count("SELECT count(*) FROM hr_reserved_attachments WHERE attachment_id=?",attachment)>0
+            ||db.count("SELECT count(*) FROM customer_bound_files WHERE attachment_id=?",attachment)>0) throw ApiError.notFound();
         db.update("INSERT INTO attachment_bindings(company_id,attachment_id,resource_type,resource_id) VALUES (?,?,'PROCEDURE',?) ON CONFLICT DO NOTHING",a.company(),attachment,id);
     }
 }

@@ -1,6 +1,6 @@
 # Web 端运行、远程 API 配置与静态部署
 
-> Web 端功能需求与权限规则统一见 [产品需求文档](../方案.md)；管理员后台验证记录见 [管理员后台验证](admin-console-validation.md)。
+> Web 端功能需求与权限规则统一见 [产品需求文档](../方案.md)；验收范围见 [后端验证](backend-validation.md)。
 
 ## 本地启动与代理配置
 
@@ -27,7 +27,6 @@ npm.cmd run build
 Set-Location web
 npm.cmd run build
 npm.cmd run test:e2e
-# 旧 AI 入口回归：npm.cmd run test:e2e:legacy
 ```
 
 ## 历史远程连通性记录（2026-10-26）

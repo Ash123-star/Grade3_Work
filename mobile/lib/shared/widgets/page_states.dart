@@ -78,38 +78,6 @@ class _SunnyLoadingPainter extends CustomPainter {
       oldDelegate.progress != progress || oldDelegate.color != color;
 }
 
-class SunnyProgressBar extends StatelessWidget {
-  const SunnyProgressBar({
-    super.key,
-    required this.value,
-    this.height = 5,
-    this.color,
-  });
-  final double value;
-  final double height;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = color ?? Theme.of(context).colorScheme.primary;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(height),
-      child: LayoutBuilder(
-        builder: (context, constraints) => Container(
-          height: height,
-          color: accent.withValues(alpha: .14),
-          alignment: Alignment.centerLeft,
-          child: SizedBox(
-            width: constraints.maxWidth * value.clamp(0, 1).toDouble(),
-            height: height,
-            child: ColoredBox(color: accent),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class SunnyStatusIcon extends StatelessWidget {
   const SunnyStatusIcon({
     super.key,

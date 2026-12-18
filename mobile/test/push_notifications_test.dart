@@ -92,13 +92,6 @@ class TestPushApi implements PushApi {
   }
 
   @override
-  Future<Map> membership(String id) async => {
-    'status': 'REJECTED',
-    'steps': [
-      {'reason': '部门信息需补充'},
-    ],
-  };
-  @override
   void close() {}
 }
 
@@ -237,10 +230,17 @@ void main() {
     );
     expect(
       PushController.routeFor({
+        'resource': 'reviews',
+        'objectId': '11111111-1111-1111-1111-111111111111',
+      }),
+      '/me/reviews/11111111-1111-1111-1111-111111111111',
+    );
+    expect(
+      PushController.routeFor({
         'resource': 'membership',
         'objectId': '11111111-1111-1111-1111-111111111111',
       }),
-      '/membership-result/11111111-1111-1111-1111-111111111111',
+      isNull,
     );
   });
   testWidgets(

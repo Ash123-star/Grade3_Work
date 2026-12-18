@@ -8,6 +8,7 @@ import cn.workpanel.module.task.infrastructure.*;
 import cn.workpanel.core.Actor;
 import cn.workpanel.core.ApiError;
 import cn.workpanel.core.Db;
+import cn.workpanel.module.review.application.ReviewApplicationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,18 +22,19 @@ class TaskDispatchServiceTest {
     static final Actor LEADER=new Actor("u-leader","c1","LEADER","d1","t1",true,false,false,"ACTIVE");
     static final ObjectMapper JSON=new ObjectMapper();
     static final Db REAL=new Db(null,JSON);
-    Db db; TaskDispatchService service;
+    Db db; ReviewApplicationService reviews; TaskDispatchService service;
 
     static Map<String,Object> raw() { return new LinkedHashMap<>(Map.of("title","整理周报","ownerId","u-a","deadline","2026-10-20T18:00+08:00","collaborators",List.of("u-b"))); }
     static Map<String,Object> task(String id) { var t=new HashMap<String,Object>(Map.of("id",id,"owner_id","u-a","issuer_id","u-leader","title","整理周报","version",1)); t.put("body","{}"); return t; }
 
     @BeforeEach void setUp() {
-        db=mock(Db.class); service=new TaskDispatchService(db);
+        db=mock(Db.class); reviews=mock(ReviewApplicationService.class); service=new TaskDispatchService(db,reviews);
         when(db.write(any())).thenAnswer(i->REAL.write(i.getArgument(0)));
         when(db.read(any())).thenReturn(Map.of());
         when(db.rows(startsWith("SELECT * FROM users"),any(),eq("c1"))).thenAnswer(i->List.of(Map.of("id",i.getArgument(1),"company_id","c1","department_id","d1","team_id","t1")));
         when(db.rows(startsWith("SELECT * FROM idempotency_keys"),any(Object[].class))).thenReturn(List.of());
         when(db.rows(startsWith("SELECT * FROM tasks WHERE id=? AND company_id=? AND issuer_id=?"),any(Object[].class))).thenAnswer(i->List.of(task(i.getArgument(1))));
+        when(reviews.create(eq(LEADER),eq("TASK_CREATE"),anyString(),eq(0),any(),any(),eq("创建任务"))).thenAnswer(i->Map.of("id","rev-1","target_id",i.getArgument(2),"status","PENDING"));
     }
 
     static String code(Runnable r) { return assertThrows(ApiError.class,r::run).code; }
@@ -40,10 +42,9 @@ class TaskDispatchServiceTest {
     @Test void createsTaskWithFixedInitialState() {
         var result=service.dispatch(LEADER,raw(),"k1");
         verify(db).one(contains("pg_advisory_xact_lock"),eq("u-leader:k1"));
-        verify(db).update(contains("'DISPATCHED',1)"),any(),eq("c1"),eq("u-a"),eq("u-leader"),eq("整理周报"),isNull(),anyString(),anyString());
-        verify(db).update(contains("INSERT INTO task_events"),any(Object[].class));
-        verify(db).update(contains("INSERT INTO idempotency_keys"),eq("c1"),eq("u-leader"),eq("k1"),anyString(),anyString());
-        assertFalse(result.containsKey("phase")); assertTrue(result.containsKey("events"));
+        verify(reviews).create(eq(LEADER),eq("TASK_CREATE"),anyString(),eq(0),eq(Map.of()),any(),eq("创建任务"));
+        verify(db).update(contains("INSERT INTO idempotency_keys"),eq("c1"),eq("u-leader"),eq("k1"),anyString(),anyString(),eq("rev-1"));
+        assertEquals("rev-1",result.get("id")); assertEquals("PENDING",result.get("status"));
     }
 
     @Test void replaySkipsSideEffects() {

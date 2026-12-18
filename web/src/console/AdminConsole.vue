@@ -16,7 +16,6 @@ import { ageFromIdCard, nameError } from './employee-input';
 import OrganizationDirectory from './OrganizationDirectory.vue';
 type Row = Record<string, any>;
 const props = defineProps<{
-    user: Row;
     token: string;
     section: 'priorities' | 'employees';
     hrEnabled?: boolean;
@@ -65,9 +64,6 @@ const stateName: Record<string, string> = {
   ACTIVE: '已启用',
   DISABLED: '已停用',
   PENDING: '待确认',
-  APPROVED: '已通过',
-  REJECTED: '已驳回',
-  SUPERSEDED: '已由管理员处理',
   EMPLOYEE: '员工',
   ADMIN: '管理员',
   FOUNDER: '创始人',

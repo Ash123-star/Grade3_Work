@@ -544,7 +544,7 @@ void main() {
     expect(people, hasLength(499));
     expect(people.last['name'], '顾问499');
     stalled = true;
-    await expectLater(api.allEmployees(), throwsA(isA<Exception>()));
+    await expectLater(api.allPeople(), throwsA(isA<Exception>()));
   });
 
   testWidgets('旧会员仅回读，不展示等级或移动绑定入口', (tester) async {
@@ -603,7 +603,9 @@ void main() {
     expect(find.text('登记权益消费'), findsNothing);
   });
   for (final canDebit in [false, true]) {
-    testWidgets('会员有效，消费权限 $canDebit，扣款重试不换键', (tester) async {
+    testWidgets('会员有效时仅只读展示余额，不暴露已退役的移动端手工扣减入口（canDebit=$canDebit）', (
+      tester,
+    ) async {
       final fixture = _Fixture()
         ..memberValue = {
           'expiresOn': '2099-01-01',
@@ -615,26 +617,11 @@ void main() {
       await _mount(tester, fixture);
       await tap(tester, '山海客户');
       expect(find.text('会员权益'), findsWidgets);
+      expect(find.text('8000.00'), findsOneWidget);
       expect(find.text('期限已结束，余额仍可用'), findsNothing);
       expect(find.text('发放权益'), findsNothing);
-      if (!canDebit) {
-        expect(find.text('登记权益消费'), findsNothing);
-        return;
-      }
-      await tap(tester, '登记权益消费');
-      await fill(tester, '消费内容', '一次服务');
-      await fill(tester, '扣减原因', '确认服务');
-      for (final amount in ['0', '1.001']) {
-        await fill(tester, '兑现价值（元）', amount);
-        await tap(tester, '确认扣减');
-        expect(fixture.debitKeys, isEmpty);
-      }
-      await fill(tester, '兑现价值（元）', '500.00');
-      await tap(tester, '确认扣减');
-      await tap(tester, '确认扣减');
-      expect(fixture.debitKeys, hasLength(2));
-      expect(fixture.debitKeys.toSet(), hasLength(1));
-      expect(find.text('7500.00'), findsOneWidget);
+      expect(find.text('登记权益消费'), findsNothing);
+      expect(fixture.debitKeys, isEmpty);
     });
   }
   testWidgets('跟进退出保留草稿，再次进入可恢复，放弃后清空', (t) async {
@@ -1108,36 +1095,6 @@ void main() {
     await tap(tester, '提交读取申请');
     expect(fixture.accessRequest?['resources'], ['field:wechat']);
     expect(fixture.accessRequest?['reason'], '测试联系资料核对');
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('我的线下活动只回读本人负责与参与的记录，不出现登记入口', (tester) async {
-    final fixture = _Fixture()
-      ..participationRecord = {
-        'id': 'participation',
-        'kind': 'COMPANY_VISIT',
-        'title': '批号-参访',
-        'businessDate': '2026-12-10',
-        'customerId': 'c',
-        'customerName': '山海客户',
-        'ownerName': '本人',
-        'participantDetails': [],
-        'activityStatus': 'SCHEDULED',
-        'deliveryStatus': 'PENDING',
-      };
-    await _mount(tester, fixture, home: const MyOfflineActivitiesPage());
-    expect(fixture.deliveryQuery['employeeId'], 'user');
-    expect(fixture.deliveryQuery.containsKey('customerId'), isFalse);
-    expect(find.text('批号-参访'), findsOneWidget);
-    expect(find.textContaining('山海客户'), findsWidgets);
-    expect(find.textContaining('2026-12-10'), findsWidgets);
-    expect(find.textContaining('活动待结束'), findsOneWidget);
-    expect(find.text('登记线下业务'), findsNothing);
-    await tap(tester, '批号-参访');
-    expect(find.text('业务资料'), findsOneWidget);
-    expect(find.text('业务负责人'), findsOneWidget);
-    expect(find.text('参与员工'), findsOneWidget);
-    expect(find.text('本人'), findsOneWidget);
-    expect(find.text('修改资料'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

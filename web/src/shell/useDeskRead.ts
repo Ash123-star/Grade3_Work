@@ -1,5 +1,5 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue';
-import { request, RequestError } from '../crm/api';
+import { request, RequestError } from '../shared/api';
 
 // Replace stale reads on page changes; a late response must never repopulate a cleared view.
 export function useDeskRead<T>(token: string, denied: (message: string) => void) {

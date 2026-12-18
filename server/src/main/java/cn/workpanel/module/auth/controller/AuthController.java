@@ -4,7 +4,6 @@ import cn.workpanel.core.Actor;
 import cn.workpanel.core.Limiter;
 import cn.workpanel.shared.api.ActorContext;
 import cn.workpanel.module.auth.application.AuthApplicationService;
-import cn.workpanel.module.auth.application.DefaultAuthApplicationService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -49,6 +48,4 @@ public class AuthController {
         Actor actor = Actor.current(request);
         return new ActorContext(actor.id(), actor.company(), actor.role(), actor.department(), actor.team(), actor.status().equals("ACTIVE"), actor.dispatch(), actor.reviewer(), Set.of());
     }
-    /** 兼容已有 dashboard 调用；字段筛选规则由认证用例实现维护。 */
-    public static Map<String, Object> publicUser(Map<String, Object> user) { return DefaultAuthApplicationService.publicUser(user); }
 }

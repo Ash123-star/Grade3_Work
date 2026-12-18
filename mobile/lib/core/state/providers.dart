@@ -558,12 +558,6 @@ final subordinateLogFilterProvider = StateProvider<(String?, String)>((ref) {
 
 final logFilterDateProvider = StateProvider<DateTime?>((ref) => DateTime.now());
 
-/// Public registration choices use server IDs; names never substitute for IDs.
-final registrationDepartmentsProvider = FutureProvider.autoDispose<PageResult>(
-  (ref) =>
-      ref.watch(repositoryProvider).list('auth/departments', const Query()),
-);
-
 final todayDraftProvider = FutureProvider.autoDispose.family<DateTime?, String>(
   (ref, account) async {
     final current = ref.watch(sessionProvider);

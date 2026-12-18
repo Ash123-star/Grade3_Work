@@ -12,7 +12,6 @@ import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 
 const managementKinds = {
   'department',
-  'membership',
   'role',
   'reporting',
   'disable',
@@ -20,7 +19,6 @@ const managementKinds = {
 };
 const managementTitles = {
   'department': '部门与团队',
-  'membership': '确认员工归属',
   'role': '角色与权限',
   'reporting': '直属汇报关系',
   'disable': '停用账号',
@@ -217,12 +215,6 @@ class _ManagementPageState extends ConsumerState<ManagementPage> {
       action = 'user';
       values['id'] = memberId;
       switch (widget.kind) {
-        case 'membership':
-          values.addAll({
-            'departmentId': departmentId,
-            'teamId': teamId.isEmpty ? null : teamId,
-            if (current!.fields['status'] == 'PENDING') 'status': 'ACTIVE',
-          });
         case 'role':
           values.addAll({'role': role, 'dispatchEnabled': dispatch});
         case 'reporting':
@@ -296,10 +288,6 @@ class _ManagementPageState extends ConsumerState<ManagementPage> {
       );
     }
     final departments = organizationUnits(tree, 'departments');
-    final teams = organizationUnits(
-      tree,
-      'teams',
-    ).where((t) => t['department_id'] == departmentId).toList();
     final units = organizationUnits(tree, unitKind);
     final canSubmit =
         !policy &&
@@ -468,27 +456,6 @@ class _ManagementPageState extends ConsumerState<ManagementPage> {
                         ),
                       ),
                       const SectionHeader('候选修改'),
-                      if (widget.kind == 'membership') ...[
-                        select(
-                          '部门',
-                          departmentId,
-                          [
-                            for (final d in departments)
-                              ('${d['id']}', '${d['name']}'),
-                          ],
-                          (v) => setState(() {
-                            departmentId = v;
-                            teamId = '';
-                          }),
-                          required: true,
-                        ),
-                        select('团队', teamId, [
-                          ('', '暂不分配团队'),
-                          for (final t in teams) ('${t['id']}', '${t['name']}'),
-                        ], (v) => setState(() => teamId = v)),
-                        if (current!.fields['status'] == 'PENDING')
-                          const Text('归属确认候选包含账号启用，审核通过前仍为待确认。'),
-                      ],
                       if (widget.kind == 'role') ...[
                         select(
                           '角色',

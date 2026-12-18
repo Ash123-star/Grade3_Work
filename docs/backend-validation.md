@@ -2,6 +2,15 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## OSS 归档、生成文件和旧入口清理（#79、#116、#120）
+
+2026-12-18，Windows、JDK 21、隔离 PostgreSQL 16/Redis/Neo4j、对象存储替身，Flyway 仅新增 V77。部署配置及回滚见 [OSS 资源部署与验收](oss-storage.md)。
+
+- `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests "WorkIntegrationTest,ContractGenerationFailureIntegrationTest,CustomerIntegrationTest,RateLimitIntegrationTest"`：250 项通过，退出 0。覆盖 AI 第 25/26 次请求边界、合同生成失败、客户导出失效返回 `409 SOURCE_CHANGED`、禁止原件复用为头像、清理过期预览并保留已确认原件。
+- 同一脚本不带 `-Tests`：首轮一项正常 DOCX 被判 `FILE_UNREADABLE`，原因未确定。保留断言与解析限制、增加失败码诊断，不并行执行 Web 构建与浏览器测试后全量复跑退出 0，694 项中 691 通过、0 失败、0 错误、3 项跳过（真实 OSS 2 项、在线节假日 1 项）。本地日志 `output/handoff-targeted.log`、`output/handoff-full.log`、`output/handoff-full-isolated.log`。
+- `npm.cmd --prefix web run build` 和 `npm.cmd --prefix web run test:e2e` 退出 0，26 项通过、2 项真实服务测试跳过；模拟清单下单个资源 503 仍保留本地图片。移动端 `flutter analyze --no-pub` 无问题，`scripts/test-flutter.ps1` 的 HTTP 124 通过、Mock 471 通过及 4 跳过，两组退出 0。
+- `openspec.cmd validate --all --strict` 21/21；Terraform `fmt -check -recursive`、独立缓存 `init -backend=false -input=false -lockfile=readonly`、`validate` 均退出 0。仅本地盘点确认两张 Web 品牌图进入清单。未做真实 Bucket 探针、生产发布、云端备份恢复或 Terraform 应用，不能据此签收真实服务。
+
 ## 移动任务分页与客户任务详情（#172）
 
 实现任务管理每页最多 50 条的独立服务端查询、七列搜索及筛选，并复用正式任务的只读客户详情。客户端保留当前页，筛选回首页，网络失败保留原页，切号或鉴权失败清理旧数据。移动客户界面、筛选及分享字段移除跟进负责人，真实跟进提交人及有效授权派生的对接关系保留。本批无数据库迁移。
@@ -67,7 +76,7 @@ Windows、JDK 21、Spring Boot、隔离 Docker 数据服务、Flyway V76。`powe
 
 ## 客户派发与跟进审批（2026-12-14，#105 / #130）
 
-对照[客户管理设计 §7](crm-refinement-technical-design.md)，基线 `6e11b2dd29118b34cf722867d160df9127c4bcd4`。Windows 本地隔离 PostgreSQL 16、Redis、Neo4j、Java 21 Spring API（18567）、Vite（5187），合成账号与数据；Android `CRM_Local` API 37 x64 通过 adb reverse 访问同一 API，`USE_MOCK=false`。附件实际上传、下载到本机目录，存储适配器替换 OSS。Git 忽略的 `output/crm-device/index.html` 索引 38 张原图，`overview.png` 为总览。
+对照客户管理设计 §7（已归档，Git `8f69d2f:docs/crm-refinement-technical-design.md`），基线 `6e11b2dd29118b34cf722867d160df9127c4bcd4`。Windows 本地隔离 PostgreSQL 16、Redis、Neo4j、Java 21 Spring API（18567）、Vite（5187），合成账号与数据；Android `CRM_Local` API 37 x64 通过 adb reverse 访问同一 API，`USE_MOCK=false`。附件实际上传、下载到本机目录，存储适配器替换 OSS。Git 忽略的 `output/crm-device/index.html` 索引 38 张原图，`overview.png` 为总览。
 
 - AC-01 至 05：Chrome 员工管理为周晨设置「资深顾问」，Android 选择器显示该职务及唐宁回退的「团队负责人」，分组展开 107 人。核验两档建档、分块分享、申请仅见字段名、独立线下活动；客户详情无业务、任务或参与登记。旧 `GOLD` 和委派分别返回 400 `INVALID_CUSTOMER_FIELD`、`DELEGATION_DISABLED`。迁移、导出及跨公司隔离见后端集成测试。
 - AC-06 至 08：创始人派发 NovaCRM 给两人，未分享的电话不可见、不可搜。周晨通过 Android 文件选择器选两份图片，提交后待审与正式记录分列；唐宁在审批中心分别预览并通过，正式跟进从 1 条变为 2 条，保留周晨、职务、审核人和时间。撤权后刷新清空，读写均 404。修复系统选择器切后台丢草稿，返回时复核权限，失权不上传。
@@ -199,7 +208,7 @@ Windows、JDK 21、Spring Boot、隔离 Docker 数据服务、Flyway V76。`powe
 
 V60 外部逐笔补记：同一隔离环境下上述四个后端测试类 43/43 通过；覆盖过时/跨客户来源、不足正差、过时累计、凭据重用的整笔回滚、幂等重放与私有理由隔离。桌面及窄屏 `@member-sheet-live` 2/2 用合成原表入账，后续来源已省 2050、本地已用 2000，按独立凭据补记 50 后余额由 8000 变为 7950；浏览器核对流水并下载。这里未测试真实退款，也不根据负差自动冲正。
 
-本机 V59 全库首次运行非全绿：有 Neo4j 不可用、PostgreSQL 连接耗尽，以及反向日期筛选错误；日期错误已修复并由定向集覆盖，不以定向通过替代全库。参与记录与扣款联动、合同文件及签署状态、正式管理账号和私有 OSS 仍按[二期计划](phase2-closure-development-plan.md)分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
+本机 V59 全库首次运行非全绿：有 Neo4j 不可用、PostgreSQL 连接耗尽，以及反向日期筛选错误；日期错误已修复并由定向集覆盖，不以定向通过替代全库。参与记录与扣款联动、合同文件及签署状态、正式管理账号和私有 OSS 当时按二期计划（Git `8f69d2f:docs/phase2-closure-development-plan.md`）分别验收。以上本地结果不代表生产、正式设备或私有附件签收。
 
 移动员工修改申请增量：`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart` 在 Windows 上通过 12/12 项。新增用例覆盖 409 后保留已改值、同步未改值并要求人工核对，字段失权而客户仍可见，授权到期关闭已展开的日期弹层，以及联系人重排后仍修改原 ID。这是 HTTP 契约夹具，不是生产写入或真机验收。
 
@@ -456,7 +465,7 @@ powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -DockerMaven
 
 2026-10-30 的 442 项、49 失败、1 错误，以及此前整合批次的511项、零失败零错误均为历史结果。当前整合的完整回归以文首“全分支整合”为准，年度初始化#73已通过新增B1和真实PostgreSQL回归修复；历史Android月历链路、目标设备、外部DeepSeek/OCR、性能与无障碍仍有未验收范围，保留对应记录中的具体限制。
 
-历史测试 JVM 等待退出后被强制结束的诊断仍见 [专项安全回归](member-b-security-regression.md)；构建成功不能据此宣称优雅退出已验证。旧数据库转换只允许按工具支持的已知历史先备份、恢复副本再校验，不改写已发布 Flyway 脚本或直接 repair 业务库。
+历史测试 JVM 等待退出后被强制结束的诊断见专项安全回归（Git `8f69d2f:docs/member-b-security-regression.md`）；构建成功不能据此宣称优雅退出已验证。旧数据库转换只允许按工具支持的已知历史先备份、恢复副本再校验，不改写已发布 Flyway 脚本或直接 repair 业务库。
 
 后续结果更新现有主题文档或 Issue/PR，必须提供代码基线、环境、命令、明确退出码、结果及限制。过程日志与截图放被忽略的 `output/`。此前仓库文档清理没有运行功能测试、部署或修改数据库；本批修复的测试范围见文首，不继承清理批次的状态。
 

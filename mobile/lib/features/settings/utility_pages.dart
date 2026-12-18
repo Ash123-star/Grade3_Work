@@ -209,17 +209,8 @@ class _UtilityPageState extends ConsumerState<UtilityPage> {
   Widget build(BuildContext context) {
     if (widget.kind == 'conflict') return const DiarySyncPage();
     final user = ref.watch(sessionProvider);
-    final department = widget.kind == 'pending' && user.departmentId != null
-        ? ref
-              .watch(registrationDepartmentsProvider)
-              .valueOrNull
-              ?.items
-              .where((record) => record.id == user.departmentId)
-              .firstOrNull
-              ?.title
-        : null;
     final (title, body) = switch (widget.kind) {
-      'pending' => ('等待归属确认', '你的员工申请已登记。管理员确认部门后，才能查看公司内部内容。'),
+      'pending' => ('账号待管理员开通', '当前历史待确认账号已隔离，请由指定管理员在 Web 端归档签署合同后统一开通。'),
       'disabled' => ('账号已停用', '当前会话已撤销，请联系公司管理员确认账号状态。'),
       'expired' => ('登录已失效', '请重新登录后继续。未提交的本地日志草稿会保留。'),
       'privacy' => (
@@ -254,23 +245,17 @@ class _UtilityPageState extends ConsumerState<UtilityPage> {
           ),
           const SizedBox(height: 20),
           if (widget.kind == 'pending') ...[
-            if (user.name.isNotEmpty) Text('申请账号：${user.name}'),
-            if (user.departmentId != null) Text('申请部门：${department ?? '等待确认'}'),
+            if (user.name.isNotEmpty) Text('当前账号：${user.name}'),
             const SizedBox(height: 12),
-            Text(user.status == 'UNKNOWN' ? '账号状态未确认，请重新登录核对。' : '状态：等待归属确认'),
+            Text(user.status == 'UNKNOWN' ? '账号状态未确认，请重新登录核对。' : '状态：历史待确认账号（受限隔离）'),
             if (user.authenticated) ...[
-              TextButton(onPressed: () => context.push('/me/notifications'), child: const Text('入职结果通知设置')),
               const SizedBox(height: 16),
               SunnyPrimaryButton(
                 loading: busy,
                 onPressed: busy ? null : refreshAccount,
-                child: const Text('刷新申请状态'),
+                child: const Text('刷新账号状态'),
               ),
-            ] else
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: Text('申请已提交。登录后可刷新归属确认状态。'),
-              ),
+            ],
           ],
           if (result.isNotEmpty &&
               ['pending', 'disabled', 'expired'].contains(widget.kind))
@@ -328,7 +313,6 @@ class _UtilityPageState extends ConsumerState<UtilityPage> {
               ),
               for (final entry in {
                 'department': '部门与团队',
-                'membership': '确认员工归属',
                 'role': '角色与权限',
                 'reporting': '直属汇报关系',
                 'disable': '停用账号',

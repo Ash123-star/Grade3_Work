@@ -17,7 +17,6 @@ import 'package:pandora_mobile/features/settings/diary_sync_page.dart';
 import 'package:pandora_mobile/features/common/catalog.dart';
 import 'package:pandora_mobile/features/common/demo_pages.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
-import 'package:pandora_mobile/shared/widgets.dart';
 import 'package:pandora_mobile/shared/navigation/home_paper_navigation.dart';
 import 'package:pandora_mobile/features/profile/member_workspace.dart';
 import 'package:pandora_mobile/features/profile/personnel_page.dart';
@@ -31,8 +30,6 @@ import 'package:pandora_mobile/core/config.dart';
 import 'package:pandora_mobile/features/management/management_page.dart';
 import 'package:pandora_mobile/features/management/server_analytics_page.dart';
 import 'package:pandora_mobile/shared/widgets/attachment_widgets.dart';
-import 'package:pandora_mobile/features/ai_map/ai_job_pages.dart';
-import 'package:pandora_mobile/features/ai_map/ai_map_tools.dart';
 import 'package:pandora_mobile/features/ai_map/long_term_memory_page.dart'
     as memory;
 import 'package:pandora_mobile/features/ai_map/workbench_page.dart';
@@ -66,7 +63,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               '/auth/password',
               '/form/password',
               '/me/notifications',
-            ].contains(path) || path.startsWith('/membership-result/')
+            ].contains(path)
             ? null
             : '/auth/pending';
       }
@@ -87,9 +84,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         redirect: (_, _) => '/me',
       ),
       GoRoute(path: '/me/notifications', builder: (_, _) => const PushSettingsPage()),
-      GoRoute(path: '/membership-result/:id', builder: (_, s) => MembershipResultPage(s.pathParameters['id']!)),
       GoRoute(
         path: '/ai/directions',
+        redirect: (_, _) => AppConfig.mock ? null : '/ai',
         builder: (_, _) => const LegacyDirectionPage(),
       ),
       GoRoute(
@@ -248,40 +245,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
-        path: '/ai/graph',
-        builder: (_, _) => AppConfig.mock
-            ? const PageFrame(
-                title: '工作关系图',
-                child: PageBody(children: [AiGraph()]),
-              )
-            : const ServerAiGraphPage(),
-      ),
-      GoRoute(path: '/ai/usage', builder: (_, _) => const ServerAiUsagePage()),
-      GoRoute(
-        path: '/ai/jobs/:id/edit',
-        builder: (_, s) => AiJobPage(
-          s.pathParameters['id']!,
-          edit: true,
-          key: ValueKey(s.uri.toString()),
-        ),
-      ),
-      GoRoute(
-        path: '/ai/jobs/:id/actions/:index',
-        builder: (_, s) => AiJobPage(
-          s.pathParameters['id']!,
-          actionIndex: int.tryParse(s.pathParameters['index']!),
-          key: ValueKey(s.uri.toString()),
-        ),
-      ),
-      GoRoute(
-        path: '/ai/jobs/:id/confirm/:index',
-        builder: (_, s) => AiConfirmPage(
-          s.pathParameters['id']!,
-          int.tryParse(s.pathParameters['index']!) ?? -1,
-          key: ValueKey(s.uri.toString()),
-        ),
-      ),
-      GoRoute(
         path: '/list/:resource',
         builder: (_, s) => ListPage(
           s.pathParameters['resource']!,
@@ -379,13 +342,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         'licenses',
         'history',
         'report',
-        'ai-usage',
       ])
         GoRoute(
           path: '/$path',
-          builder: (_, _) => path == 'ai-usage' && !AppConfig.mock
-              ? const ServerAiUsagePage()
-              : UtilityPage(path),
+          builder: (_, _) => UtilityPage(path),
         ),
       GoRoute(path: '/me/admin', builder: (_, _) => const UtilityPage('admin')),
     ],

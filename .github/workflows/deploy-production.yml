@@ -108,6 +108,40 @@ jobs:
           tar -czf output/release-bundle/web-dist.tar.gz -C web/dist .
           (cd output/release-bundle && sha256sum web-dist.tar.gz > web-dist.tar.gz.sha256)
 
+      - name: Archive release bundle to OSS
+        shell: bash
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'panduola-work' }}
+          OSS_PREFIX: ${{ vars.OSS_PREFIX || 'workpanel' }}
+          OSS_REGION: ${{ vars.OSS_REGION || 'cn-beijing' }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT || 'https://oss-cn-beijing.aliyuncs.com' }}
+          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+          DEPLOY_BACKEND: ${{ steps.meta.outputs.deploy_backend }}
+          DEPLOY_WEB: ${{ steps.meta.outputs.deploy_web }}
+        run: |
+          if [[ -z "${OSS_ACCESS_KEY_ID:-}" || -z "${OSS_ACCESS_KEY_SECRET:-}" ]]; then
+            echo "OSS credentials not configured; skipping release bundle OSS archive."
+            exit 0
+          fi
+          curl -fsSL https://gosspublic.alicdn.com/ossutil/v2/2.4.1/ossutil-2.4.1-linux-amd64.zip -o /tmp/ossutil.zip
+          echo '57ee4c56796a40144acd6b0b96b53b4ba75e5cec09c01d8d0313c09a5524022f  /tmp/ossutil.zip' | sha256sum -c -
+          unzip -q -o /tmp/ossutil.zip -d /tmp/ossutil
+          OSSUTIL_BIN=/tmp/ossutil/ossutil-2.4.1-linux-amd64/ossutil
+          chmod +x "$OSSUTIL_BIN"
+          PREFIX="${OSS_PREFIX#/}"; PREFIX="${PREFIX%/}"
+          DEST="oss://${OSS_BUCKET}/${PREFIX}/releases/prod/${RELEASE_TAG}"
+          if [[ "$DEPLOY_BACKEND" == "true" ]]; then
+            "$OSSUTIL_BIN" cp output/release-bundle/collaboration-server-1.0.0.jar "${DEST}/collaboration-server-1.0.0.jar" --region "$OSS_REGION" --endpoint "$OSS_ENDPOINT" --force
+            "$OSSUTIL_BIN" cp output/release-bundle/collaboration-server-1.0.0.jar.sha256 "${DEST}/collaboration-server-1.0.0.jar.sha256" --region "$OSS_REGION" --endpoint "$OSS_ENDPOINT" --force
+          fi
+          if [[ "$DEPLOY_WEB" == "true" ]]; then
+            "$OSSUTIL_BIN" cp output/release-bundle/web-dist.tar.gz "${DEST}/web-dist.tar.gz" --region "$OSS_REGION" --endpoint "$OSS_ENDPOINT" --force
+            "$OSSUTIL_BIN" cp output/release-bundle/web-dist.tar.gz.sha256 "${DEST}/web-dist.tar.gz.sha256" --region "$OSS_REGION" --endpoint "$OSS_ENDPOINT" --force
+          fi
+          echo "Archived release bundle to ${DEST}/"
+
       - name: Configure SSH
         shell: bash
         env:

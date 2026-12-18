@@ -49,7 +49,6 @@ abstract interface class PushApi {
   Future<String> bind(String device);
   Future<void> unbind(String device);
   Future<Map> open(String id, String device, String binding);
-  Future<Map> membership(String id);
   void close();
 }
 
@@ -104,11 +103,6 @@ class HttpPushApi implements PushApi {
               queryParameters: {'deviceId': device, 'binding': binding},
             )).data
             as Map,
-  );
-  @override
-  Future<Map> membership(String id) => guard(
-    () async =>
-        (await dio.get('/reviews/${Uri.encodeComponent(id)}')).data as Map,
   );
   @override
   void close() => dio.close(force: true);
@@ -346,9 +340,6 @@ class PushController extends StateNotifier<PushState> {
           r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
         ).hasMatch(id)) {
       return null;
-    }
-    if (resource == 'membership') {
-      return '/membership-result/$id';
     }
     if (resource == 'reviews') {
       return '/me/reviews/$id';

@@ -20,8 +20,6 @@ public class TaskDispatchService {
     @Autowired
     public TaskDispatchService(Db db,ReviewApplicationService reviews,ScheduleConstraints constraints) { this.db=db;this.reviews=reviews;this.constraints=constraints; }
     public TaskDispatchService(Db db,ReviewApplicationService reviews) {this(db,reviews,new ScheduleConstraints(false));}
-    /** 仅供历史 Mockito 单元测试构造；生产 Bean 必须注入审核服务。 */
-    @Deprecated public TaskDispatchService(Db db) { this(db,null); }
 
     @Transactional
     public Map<String,Object> dispatch(Actor a,Map<String,Object> raw,String key) {
@@ -32,7 +30,7 @@ public class TaskDispatchService {
         return submit(a,raw,key,constraintRevision,false);
     }
     @Transactional public Map<String,Object> submit(Actor a,Map<String,Object> raw,String key,String constraintRevision,boolean proposal) {
-        if(proposal) { if(!"ACTIVE".equals(a.status())||a.mustChange()||reviews==null) throw ApiError.forbidden(); }
+        if(proposal) { if(!"ACTIVE".equals(a.status())||a.mustChange()) throw ApiError.forbidden(); }
         else a.requireDispatch();
         if(key==null||key.isBlank()||key.length()>128) throw ApiError.bad("IDEMPOTENCY_REQUIRED","需要 1–128 位幂等键");
         TaskDraft d=TaskDraftNormalizer.normalize(raw);
@@ -45,7 +43,7 @@ public class TaskDispatchService {
             boolean matches=version==1?TaskDraftNormalizer.legacyHash(db,raw).equals(stored):version==2&&TaskDraftNormalizer.matchesHash(db,d,stored);
             if(!matches) throw new ApiError(409,"IDEMPOTENCY_CONFLICT","同一幂等键内容不同");
             String reviewId=Db.str(record,"review_id");
-            if(!reviewId.isBlank()&&reviews!=null) {
+            if(!reviewId.isBlank()) {
                 var receipt=reviews.get(a,reviewId);
                 if(proposal!=Set.of("TASK_MANAGER","TASK_RECIPIENT").contains(Db.str(receipt,"approval_mode"))) throw new ApiError(409,"IDEMPOTENCY_CONFLICT","同一幂等键不能切换派发策略");
                 return receipt;
@@ -56,19 +54,9 @@ public class TaskDispatchService {
         if(constraintRevision!=null) { constraints.match(constraintRevision);constraints.validate(d.startAt(),d.deadline()); }
         TaskParticipants.validate(db,a,d,!proposal); TaskLabels.validate(db,a,d); TaskAttachments.verify(db,a,null,d.attachments());
         String id=Db.id(); var body=d.body();
-        if(reviews==null) return legacyDispatch(a,key,id,d,body);
         var request=proposal ? reviews.createTaskProposal(a,id,body) : reviews.create(a,"TASK_CREATE",id,0,Map.of(),body,"创建任务");
         db.update("INSERT INTO idempotency_keys(company_id,actor_id,key,request_hash,task_id,hash_version,review_id) VALUES (?,?,?,?,?,2,?)",a.company(),a.id(),key,TaskDraftNormalizer.hash(db,d),id,Db.str(request,"id"));
         return request;
-    }
-
-    private Map<String,Object> legacyDispatch(Actor a,String key,String id,TaskDraft d,Map<String,Object> body) {
-        db.update("INSERT INTO tasks(id,company_id,owner_id,issuer_id,title,start_at,deadline,body,phase,version) VALUES (?,?,?,?,?,?::timestamptz,?::timestamptz,?::jsonb,'DISPATCHED',1)",id,a.company(),d.ownerId(),a.id(),d.title(),d.startAt(),d.deadline(),db.write(body));
-        TaskParticipants.assign(db,a,id,d); TaskLabels.replace(db,a,id,d); TaskAttachments.bind(db,a,id,d.attachments(),false);
-        for(var item:d.acceptanceChecklist()) db.update("INSERT INTO task_acceptance_items(company_id,task_id,version,item_id,body) VALUES (?,?,1,?,?::jsonb)",a.company(),id,item.get("id"),db.write(item));
-        TaskTimeline.append(db,a,id,"DISPATCHED",body,null,"DISPATCHED",1);
-        db.update("INSERT INTO idempotency_keys(company_id,actor_id,key,request_hash,task_id,hash_version) VALUES (?,?,?,?,?,2)",a.company(),a.id(),key,TaskDraftNormalizer.hash(db,d),id);
-        db.audit(a,"TASK_DISPATCHED",id,Map.of(),body,"派发任务"); return detail(TaskAccess.issued(db,a,id));
     }
 
     public Map<String,Object> read(Actor a,String id) {

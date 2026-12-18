@@ -24,6 +24,9 @@ public class StorageCleanup {
         AND NOT EXISTS(SELECT 1 FROM employee_contract_versions v WHERE v.original_id=f.id OR v.pdf_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM employee_contracts ec WHERE ec.attachment_id=f.id)
         AND NOT EXISTS(SELECT 1 FROM employee_contract_drafts ed WHERE ed.company_id=f.company_id AND (ed.docx_attachment_id=f.id OR ed.pdf_attachment_id=f.id OR ed.signed_attachment_id=f.id))
+        AND NOT EXISTS(SELECT 1 FROM company_contract_templates ct WHERE ct.company_id=f.company_id AND ct.attachment_id=f.id)
+        AND NOT EXISTS(SELECT 1 FROM member_import_batches mb WHERE mb.company_id=f.company_id AND mb.attachment_id=f.id)
+        AND NOT EXISTS(SELECT 1 FROM customer_import_batches cb WHERE cb.company_id=f.company_id AND cb.attachment_id=f.id AND (cb.result IS NOT NULL OR cb.expires_at>now()))
         AND NOT EXISTS(SELECT 1 FROM attachment_bindings b WHERE b.company_id=f.company_id AND b.attachment_id=f.id AND b.resource_type IN ('PROCEDURE','DELIVERY'))
         AND NOT EXISTS(SELECT 1 FROM users u WHERE u.company_id=f.company_id AND u.profile->>'avatarAttachmentId'=f.id)
         """;

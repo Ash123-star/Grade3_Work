@@ -17,7 +17,7 @@ import java.util.*;
 public class ReviewApplicationService {
     final ReviewRepository repository;
     private final ReviewRoutingService routing;
-    static final Set<String> SUPPORTED_KINDS=Set.of("POLICY","REVIEWER","USER","DEPARTMENT","TEAM","COMPANY_ITEM","LOG","TASK","TASK_REASSIGN","TASK_RESCHEDULE","MEMORY","PROCEDURE","TASK_CREATE","TASK_DELETE","CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE","CUSTOMER_ACCESS","CUSTOMER_FOLLOWUP");
+    static final Set<String> SUPPORTED_KINDS=Set.of("POLICY","USER","DEPARTMENT","TEAM","COMPANY_ITEM","LOG","TASK","TASK_REASSIGN","TASK_RESCHEDULE","MEMORY","PROCEDURE","TASK_CREATE","TASK_DELETE","CUSTOMER_UPDATE","CUSTOMER_ENTRY_UPDATE","CUSTOMER_ACCESS","CUSTOMER_FOLLOWUP");
     final Map<String,ReviewedRevisionApplication> applications;
     private final ReviewFallbackRepository fallbacks;
     private final cn.workpanel.shared.application.CommandKeys keys;
@@ -307,8 +307,8 @@ public class ReviewApplicationService {
         application.apply(proposal(row)?"TASK_CREATE_CONFIRMED":kind,ReviewActors.context(applicant),ReviewActors.context(approver),target,version,candidate,Db.str(row,"reason"));
         if(ReviewPolicy.customerChange(kind))repository.customerApproved(approver,row);
         repository.audit(approver,"REVISION_APPLIED",target,repository.json(row.get("before_value")),candidate,Db.str(row,"reason"));
-        // 人员停用、改角色、改直属上级或新增管理员审核人会改变其他待审申请的有效审核人，在同一事务内重新分配。
-        if(kind.equals("USER")||kind.equals("REVIEWER")) routing.organizationChanged(approver,Db.str(row,"id"));
+        // 人员停用、改角色或改直属上级会改变其他待审申请的有效审核人，在同一事务内重新分配。
+        if(kind.equals("USER")) routing.organizationChanged(approver,Db.str(row,"id"));
     }
 
     @Transactional public Map<String,Object> withdrawCustomer(Actor request,String id,String key){

@@ -18,7 +18,6 @@ public final class CustomerSharing {
     public static boolean founder(Actor a) { return "FOUNDER".equals(a.role()); }
     /** 公司范围由查询约束；只授予读取，不改变创始人写权限及专项金额授权。 */
     public static boolean canReadAll(Actor a) { return founder(a); }
-    public static boolean allowsFollowup(String resource) { return "collection:followup".equals(resource); }
     public static void requireFounder(Actor a) { if(!founder(a)) throw ApiError.forbidden(); }
     public static Map<String,Object> project(Map<String,Object> customer,Set<String> grants) {
         var result=new LinkedHashMap<String,Object>();

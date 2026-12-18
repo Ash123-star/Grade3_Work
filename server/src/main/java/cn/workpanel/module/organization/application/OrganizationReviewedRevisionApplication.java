@@ -20,7 +20,7 @@ public class OrganizationReviewedRevisionApplication implements ReviewedRevision
     private final Db db;
 
     public OrganizationReviewedRevisionApplication(Db db) { this.db=db;  }
-    public Set<String> kinds() { return Set.of("POLICY","REVIEWER","USER","DEPARTMENT","TEAM"); }
+    public Set<String> kinds() { return Set.of("POLICY","USER","DEPARTMENT","TEAM"); }
     @Transactional(propagation=Propagation.MANDATORY)
     public void apply(String kind,ActorContext applicantContext,ActorContext approverContext,String target,int v,Map<String,Object> c,String reason) {
         Actor applicant=ReviewActors.actor(applicantContext),approver=ReviewActors.actor(approverContext);
@@ -31,7 +31,6 @@ public class OrganizationReviewedRevisionApplication implements ReviewedRevision
                 var next=cn.workpanel.module.aiwork.domain.AuthorizationPolicy.from(c);var previous=cn.workpanel.module.aiwork.domain.AuthorizationPolicy.from(db.read(old.get("review_policy")));
                 Db.conflict(db.update("UPDATE companies SET review_policy=?::jsonb,version=version+1,ai_authorization_revision=ai_authorization_revision+? WHERE id=? AND version=?",db.write(c),next.equals(previous)?0:1,approver.company(),v));
             }
-            case "REVIEWER" -> Db.conflict(db.update("UPDATE users SET company_reviewer=true,version=version+1 WHERE id=? AND company_id=? AND status='ACTIVE' AND version=?",target,approver.company(),v));
             case "USER" -> {
                 applicant.requireAdmin(); OrganizationValidation.validateUser(db,approver.company(),target,c);
                 var previous=db.one("SELECT role,status FROM users WHERE id=? AND company_id=? FOR UPDATE",target,approver.company());

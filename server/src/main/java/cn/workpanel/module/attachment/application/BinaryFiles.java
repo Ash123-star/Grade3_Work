@@ -22,6 +22,9 @@ public class BinaryFiles {
     public Map<String,Object> save(Actor a,String name,byte[] bytes){
         return save(a,name,bytes,"application/octet-stream",false,null);
     }
+    public Map<String,Object> save(Actor a,String name,byte[] bytes,String mime){
+        return save(a,name,bytes,mime==null||mime.isBlank()?"application/octet-stream":mime,false,null);
+    }
     public Map<String,Object> saveContract(Actor a,String name,byte[] bytes,String mime){
         return save(a,name,bytes,mime,true,null);
     }

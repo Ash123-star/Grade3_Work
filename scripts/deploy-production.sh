@@ -74,6 +74,34 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
   test -s "${BACKUP_DIR}/workpanel_annual2026.dump"
   docker exec -i collaboration-data-postgres-1 pg_restore --list < "${BACKUP_DIR}/workpanel_annual2026.dump" > /dev/null
   echo "Database backup verified: ${BACKUP_DIR}/workpanel_annual2026.dump"
+  # Optional off-host OSS backup archive (non-blocking unless OSS_BACKUP_REQUIRED=true).
+  if [[ -f /etc/workpanel/backend.env ]]; then
+    while IFS='=' read -r k v || [[ -n "$k" ]]; do
+      [[ "$k" =~ ^OSS_(BUCKET|PREFIX|REGION|ENDPOINT|ACCESS_KEY_ID|ACCESS_KEY_SECRET|SECURITY_TOKEN|BACKUP_REQUIRED)$ ]] || continue
+      v="${v%$'\r'}"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+      if [[ -z "${!k:-}" && -n "$v" ]]; then export "$k=$v"; fi
+    done < /etc/workpanel/backend.env
+  fi
+  if command -v ossutil >/dev/null 2>&1 && [[ -n "${OSS_BUCKET:-}" ]]; then
+    OSS_PREFIX_CLEAN="${OSS_PREFIX:-workpanel}"
+    OSS_PREFIX_CLEAN="${OSS_PREFIX_CLEAN#/}"; OSS_PREFIX_CLEAN="${OSS_PREFIX_CLEAN%/}"
+    OSS_REGION_EFF="${OSS_REGION:-cn-beijing}"
+    OSS_ENDPOINT_EFF="${OSS_ENDPOINT:-https://oss-${OSS_REGION_EFF}.aliyuncs.com}"
+    OSS_DUMP_URI="oss://${OSS_BUCKET}/${OSS_PREFIX_CLEAN}/backups/prod/${RELEASE_TAG}/workpanel_annual2026-${TIMESTAMP}.dump"
+    if OSS_SESSION_TOKEN="${OSS_SESSION_TOKEN:-${OSS_SECURITY_TOKEN:-}}" ossutil cp "${BACKUP_DIR}/workpanel_annual2026.dump" "$OSS_DUMP_URI" --region "$OSS_REGION_EFF" --endpoint "$OSS_ENDPOINT_EFF" --force; then
+      echo "Database backup archived to OSS: ${OSS_DUMP_URI}"
+    elif [[ "${OSS_BACKUP_REQUIRED:-false}" == "true" ]]; then
+      echo "ERROR: Required OSS backup upload failed: ${OSS_DUMP_URI}" >&2
+      exit 1
+    else
+      echo "WARNING: Off-host OSS backup upload failed (continuing because OSS_BACKUP_REQUIRED!=true)" >&2
+    fi
+  elif [[ "${OSS_BACKUP_REQUIRED:-false}" == "true" ]]; then
+    echo "ERROR: Required OSS backup needs ossutil and OSS_BUCKET." >&2
+    exit 1
+  else
+    echo "Skipping off-host OSS backup (ossutil or OSS_BUCKET not configured on host)."
+  fi
   # An authoritative database can legitimately have no published OSS asset catalog.
   # Its manifest endpoint returns 404 by contract, not because the API is unhealthy.
   HAS_ASSET_CATALOG="$(docker exec collaboration-data-postgres-1 psql -X -qAt -v ON_ERROR_STOP=1 -U workpanel -d workpanel_annual2026 -c 'SELECT EXISTS (SELECT 1 FROM asset_current c JOIN asset_releases r ON r.id=c.release_id WHERE c.id=1)')"

@@ -9,13 +9,11 @@ class _ValueField {
     this.date = false,
     this.multiline = false,
     this.choices = const {},
-    this.maximum,
   });
   final String key, label;
   final int limit;
   final bool required, date, multiline;
   final Map<String, String> choices;
-  final int? maximum;
 }
 
 const _profileFields = [
@@ -135,10 +133,6 @@ String? _checkValue(_ValueField field, String text) {
       return '生日不能晚于今天';
     }
   }
-  if (field.maximum case final max?) {
-    final number = int.tryParse(value);
-    if (number == null || number < 1 || number > max) return '请输入 1 至 $max 的整数';
-  }
   return null;
 }
 
@@ -233,9 +227,7 @@ Widget _field(
                           .first;
                     }
                   },
-            keyboardType: field.maximum != null
-                ? TextInputType.number
-                : field.key == 'email'
+            keyboardType: field.key == 'email'
                 ? TextInputType.emailAddress
                 : field.key == 'phone'
                 ? TextInputType.phone
@@ -856,19 +848,15 @@ class _ValueForm extends StatefulWidget {
     required this.submit,
     this.initial = const {},
     this.submitLabel = '保存',
-    this.dateRange,
     this.onConflict,
     this.reloadDraft,
-    this.inSheet = false,
   });
   final String title, submitLabel;
   final List<_ValueField> fields;
   final CrmRow initial;
-  final (String, String)? dateRange;
   final Future<void> Function(CrmRow, String) submit;
   final VoidCallback? onConflict;
   final Future<CrmRow?> Function()? reloadDraft;
-  final bool inSheet;
   @override
   State<_ValueForm> createState() => _ValueFormState();
 }
@@ -904,9 +892,7 @@ class _ValueFormState extends State<_ValueForm> {
 
   CrmRow payload() => {
     for (final field in widget.fields)
-      field.key: field.maximum != null
-          ? int.tryParse(text[field.key]!.text.trim())
-          : text[field.key]!.text.trim(),
+      field.key: text[field.key]!.text.trim(),
   };
 
   Future<void> close() async {
@@ -922,13 +908,6 @@ class _ValueFormState extends State<_ValueForm> {
     if (busy || stale || !(form.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
     final body = payload();
-    if (widget.dateRange case (final start, final end)) {
-      final from = crmValue(body, start), to = crmValue(body, end);
-      if (from.isNotEmpty && to.isNotEmpty && from.compareTo(to) > 0) {
-        setState(() => error = '结束日期不能早于开始日期。');
-        return;
-      }
-    }
     setState(() {
       busy = true;
       error = null;
@@ -1052,15 +1031,13 @@ class _ValueFormState extends State<_ValueForm> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) close();
       },
-      child: widget.inSheet
-          ? CrmSheetBody(widget.title, body, close: close, actions: actions)
-          : CrmFrame(
-              title: widget.title,
-              subtitle: '客户手帐',
-              back: close,
-              dock: actions,
-              body: body,
-            ),
+      child: CrmFrame(
+        title: widget.title,
+        subtitle: '客户手帐',
+        back: close,
+        dock: actions,
+        body: body,
+      ),
     );
   }
 }

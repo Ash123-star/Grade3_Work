@@ -6,7 +6,7 @@
 
 统一序列保留主分支已发布的 V1–V15，新增 V16 `ai_work_assistant`、V17 `durable_delivery_checks`、V18 `ai_authorization_policy`。新库和主分支 V15 库走正常 Flyway，不运行协调工具，不设置常驻 outOfOrder。原AI旧编号冲突已通过严格恢复副本转换协调；禁止把旧“main库不能升级”的结论当作当前限制。后续迁移仍按当前server Flyway链向前执行。
 
-仅已经执行旧 AI V14–V16（可含旧日志 V17/V18）的开发库需要恢复副本转换。完成当前后端验收并生成 JAR 后，将数据库密码配置到当前进程 `DB_PASSWORD`，执行：
+以下是历史恢复说明，仅适用于已经执行旧 AI V14–V16（可含旧日志 V17/V18）的开发库。脚本与配套 Java 转换工具已退役，仅可在隔离环境从 Git `8f69d2f` 获取同版源码并构建对应 JAR 后使用。不要对当前库执行。历史命令如下（数据库密码通过进程 `DB_PASSWORD` 提供）：
 
 ```powershell
 python scripts/upgrade-ai-work-clone.py --source-container <数据容器> --source-database <源数据库> --database-user workpanel

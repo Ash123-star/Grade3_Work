@@ -19,6 +19,11 @@ on:
         required: false
         default: false
         type: boolean
+      api_base_url:
+        description: "Override API_BASE_URL (defaults to vars.ANDROID_API_BASE_URL or production HTTPS)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -61,6 +66,7 @@ jobs:
         working-directory: mobile
         shell: bash
         env:
+          API_BASE_URL: ${{ inputs.api_base_url || vars.ANDROID_API_BASE_URL || 'https://39.96.84.51/api' }}
           PANDORA_PUSH_APP_KEY: ${{ secrets.PANDORA_PUSH_APP_KEY }}
           PANDORA_PUSH_APP_SECRET: ${{ secrets.PANDORA_PUSH_APP_SECRET }}
           PANDORA_PUSH_HUAWEI_ID: ${{ secrets.PANDORA_PUSH_HUAWEI_ID }}
@@ -69,7 +75,7 @@ jobs:
         run: |
           MODE="${{ inputs.build_mode || 'release' }}"
           SHORT_SHA="$(git rev-parse --short=7 HEAD)"
-          flutter build apk --"${MODE}" --dart-define=USE_MOCK=false
+          flutter build apk --"${MODE}" --dart-define=USE_MOCK=false --dart-define="API_BASE_URL=${API_BASE_URL}"
 
           SRC_APK="build/app/outputs/flutter-apk/app-${MODE}.apk"
           OUT_DIR="../output/apk"
@@ -115,3 +121,28 @@ jobs:
           ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
             "ln -sfn '/srv/pandora-releases/${APK_NAME}' /srv/pandora-releases/pandora-latest.apk && chmod a+r '/srv/pandora-releases/${APK_NAME}' '/srv/pandora-releases/${APK_NAME}.sha256'"
           echo "Published to http://${DEPLOY_HOST}/downloads/${APK_NAME}"
+
+      - name: Archive APK to OSS
+        shell: bash
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'panduola-work' }}
+          OSS_PREFIX: ${{ vars.OSS_PREFIX || 'workpanel' }}
+          OSS_REGION: ${{ vars.OSS_REGION || 'cn-beijing' }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT || 'https://oss-cn-beijing.aliyuncs.com' }}
+          APK_NAME: ${{ steps.build.outputs.apk_name }}
+        run: |
+          if [[ -z "${OSS_ACCESS_KEY_ID:-}" || -z "${OSS_ACCESS_KEY_SECRET:-}" ]]; then
+            echo "OSS credentials not configured; skipping APK OSS archive."
+            exit 0
+          fi
+          curl -fsSL https://gosspublic.alicdn.com/ossutil/v2/2.4.1/ossutil-2.4.1-linux-amd64.zip -o /tmp/ossutil.zip
+          echo '57ee4c56796a40144acd6b0b96b53b4ba75e5cec09c01d8d0313c09a5524022f  /tmp/ossutil.zip' | sha256sum -c -
+          unzip -q -o /tmp/ossutil.zip -d /tmp/ossutil
+          OSSUTIL_BIN=/tmp/ossutil/ossutil-2.4.1-linux-amd64/ossutil
+          chmod +x "$OSSUTIL_BIN"
+          PREFIX="${OSS_PREFIX#/}"; PREFIX="${PREFIX%/}"
+          "$OSSUTIL_BIN" cp "output/apk/${APK_NAME}" "oss://${OSS_BUCKET}/${PREFIX}/releases/android/${APK_NAME}" --region "$OSS_REGION" --endpoint "$OSS_ENDPOINT" --force
+          "$OSSUTIL_BIN" cp "output/apk/${APK_NAME}.sha256" "oss://${OSS_BUCKET}/${PREFIX}/releases/android/${APK_NAME}.sha256" --region "$OSS_REGION" --endpoint "$OSS_ENDPOINT" --force
+          echo "Archived APK to oss://${OSS_BUCKET}/${PREFIX}/releases/android/${APK_NAME}"

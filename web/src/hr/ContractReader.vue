@@ -5,7 +5,7 @@ import WorkDialog from '../shell/ui/WorkDialog.vue';
 import { Button } from '../shell/ui/button';
 import { Badge } from '../shell/ui/badge';
 import { Download, FileText, FileDown } from 'lucide-vue-next';
-import { request, RequestError, type Row } from '../crm/api';
+import { request, RequestError, type Row } from '../shared/api';
 import { downloadBlob } from './employee-documents';
 
 const props = defineProps<{ token: string; contractId: string; employeeId?: string; records?: Row[] }>();

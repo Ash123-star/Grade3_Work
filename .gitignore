@@ -1,14 +1,11 @@
 server/target/
-deploy/backend/.env
-deploy/backend/.env.merged
-*.log
+.env
+.env.*
+!.env.example
 server/.data/
-docs/openapi.generated.json
-deploy/.env
-deploy/redis/.env
 deploy/dist/
+*.log
 deploy/backend/backups/
-.agents/skills/project-development-gate/SKILL.md
 
 # Terraform 状态与敏感变量
 infra/terraform/.terraform/

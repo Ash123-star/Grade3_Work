@@ -151,6 +151,10 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         var result=http.send(req("/hr/contracts/prepare",admin).header("Content-Type","application/json")
             .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(200,result.statusCode());
+        String preparedId=result.headers().firstValue("X-Generated-File-Id").orElseThrow();
+        var redownload=http.send(req("/generated-files/"+preparedId,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,redownload.statusCode());assertArrayEquals(result.body(),redownload.body());
+        assertEquals(404,http.send(req("/generated-files/"+preparedId,employee).GET().build(),HttpResponse.BodyHandlers.ofByteArray()).statusCode());
         try(var zip=new ZipInputStream(new ByteArrayInputStream(result.body()))){
             assertTrue(zip.getNextEntry().getName().endsWith(".docx"));
             try(var doc=new XWPFDocument(new ByteArrayInputStream(zip.readAllBytes()))){assertTrue(doc.getParagraphs().size()>140);}
@@ -163,6 +167,37 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         }
         assertEquals(before,db.count("SELECT count(*) FROM users WHERE company_id=?",company));
         assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
+    }
+    @Test void companyFormalContractTemplateUploadsToOssAndOverridesFallback()throws Exception{
+        byte[] customTemplate;
+        try(var doc=new XWPFDocument();var out=new ByteArrayOutputStream()){
+            doc.createParagraph().createRun().setText("企业正式劳动合同模板（确认版）");
+            doc.createParagraph().createRun().setText("第一条 通用法务条款");
+            doc.write(out);customTemplate=out.toByteArray();
+        }
+        multipart(403,employee,Map.of("formal.docx",customTemplate),"/hr/contracts/template","file");
+        multipart(400,admin,Map.of("bad.txt","not-a-docx".getBytes(java.nio.charset.StandardCharsets.UTF_8)),"/hr/contracts/template","file");
+        var uploaded=multipart(200,admin,Map.of("formal.docx",customTemplate),"/hr/contracts/template","file");
+        String version=uploaded.path("templateVersion").asText();
+        assertTrue(version.startsWith("custom-"),uploaded.toString());
+        var fetched=http.send(req("/hr/contracts/template",admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,fetched.statusCode());
+        assertEquals(version,fetched.headers().firstValue("X-Template-Version").orElse(""));
+        assertArrayEquals(customTemplate,fetched.body());
+        var fields=Map.of("employer","测试单位","employee","新员工","term","一年","work","研发","hours","标准工时",
+            "pay","按月发放","benefits","社保","protection","劳动保护","termination","协商解除");
+        var prepared=http.send(req("/hr/contracts/prepare",admin).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("title","正式劳动合同","startsOn","2026-01-01","endsOn","2027-01-01","fields",fields)))).build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,prepared.statusCode());
+        assertEquals(version,prepared.headers().firstValue("X-Template-Version").orElse(""));
+        try(var zip=new ZipInputStream(new ByteArrayInputStream(prepared.body()))){
+            assertTrue(zip.getNextEntry().getName().endsWith(".docx"));
+            try(var doc=new XWPFDocument(new ByteArrayInputStream(zip.readAllBytes()))){
+                String text=doc.getParagraphs().stream().map(p->p.getText()).reduce("",(a,b)->a+"\n"+b);
+                assertTrue(text.contains("企业正式劳动合同模板（确认版）"));
+                assertTrue(text.contains("测试单位"));
+            }
+        }
     }
     @Test void signedUploadChecksContentAndReadsBackBeforeReplacing()throws Exception{
         String upload="/admin/console/employees/"+employee+"/signed-originals";

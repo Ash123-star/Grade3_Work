@@ -49,6 +49,8 @@ app:
     security-token: ${OSS_SECURITY_TOKEN:}
     role-name: ${OSS_ROLE_NAME:}
   generated-file-hours: ${GENERATED_FILE_HOURS:24}
+  pdf-font-path: ${PDF_FONT_PATH:}
+  pdf-font-oss-key: ${PDF_FONT_OSS_KEY:}
   admin-account: ${ADMIN_ACCOUNT:}
   web-admin-account: ${WEB_ADMIN_ACCOUNT:${app.admin-account}}
   admin-password: ${ADMIN_PASSWORD:}

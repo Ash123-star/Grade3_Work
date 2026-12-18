@@ -17,13 +17,13 @@
 > - 域名注册商订单：`panduolawork.asia`（订单号 `S20268B13F373213`）
 > - 移动推送 EMAS 应用：`潘多拉工作台`（`AppKey: 335763065`）
 > - 阿里云默认资源组（`rg-acfm2cqglkiz5gy`）、百炼默认空间（`llm-96ld7tdmibh3dz66`）及 3 个系统服务关联角色（`AliyunServiceRoleForDNS`、`AliyunServiceRoleForSwas`、`AliyunServiceRoleForResourceMetaCenter`）。
-> - `WorkpanelAttachmentsOnly` 线上策略当前仅放行 `panduola-work/attachments/*`；若需用该 RAM 子账号直接读写 `workpanel/*`，可将 `expand_oss_policy_to_workpanel_prefix` 设为 `true` 后执行 `terraform plan/apply`。
+> - `WorkpanelAttachmentsOnly` 策略默认放行 `panduola-work/workpanel/*` 与 `panduola-work/attachments/*`（含按前缀受限的 `oss:ListObjects`），显式拒绝业务账号读写和删除 `workpanel/terraform/*` 下的对象。配置声明私有读写、公共访问阻止、版本控制（非当前版本保留 90 天）及分片/备份生命周期规则；实际生效情况须由运维审核计划并应用后确认。
 
 ## 使用方法（不落盘密钥）
 
 ```powershell
 # 1. 仅在当前进程内存中注入凭据（不写入代码或仓库）
-$row = Import-Csv 'D:\云资源配置\阿里云-我的13051997288主账号-AccessKey.csv' | Select-Object -First 1
+$row = Import-Csv '<你的本地凭据路径>\aliyun-access-key.csv' | Select-Object -First 1
 $env:ALICLOUD_ACCESS_KEY = $row.'AccessKey ID'.Trim()
 $env:ALICLOUD_SECRET_KEY = $row.'AccessKey Secret'.Trim()
 
@@ -39,4 +39,4 @@ terraform plan
 # terraform apply
 ```
 
-> 状态文件 `*.tfstate*`、`.terraform/` 和 `terraform.tfvars` 均已在仓库 `.gitignore` 中忽略；如需团队共享状态，可取消 `versions.tf` 中 OSS Remote Backend 的注释。
+> 状态文件 `*.tfstate*`、`.terraform/` 和 `terraform.tfvars` 均已在仓库 `.gitignore` 中忽略；`versions.tf` 已启用 OSS Remote Backend 托管共享状态（`panduola-work/workpanel/terraform/state/terraform.tfstate`）。

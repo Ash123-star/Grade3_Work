@@ -2,7 +2,7 @@ package cn.workpanel.module.memory.application;
 import cn.workpanel.core.*;
 import cn.workpanel.module.memory.infrastructure.*;
 
-import cn.workpanel.module.ai.application.AiApplicationService;
+import cn.workpanel.module.ai.application.AiText;
 import cn.workpanel.module.review.application.ReviewApplicationService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -107,7 +107,7 @@ public class Memory {
     }
     @Transactional public Map<String,Object> preferences(Actor actor,Map<String,Object> b) {
         Db.fields(b,"version","explicitGoals","responsePreferences"); Actor a=fresh(actor); int v=Db.version(b);
-        String goals=AiApplicationService.sanitize(Db.str(b,"explicitGoals")), pref=AiApplicationService.sanitize(Db.str(b,"responsePreferences"));
+        String goals=AiText.sanitize(Db.str(b,"explicitGoals")), pref=AiText.sanitize(Db.str(b,"responsePreferences"));
         if(goals.length()>2000||pref.length()>2000) throw ApiError.bad("MEMORY_LENGTH","目标和偏好最多 2000 字");
         if(v==0) db.update("INSERT INTO memory_preferences(company_id,owner_id,explicit_goals,response_preferences) VALUES (?,?,?,?)",a.company(),a.id(),goals,pref);
         else Db.conflict(db.update("UPDATE memory_preferences SET explicit_goals=?,response_preferences=?,version=version+1 WHERE company_id=? AND owner_id=? AND version=?",goals,pref,a.company(),a.id(),v));
@@ -118,7 +118,7 @@ public class Memory {
         Db.fields(b,"domain","scopeType","scopeId","category","claimType","content","reason"); Actor a=fresh(actor);
         Scope s=scope(a,Db.str(b,"domain").isBlank()?"PERSONAL":Db.str(b,"domain"),Db.str(b,"scopeType"),Db.str(b,"scopeId"));
         String category=Db.str(b,"category").isBlank()?"EXPERIENCE":Db.str(b,"category"), claim=Db.str(b,"claimType").isBlank()?"FACT":Db.str(b,"claimType"); validate(category,claim);
-        String content=AiApplicationService.sanitize(Db.required(b,"content")); if(content.length()>4000) throw ApiError.bad("MEMORY_LENGTH","记忆最多 4000 字");
+        String content=AiText.sanitize(Db.required(b,"content")); if(content.length()>4000) throw ApiError.bad("MEMORY_LENGTH","记忆最多 4000 字");
         String id=Db.id(); insert(a.company(),s,a.id(),id,category,claim,s.domain.equals("PERSONAL")&&claim.equals("FACT")?"ACTIVE":"CANDIDATE",content,"MANUAL",id,1,"self","SELF_REPORTED","本人或组织人员补充");
         if(s.domain.equals("ORGANIZATION")) return reviews.create(a,"MEMORY",id,1,Map.of(),Map.of("content",content,"category",category,"claimType",claim,"domain",s.domain,"scopeType",s.type,"scopeId",s.id),Db.required(b,"reason"));
         return item(a,id);
@@ -152,7 +152,7 @@ public class Memory {
     @Transactional public Map<String,Object> revise(Actor actor,String id,Map<String,Object> b,boolean confirm) {
         Db.fields(b,"version","reason","candidate"); Actor a=fresh(actor); var m=item(a,id); int v=Db.version(b); if(v!=((Number)m.get("version")).intValue()) throw ApiError.conflict();
         var c=b.containsKey("candidate")?db.read(b.get("candidate")):Map.<String,Object>of(); Db.fields(c,"content");
-        String content=AiApplicationService.sanitize(c.isEmpty()?Db.str(m,"content"):Db.required(c,"content")); if(content.length()>4000) throw ApiError.bad("MEMORY_LENGTH","记忆最多 4000 字");
+        String content=AiText.sanitize(c.isEmpty()?Db.str(m,"content"):Db.required(c,"content")); if(content.length()>4000) throw ApiError.bad("MEMORY_LENGTH","记忆最多 4000 字");
         if(m.get("domain").equals("ORGANIZATION")) return reviews.create(a,"MEMORY",id,v,Map.of("id",id,"version",v),Map.of("content",content,"category",m.get("category"),"claimType",m.get("claim_type"),"domain",m.get("domain"),"scopeType",m.get("scope_type"),"scopeId",m.get("scope_id")),Db.required(b,"reason"));
         if(!a.id().equals(m.get("owner_id"))) throw ApiError.forbidden();
         if(!Db.str(m,"source_type").equals("MANUAL")&&Db.str(m,"claim_type").equals("FACT")&&!confirm) {
@@ -273,7 +273,7 @@ public class Memory {
             invalidate(company,"来源已撤回"); return;
         }
         String owner=Db.str(src,"owner_id"); int version=((Number)src.get("version")).intValue();
-        String text=type.equals("LOG")?AiApplicationService.sanitize(Db.str(db.read(src.get("body")),"work")):AiApplicationService.sanitize(Db.str(src,"title"));
+        String text=type.equals("LOG")?AiText.sanitize(Db.str(db.read(src.get("body")),"work")):AiText.sanitize(Db.str(src,"title"));
         if(text.isBlank()) return;
         insert(company,new Scope("PERSONAL","SELF",owner),owner,Db.id(),type.equals("TASK")&&Set.of("ACCEPTED","ARCHIVED").contains(src.get("phase"))?"OUTCOME":"EXPERIENCE","FACT","ACTIVE",type.equals("TASK")?"任务："+text+"；角色：主负责人；流转事件："+src.get("phase"):text,type,id,version,type.equals("LOG")?"work":"title","LOG".equals(type)?"SELF_REPORTED":"BUSINESS_EVENT","有效业务记录");
         if(type.equals("TASK")||type.equals("ITEM")&&src.get("kind").equals("COMPANY")) insert(company,new Scope("ORGANIZATION","COMPANY",company),owner,Db.id(),"EXPERIENCE","FACT","ACTIVE",text,type,id,version,"title","BUSINESS_EVENT","公司业务事实");
