@@ -7,21 +7,14 @@ resource "alicloud_oss_bucket" "workpanel" {
   redundancy_type   = "ZRS"
   resource_group_id = var.resource_group_id
 
-  # 清理 7 天未完成的分片上传，防止孤儿碎片持续计费
+  # OSS 不允许重复前缀：7 天清理未完成分片，90 天清理非当前版本。
   lifecycle_rule {
-    id      = "abort-incomplete-multipart-uploads"
+    id      = "workpanel-multipart-and-history"
     prefix  = "workpanel/"
     enabled = true
     abort_multipart_upload {
       days = 7
     }
-  }
-
-  # 开启版本控制后，历史非当前版本保留 90 天防误删/误覆盖，到期自动清理
-  lifecycle_rule {
-    id      = "expire-noncurrent-versions"
-    prefix  = "workpanel/"
-    enabled = true
     noncurrent_version_expiration {
       days = 90
     }
