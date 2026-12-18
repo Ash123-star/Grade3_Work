@@ -19,7 +19,8 @@ import 'package:pandora_mobile/theme/app_theme.dart';
 import 'support/flutter_sdk_assets.dart';
 
 Future<void> tap(WidgetTester tester, String text) async {
-  final target = find.text(text).last;
+  final target =
+      (text == '导出可见客户' ? find.bySemanticsLabel(text) : find.text(text)).last;
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   await tester.tap(target);
@@ -46,6 +47,8 @@ class Fixture {
         onRequest: (r, h) {
           dynamic body;
           switch (r.path) {
+            case '/customers/followup-plans':
+              body = [];
             case '/customers':
               reads++;
               body = {'items': [], 'total': 0};
@@ -210,9 +213,7 @@ void main() {
     if (evidence.isNotEmpty) {
       await (FontLoader('Roboto')..addFont(
             Future.value(
-              ByteData.sublistView(
-                File(systemUiFontPath).readAsBytesSync(),
-              ),
+              ByteData.sublistView(File(systemUiFontPath).readAsBytesSync()),
             ),
           ))
           .load();
@@ -233,7 +234,10 @@ void main() {
   testWidgets('预览问题、取消选文件保留预览、重试沿用请求标识并刷新目录', (tester) async {
     final f = Fixture();
     await f.mount(tester);
-    await tap(tester, '导入 / 导出客户');
+    expect(find.text('表格工具'), findsNothing);
+    await tap(tester, '新增客户');
+    await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '保留草稿');
+    await tap(tester, '表格工具');
     await tap(tester, '下载填写模板');
     expect(f.saved, ['客户导入模板.xlsx']);
     await tap(tester, '选择客户文件');
@@ -247,14 +251,15 @@ void main() {
     expect(f.keys.length, 2);
     expect(f.keys[0], f.keys[1]);
     expect(find.text('已导入 1 条客户'), findsOneWidget);
-    await tap(tester, '返回客户目录');
+    await tap(tester, '返回新增客户');
+    expect(find.text('保留草稿'), findsOneWidget);
     expect(f.reads, greaterThan(1));
     expect(tester.takeException(), isNull);
   });
   testWidgets('员工只有授权导出入口，窄屏大字体可操作', (tester) async {
     final f = Fixture();
     await f.mount(tester, founder: false, width: 320, scale: 1.5);
-    expect(find.text('导入 / 导出客户'), findsNothing);
+    expect(find.text('表格工具'), findsNothing);
     await tap(tester, '导出可见客户');
     expect(find.text('导入客户'), findsNothing);
     await capture(tester, 'employee-export-320-large');

@@ -21,6 +21,7 @@ public class NotificationController {
     private final NotificationQueryService queries;
     private final MessageApplicationService messages;
     private final Db db;
+    private static boolean web(HttpServletRequest r){return Boolean.TRUE.equals(r.getAttribute("webAdmin"));}
 
     public NotificationController(NotificationQueryService queries, MessageApplicationService messages, Db db) {
         this.queries = queries;
@@ -33,7 +34,7 @@ public class NotificationController {
     public ResponseEntity<?> list(HttpServletRequest r, @RequestParam(defaultValue = "0") int cursor, @RequestParam(defaultValue = "30") int limit, @RequestParam(required = false) String type, @RequestParam(required = false) String category, @RequestParam(required = false) String search, @RequestParam(defaultValue = "false") boolean unreadOnly) {
         // Always authorize and render current summaries before checking a private validator.
         var actor = Actor.current(r);
-        var result = queries.list(actor, cursor, limit, type, category, search, unreadOnly);
+        var result = queries.list(actor, cursor, limit, type, category, search, unreadOnly,web(r));
         String etag = "W/\"" + Db.hash(actor.company() + ":" + actor.id() + ":" + db.write(result)) + "\"";
         var response = ResponseEntity.status(HttpStatus.OK).eTag(etag).header("Cache-Control", "private, no-cache").header("Vary", "Authorization");
         String validator = r.getHeader("If-None-Match");
@@ -46,19 +47,19 @@ public class NotificationController {
     /** 将本人全部通知标记为已读；幂等，无版本字段；鉴权401/403、限流429。 */
     @PostMapping("/read-all")
     public Map<String, Object> readAll(HttpServletRequest r) {
-        return queries.readAll(Actor.current(r));
+        return queries.readAll(Actor.current(r),web(r));
     }
 
     /** 标记本人单条通知；幂等，范围外或不存在409，无版本字段；鉴权401/403、限流429。 */
     @PostMapping("/{id}/read")
     public Map<String, Object> read(HttpServletRequest r, @PathVariable String id) {
-        return queries.read(Actor.current(r), id);
+        return queries.read(Actor.current(r), id,web(r));
     }
 
     /** 建立通知 SSE 流。Last-Event-ID 用于断线重放；会话撤销或序号非法时终止/返回 400。 */
     @GetMapping(value = "/stream", produces = "text/event-stream")
     public SseEmitter stream(HttpServletRequest r, @RequestHeader(value = "Last-Event-ID", defaultValue = "0") long sequence) {
         if (sequence < 0) throw ApiError.bad("INVALID_SEQUENCE", "序号不能为负");
-        return messages.stream(r.getHeader("Authorization"), sequence);
+        return messages.stream(r.getHeader("Authorization"), sequence,web(r));
     }
 }

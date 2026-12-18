@@ -1,20 +1,21 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 
-// Semantic colors and geometry match crm-customer-workspace.css.
+// Style/卡通风格/v02-手绘贴纸 r2. Keep legacy callers on the same native primitives.
 abstract final class CrmTone {
-  static const canvas = SunnyPalette.paper,
-      surface = SunnyPalette.surface,
-      ink = SunnyPalette.ink,
-      muted = SunnyPalette.muted,
-      yellow = Color(0xffffda35),
-      accent = SunnyPalette.primaryStrong,
-      line = Color(0xffeee4cd),
-      outline = Color(0xffcabb96),
-      red = Color(0xffb3433e),
-      green = Color(0xff39734e),
+  static const canvas = PaperTokens.paper,
+      surface = PaperTokens.white,
+      ink = PaperTokens.ink,
+      muted = PaperTokens.muted,
+      yellow = PaperTokens.gold,
+      accent = Color(0xff775b10),
+      line = PaperTokens.edge,
+      outline = PaperTokens.edge,
+      red = PaperTokens.red,
+      green = PaperTokens.green,
       chips = Color(0xfff1ebdc);
 }
 
@@ -86,38 +87,19 @@ class CrmButton extends StatelessWidget {
   final Color border;
   final String? semanticLabel;
   @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: onTap,
-    style: TextButton.styleFrom(
-      foregroundColor: plain ? CrmTone.accent : CrmTone.ink,
-      disabledForegroundColor: CrmTone.muted,
-      backgroundColor: plain
-          ? Colors.transparent
-          : primary
-          ? CrmTone.yellow
-          : CrmTone.surface,
-      disabledBackgroundColor: primary
-          ? const Color(0xffffed9d)
-          : CrmTone.canvas,
-      minimumSize: Size(0, height),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.standard,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radius),
-      ),
-      side: plain || primary ? null : BorderSide(color: border),
-    ),
-    child: Text(
-      label,
-      textAlign: TextAlign.center,
-      semanticsLabel: semanticLabel,
-      style: TextStyle(
-        fontSize: size,
-        fontWeight: primary || plain ? FontWeight.w700 : FontWeight.w400,
-        letterSpacing: 0,
-      ),
-    ),
+  Widget build(BuildContext context) => PaperButton(
+    label,
+    onTap,
+    action: primary
+        ? PaperAction.primary
+        : plain
+        ? PaperAction.ghost
+        : PaperAction.secondary,
+    size: size,
+    height: height,
+    radius: radius,
+    border: border,
+    semanticLabel: semanticLabel,
   );
 }
 
@@ -206,68 +188,8 @@ class CrmSegments extends StatelessWidget {
   final ValueChanged<int> onSelected;
   final bool dock;
   @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return Container(
-      padding: EdgeInsets.all(dock ? 0 : 3),
-      decoration: dock
-          ? null
-          : crmBox(color: CrmTone.chips, border: null, radius: 14),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++) ...[
-            if (i > 0) SizedBox(width: dock ? 5 : 2),
-            Expanded(
-              child: Semantics(
-                selected: i == selected,
-                child: AnimatedContainer(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 200),
-                  curve: Curves.easeOutCubic,
-                  decoration: BoxDecoration(
-                    color: i == selected ? CrmTone.yellow : Colors.transparent,
-                    borderRadius: BorderRadius.circular(dock ? 13 : 11),
-                    boxShadow: i == selected
-                        ? const [
-                            BoxShadow(
-                              color: Color(0x24C79A00),
-                              blurRadius: 8,
-                              offset: Offset(0, 2),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: TextButton(
-                    onPressed: () => onSelected(i),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 5,
-                        horizontal: 2,
-                      ),
-                      foregroundColor: CrmTone.ink,
-                      backgroundColor: Colors.transparent,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(dock ? 13 : 11),
-                      ),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: crmText(
-                      labels[i],
-                      dock ? 14 : 13,
-                      bold: dock || i == selected,
-                      align: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      PaperTabs(labels, selected, onSelected, size: 14);
 }
 
 class CrmFrame extends StatelessWidget {
@@ -279,6 +201,8 @@ class CrmFrame extends StatelessWidget {
     required this.body,
     this.dock,
     this.help,
+    this.trailing,
+    this.header,
     this.backLabel = '返回',
     this.scroll,
     this.onRefresh,
@@ -287,7 +211,7 @@ class CrmFrame extends StatelessWidget {
   final VoidCallback back;
   final VoidCallback? help;
   final Widget body;
-  final Widget? dock;
+  final Widget? dock, trailing, header;
   final ScrollController? scroll;
   final Future<void> Function()? onRefresh;
 
@@ -314,78 +238,87 @@ class CrmFrame extends StatelessWidget {
       systemNavigationBarColor: CrmTone.surface,
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
-    child: Scaffold(
-      backgroundColor: CrmTone.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 50),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 48,
-                      child: CrmButton(
-                        '‹',
-                        back,
-                        height: 48,
-                        size: 24,
-                        border: CrmTone.line,
-                        semanticLabel: backLabel,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Semantics(
-                            header: true,
-                            child: crmText(
-                              title,
-                              23,
-                              rounded: true,
-                              height: 1.35,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          crmText(subtitle, 12, color: CrmTone.muted),
-                        ],
-                      ),
-                    ),
-                    if (help != null)
+    child: PaperScope(
+      child: Scaffold(
+        backgroundColor: CrmTone.canvas,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 50),
+                  child: Row(
+                    children: [
                       SizedBox(
                         width: 48,
                         child: CrmButton(
-                          '?',
-                          help,
+                          '‹',
+                          back,
+                          plain: true,
                           height: 48,
                           size: 24,
                           border: CrmTone.line,
-                          semanticLabel: '查看客户手帐说明',
+                          semanticLabel: backLabel,
                         ),
                       ),
-                  ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: crmText(
+                                title,
+                                23,
+                                rounded: true,
+                                height: 1.35,
+                              ),
+                            ),
+                            if (subtitle.isNotEmpty)
+                              crmText(subtitle, 12, color: CrmTone.muted),
+                          ],
+                        ),
+                      ),
+                      ?trailing,
+                      if (help != null)
+                        SizedBox(
+                          width: 48,
+                          child: CrmButton(
+                            '?',
+                            help,
+                            height: 48,
+                            size: 24,
+                            border: CrmTone.line,
+                            semanticLabel: '查看客户手帐说明',
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            Expanded(child: _scrollBody()),
-            if (dock != null)
-              Container(
-                decoration: const BoxDecoration(
-                  color: CrmTone.surface,
-                  border: Border(top: BorderSide(color: CrmTone.line)),
+              if (header != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: header!,
                 ),
-                child: SafeArea(
-                  top: false,
-                  minimum: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                  child: dock!,
+              Expanded(child: _scrollBody()),
+              if (dock != null)
+                Container(
+                  decoration: const BoxDecoration(
+                    color: CrmTone.surface,
+                    border: Border(top: BorderSide(color: CrmTone.line)),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    minimum: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                    child: dock!,
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
@@ -636,7 +569,9 @@ Future<T?> crmSheet<T>(
   constraints: const BoxConstraints(maxWidth: 410),
   builder: (context) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: SafeArea(top: false, child: builder(context)),
+    child: PaperScope(
+      child: SafeArea(top: false, child: Builder(builder: builder)),
+    ),
   ),
 );
 

@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/pickers/quick_date_time_picker.dart';
 import 'package:pandora_mobile/theme/sunshine_palette.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +18,7 @@ class PremiumDropdownField<T> extends StatelessWidget {
     this.initialValue,
     required this.items,
     required this.onChanged,
-    this.decoration = const InputDecoration(),
+    this.decoration = const PaperInput(),
     this.validator,
     this.sheetTitle,
     this.icon = const Icon(Icons.expand_more_rounded),
@@ -134,35 +135,10 @@ class _PremiumOptionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
-    child: Semantics(
+    child: PaperFilter(
+      label: child,
       selected: selected,
-      button: true,
-      enabled: enabled,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 52),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: selected ? SunshinePalette.butter : SunshinePalette.surface,
-            border: Border.all(
-              color: selected ? SunshinePalette.outline : SunshinePalette.line,
-            ),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Row(
-            children: [
-              Expanded(child: child),
-              if (selected)
-                Icon(
-                  Icons.check_circle_rounded,
-                  color: SunshinePalette.accentInk,
-                ),
-            ],
-          ),
-        ),
-      ),
+      onSelected: enabled ? (_) => onTap() : null,
     ),
   );
 }
@@ -387,39 +363,14 @@ class _PremiumTagSheet extends StatelessWidget {
             ),
           ],
         ),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
+        PaperFilterGrid(
           children: [
             for (final option in options)
-              Semantics(
-                button: true,
+              PaperFilter(
+                label: Text(option.label),
                 selected: option.id == selected,
-                label: option.label,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => Navigator.pop(context, option.id),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: option.color,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: option.id == selected
-                            ? Colors.black54
-                            : Colors.transparent,
-                        width: 2,
-                      ),
-                    ),
-                    child: Text(
-                      option.label,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
+                tint: option.color,
+                onSelected: (_) => Navigator.pop(context, option.id),
               ),
           ],
         ),

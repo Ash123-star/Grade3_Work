@@ -195,10 +195,14 @@ class Query {
     this.to,
     this.notificationCategory,
     this.unreadOnly = false,
+    this.filters = const {},
+    this.dates = const {},
   });
   final String search;
   final String? notificationCategory;
   final bool unreadOnly;
+  final Map<String, List<String>> filters;
+  final Map<String, String> dates;
   final int limit;
   final String? cursor, ownerId, departmentId, snapshotToken;
 

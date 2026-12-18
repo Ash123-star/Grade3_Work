@@ -7,7 +7,7 @@ import cn.workpanel.module.organization.infrastructure.HrAdministrator;
 import cn.workpanel.shared.application.CurrentActors;
 import org.springframework.stereotype.Service;
 
-/** 员工档案与合同读写均限本公司配置的唯一管理账号。 */
+/** 员工档案与合同读写均限本公司有效管理员。 */
 @Service
 public class HrAccess {
     private final HrRepository repo;

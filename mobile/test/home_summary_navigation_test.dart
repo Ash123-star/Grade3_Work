@@ -169,6 +169,55 @@ void main() {
     }
   }
 
+  testWidgets('company event summary displays up to three items with dots', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          homePreviewProvider.overrideWith(
+            (ref, key) async => PageResult(
+              List.generate(
+                4,
+                (i) => Record(id: 'c$i', title: '公司事件$i'),
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: appTheme(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 190,
+              child: HomeSummaryCard(
+                title: '事件纪',
+                resource: 'dashboard/company',
+                onAll: () {},
+                onItem: (record) => opened.add(record.id),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      expect(find.text('公司事件$i'), i < 3 ? findsOneWidget : findsNothing);
+    }
+    final dots = find.byWidgetPredicate(
+      (w) =>
+          w is DecoratedBox &&
+          w.decoration is BoxDecoration &&
+          (w.decoration as BoxDecoration).shape == BoxShape.circle &&
+          (w.decoration as BoxDecoration).color == const Color(0xFF5D4037),
+    );
+    expect(dots, findsNWidgets(3));
+    await tester.tap(find.text('公司事件2'));
+    expect(opened, ['c2']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('empty summary remains an entry to its full list', (
     tester,
   ) async {

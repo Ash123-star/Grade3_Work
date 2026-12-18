@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/navigation/sibling_swipe.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,7 +107,7 @@ class _AiPageState extends ConsumerState<LegacyDirectionPage> {
                     controller: title,
                     autofocus: true,
                     maxLength: 80,
-                    decoration: const InputDecoration(labelText: '要做的事'),
+                    decoration: const PaperInput(labelText: '要做的事'),
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请填写行动名称' : null,
                   ),
@@ -116,7 +117,7 @@ class _AiPageState extends ConsumerState<LegacyDirectionPage> {
                     minLines: 3,
                     maxLines: 5,
                     maxLength: 500,
-                    decoration: const InputDecoration(labelText: '步骤与交付物'),
+                    decoration: const PaperInput(labelText: '步骤与交付物'),
                   ),
                 ],
               ),
@@ -445,22 +446,25 @@ class _AiPageState extends ConsumerState<LegacyDirectionPage> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Checkbox(
-                  value: item.done,
-                  semanticLabel: '完成：${item.title}',
-                  onChanged: (v) => ref.read(provider.notifier).state = [
-                    for (final e in items)
-                      if (e.id == item.id)
-                        AiActionDraft(
-                          e.id,
-                          e.title,
-                          e.detail,
-                          e.origin,
-                          done: v ?? false,
-                        )
-                      else
-                        e,
-                  ],
+                Semantics(
+                  label: '完成：${item.title}',
+                  child: PaperChoice(
+                    '',
+                    item.done,
+                    (v) => ref.read(provider.notifier).state = [
+                      for (final e in items)
+                        if (e.id == item.id)
+                          AiActionDraft(
+                            e.id,
+                            e.title,
+                            e.detail,
+                            e.origin,
+                            done: v,
+                          )
+                        else
+                          e,
+                    ],
+                  ),
                 ),
                 Expanded(
                   child: Padding(
@@ -497,7 +501,10 @@ class _AiPageState extends ConsumerState<LegacyDirectionPage> {
                     ref.read(provider.notifier).state = items
                         .where((e) => e.id != item.id)
                         .toList();
-                    notice(context, '已移除行动', success: true,
+                    notice(
+                      context,
+                      '已移除行动',
+                      success: true,
                       actionLabel: '撤销',
                       onAction: () => ref.read(provider.notifier).state = [
                         ...ref.read(provider),

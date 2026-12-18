@@ -22,6 +22,7 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
 
     Revision prepare(Actor applicant,String id,int version,Map<String,Object> command){
         String type=Db.required(command,"changeType");
+        if(type.equals("PARTICIPATION_UPDATE"))throw ApiError.notFound();
         if(!Set.of("PROFILE","ENTRY_UPDATE","ENTRY_CREATE").contains(type))throw ApiError.bad("INVALID_CHANGE","无效的修改类型");
         Set<String> grants=sharing.editable(applicant,id);
         if(grants.isEmpty())throw forbiddenField();
@@ -48,8 +49,9 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
                     if(!scope.contains("field:contacts"))touched=authorizedContacts(profile,changes,grants);
                 }else if(!whole)touched=authorizedContacts(profile,changes,grants);
             }
+            if(changes.containsKey("sourceOther")&&!changes.containsKey("source"))throw ApiError.bad("INVALID_FIELD","请同时提交来源");
             for(String key:changes.keySet())if(!(CustomerProfileFields.COLUMNS.containsKey(key)||Set.of("name","phone","email","note","contacts").contains(key))||
-                !(grants.contains("field:"+key)||("contacts".equals(key)&&touched!=null)))throw forbiddenField();
+                !(grants.contains("field:"+(key.equals("sourceOther")?"source":key))||("contacts".equals(key)&&touched!=null)))throw forbiddenField();
             var input=new HashMap<>(changes);input.put("kind",profile.get("kind"));input.put("version",version);if(!input.containsKey("name"))input.put("name",profile.get("name"));
             if(touched!=null&&changes.containsKey("contacts"))input.put("contacts",mergedContacts(profile,changes));
             var draft=CustomerDraft.parse(input,true);
@@ -60,7 +62,7 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
                 yield v;
             }default->draft.profile().get(k);});
         }else{
-            if(type.equals("ENTRY_CREATE")&&!grants.contains("collection:entries")&&!sharing.legacyAccess(applicant,id))throw forbiddenField();
+            if(type.equals("ENTRY_CREATE")&&!grants.contains("collection:entries"))throw forbiddenField();
             Db.fields(changes,"title","content");
             if(type.equals("ENTRY_CREATE")){original=Map.of();Db.required(changes,"title");Db.required(changes,"content");}
             changes.replaceAll((k,v)->{String text=Db.required(changes,k);if(text.length()>(k.equals("title")?100:4000))throw ApiError.bad("INVALID_ENTRY","条目过长");return text;});
@@ -77,13 +79,14 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
         if(type.equals("ENTRY_CREATE")&&grants.contains("collection:entries"))scope.add("collection:entries");
         if(type.equals("PROFILE"))for(String field:changes.keySet()){
             if(field.equals("contacts")&&touched!=null)for(var contact:touched)scope.add("contact:"+contact.get("id"));
-            else scope.add("field:"+field);
+            else scope.add("field:"+(field.equals("sourceOther")?"source":field));
         }
         // Creating a new entry is not implied by a grant on some unrelated existing entry.
         envelope.put("reviewResources",List.copyOf(scope));
         return new Revision(before,envelope,original,customerVersion);
     }
     static ApiError forbiddenField(){return new ApiError(403,"UNAUTHORIZED_CUSTOMER_FIELD","只能修改已授权字段或条目");}
+
     /** A contact-specific grant permits patching identified contacts, never replacing the collection. */
     private static List<Map<String,Object>> authorizedContacts(Map<String,Object> profile,Map<String,Object> changes,Set<String> grants){
         if(!(changes.get("contacts") instanceof List<?> patches)||patches.isEmpty()||patches.size()>30)throw forbiddenField();
@@ -131,8 +134,6 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
             boolean create=type.equals("ENTRY_CREATE");String entry=create?"ent_"+Db.id():Db.str(candidate,"entryId");
             sharing.save(applicant,id,entry,(String)changes.getOrDefault("title",revision.original().get("title")),(String)changes.getOrDefault("content",revision.original().get("content")),create?0:version);
             sharing.bump(approver,id,revision.customerVersion());
-            if(create&&sharing.legacyAccess(applicant,id)&&!sharing.editable(applicant,id).contains("collection:entries"))
-                revisions.grantNewEntry(approver,id,applicant.id(),entry);
         }
     }
 }

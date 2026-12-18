@@ -20,11 +20,6 @@ public final class AuthPolicy {
         return value;
     }
 
-    public static void registration(String account, String phone) {
-        if (!account.matches("[a-zA-Z0-9_.-]{3,64}") || !phone.matches("1[3-9][0-9]{9}"))
-            throw ApiError.bad("INVALID_ACCOUNT", "账号或手机号无效");
-    }
-
     public record LoginState(int failures, Instant lockedUntil) {
         public boolean locked(Instant now) { return lockedUntil != null && now.isBefore(lockedUntil); }
         public LoginState fail(Instant now) {

@@ -145,13 +145,35 @@ void main() {
     expect(find.textContaining('完成情况'), findsNothing);
     expect(find.text('带 * 的为必填项'), findsNothing);
     for (final label in ['任务名称', '截止时间', '参与人']) {
-      expect(find.text('* $label'), findsOneWidget);
+      final row = find.byKey(ValueKey('dispatch-field:$label'));
+      final heading = tester.widget<Text>(
+        find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                widget.textSpan?.toPlainText(includeSemanticsLabels: false) ==
+                    '$label*',
+          ),
+        ),
+      );
+      expect(heading.textSpan!.toPlainText(), '$label必填');
     }
-    expect(find.text('* 开始时间'), findsNothing);
-    expect(find.text('开始时间'), findsOneWidget);
-    expect(find.text('* 任务内容'), findsNothing);
-    expect(find.text('标签'), findsOneWidget);
-    expect(find.text('附件'), findsOneWidget);
+    for (final label in ['开始时间', '任务内容']) {
+      final row = find.byKey(ValueKey('dispatch-field:$label'));
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Text && widget.textSpan?.toPlainText() == label,
+          ),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(find.byKey(const ValueKey('dispatch-field:标签')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dispatch-field:附件')), findsOneWidget);
     await tester.scrollUntilVisible(
       find.widgetWithText(FilledButton, '派发任务'),
       250,

@@ -142,8 +142,8 @@ class MobileP0MigrationUpgradeTest {
             assertNull(jdbc.queryForObject("SELECT employment_start_date FROM " + s + "users WHERE id='applicant'", java.sql.Date.class));
 
             assertEquals("ADMIN_MEMBERSHIP", jdbc.queryForObject("SELECT approval_mode FROM " + s + "review_requests WHERE id='req-membership'", String.class));
-            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM " + s + "review_steps WHERE request_id='req-membership' AND state='PENDING'", Integer.class));
-            assertEquals("admin-1", jdbc.queryForObject("SELECT reviewer_id FROM " + s + "review_steps WHERE request_id='req-membership' AND state='PENDING'", String.class));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM "+s+"review_steps WHERE request_id='req-membership' AND state='PENDING'",Integer.class));
+            assertEquals("SUPERSEDED",jdbc.queryForObject("SELECT status FROM "+s+"review_requests WHERE id='req-membership'",String.class));
             assertEquals("SUPERSEDED", jdbc.queryForObject("SELECT state FROM " + s + "review_steps WHERE request_id='req-membership' AND reviewer_id='founder'", String.class));
             assertEquals("旧待审步骤由当前单级审核规则替代",
                     jdbc.queryForObject("SELECT reason FROM " + s + "review_steps WHERE request_id='req-membership' AND reviewer_id='founder'", String.class));
@@ -161,10 +161,8 @@ class MobileP0MigrationUpgradeTest {
             assertEquals("LEGACY", jdbc.queryForObject("SELECT approval_mode FROM " + s + "review_requests WHERE id='req-done'", String.class));
             assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM " + s + "review_steps WHERE request_id='req-done' AND state='APPROVED'", Integer.class));
 
-            String founderMembershipReviewer = jdbc.queryForObject(
-                    "SELECT reviewer_id FROM " + s + "review_steps WHERE request_id='req-founder-membership' AND state='PENDING'", String.class);
-            assertNotEquals("founder", founderMembershipReviewer);
-            assertEquals("ADMIN", jdbc.queryForObject("SELECT role FROM " + s + "users WHERE id=?", String.class, founderMembershipReviewer));
+            assertEquals("SUPERSEDED",jdbc.queryForObject("SELECT status FROM "+s+"review_requests WHERE id='req-founder-membership'",String.class));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM "+s+"review_steps WHERE request_id='req-founder-membership' AND state='PENDING'",Integer.class));
 
             List<Map<String, Object>> notifications = jdbc.queryForList(
                     "SELECT recipient_id,dedup_key FROM " + s + "outbox_events WHERE type='REVIEW_PENDING' ORDER BY recipient_id");

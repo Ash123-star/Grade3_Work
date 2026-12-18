@@ -41,11 +41,9 @@ public class ContractReminders {
             for (var contract : repo.lockExpiring(today.plusDays(days), companyScope)) {
                 String id = Db.str(contract, "id");
                 String company = Db.str(contract, "company_id");
-                var recipient = administrator.inCompany(company);
-                if (recipient.isPresent()) {
-                    String user = recipient.get();
+                for (String user : administrator.inCompany(company)) {
                     String key = "contract:" + id + ":" + contract.get("version") + ":" + days + ":" + user;
-                    count += repo.queueReminder(company, user, id, key);
+                    count += repo.queueReminder(company, user, id, ((Number)contract.get("version")).intValue(), key);
                 }
             }
         }

@@ -2,6 +2,92 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 移动任务分页与客户任务详情（#172）
+
+实现任务管理每页最多 50 条的独立服务端查询、七列搜索及筛选，并复用正式任务的只读客户详情。客户端保留当前页，筛选回首页，网络失败保留原页，切号或鉴权失败清理旧数据。移动客户界面、筛选及分享字段移除跟进负责人，真实跟进提交人及有效授权派生的对接关系保留。本批无数据库迁移。
+
+- Windows、JDK 21、隔离 PostgreSQL/Redis/Neo4j：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests TaskManagementServiceTest,TaskManagementIntegrationTest,CustomerV4IntegrationTest,TaskPinIntegrationTest`，16 项通过，退出码 0；覆盖分页无重叠、个人置顶、授权筛选选项、上海日期、非法 JSON/分页、客户任务只读授权、过期与未关联拒绝、跨公司隔离及基础任务权限不受额外授权失效影响。日志 `output/issue172-backend.log`。
+- `flutter analyze` 无问题。移动专项与客户回归共 48 项全部通过；初次验收失败的两项在修复后重验，新增客户任务详情打开/返回链路另行通过。命令、结果见 `output/issue172-mobile-test.log`、`issue172-mobile-repair.log`、`issue172-linked-detail-test.log`。HTTP 替身与 Widget 测试覆盖只读入口、保页重试、迟到响应、切号隔离、筛选和 360dp/1.5 倍文字，不能替代实体设备验收。
+- 本机实际 PostgreSQL，临时验证 API 8186：951 条可见任务首屏和次页各 50 条，无重复；`limit=51` 返回 400。五次当前页查询为 238.0、222.1、207.6、219.6、225.2 毫秒，属于当前本机数据与负载的测量，不代表并发容量。安全隔离由后端集成用例验证。`output/issue172-live-local.json`。本机没有绑定客户的标签，客户关联实连留待云端复验。
+- 运行时 OpenAPI 已确认新增三条 GET 路径，任务管理列表引用 `TaskPage`；快照保留原有 104 个模型，并同步到 `docs/openapi.json`。本地重新打包通过，规格不归档。
+- 2026-12-17，功能提交 `96042d0` 通过原发布脚本部署到云端 `hcj-96042d0`，备份为 `/root/workpanel-backups/cd-20261217-180927-hcj-96042d0`，健康 UP。保留 V76 的 72 份现有迁移，无新迁移；Web 与业务数据不切换。公网 HTTPS 实测 951 条可见任务每页 50 条、次页无重叠、超限 400、客户关联正式只读详情 200，见 `output/issue172-live-cloud.json`。
+- APK `0.1.15`（`versionCode=2026121704`）、非 Mock、`https://39.96.84.51/api`，75522145 字节；SHA256 `d4601e9df373bbb62ab2aff364f39655d21e767460bcfc3261209163788f2cac`，签名与 0.1.14 相同。公开下载全文哈希及 Range 206 通过，固定文件为 `/downloads/pandora-0.1.15-96042d0-cloud.apk`，`pandora-latest.apk` 已指向该版。Pixel_8_Pro 以 `adb install -r -d` 保留数据安装成功（模拟器原有本地调试版号更大），登录页正常显示；实体设备和 TalkBack 未验。见 `output/issue172-apk-verified.json`、`issue172-installed.png`。
+
+## 已入职账号启停（#168）
+
+修正资料编辑及组织审核共用的启用校验：已入职账号可从 `DISABLED` 恢复为 `ACTIVE`，无需重新归档合同，也不检查当前合同有效期。首次入职仍需签署件，完成后直接启用；普通资料编辑不能启用旧待确认账号。权限、公司范围、版本、组织合法性及唯一管理员约束保留。
+
+- Windows、JDK 21、Maven，隔离 PostgreSQL/Redis/Neo4j：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests 'AdminConsoleIntegrationTest,OrganizationIntegrationTest,OrganizationPolicyTest,ContractIntakeIntegrationTest,EmployeeProvisioningTest'`，45 项通过，无失败、错误或跳过，退出码 0。覆盖员工及创始人恢复、首次入职、签署件拒绝、组织审核、并发唯一管理员保护和跨公司拒绝；日志 `output/issue168-backend.log`。
+- `openspec.cmd validate --all --strict`：54 项通过，退出码 0。重建本地后端镜像并切换现有 API，实际 HTTP 验证停用、恢复、新登录、旧会话持续 401、旧版本 409、普通员工 403、跨公司 404；证据 `output/issue168-live-local.json`。
+- 发布脚本先检查当前数据库是否存在已发布素材目录。不存在时，公共素材清单按接口契约返回 404，不再误判整项发布失败；存在时继续要求返回 `items`，数据库查询失败仍阻止发布。脚本通过 `bash -n`；本次环境无已发布素材目录，有目录分支维持原检查，未做新的真实 OSS 发布。
+- 本地与云端 `new1`、`new2` 已启用，无 `PENDING` 员工。取消均衡分配，保留各环境现有部门、团队、汇报关系及手工编辑；云端最近补充了两个账号的上级并停用 `tlead`，不以本地覆盖。合同、密码、日志及任务的摘要在发布前保存于 `output/issue168-before-*.json` 和 `output/issue168-before-cloud.txt`，生产发布、下载回读及发布后摘要核对结果记录在 #168。
+
+## 接口清理回归（2026-12-17，HCJ 工作区）
+
+本地 V76 数据库未变更。删除旧管理代理、旧商城和线下业务控制器，移除只返回 403 的人事分级授权写入口。删除公开注册、成员申请和手工权益的残留写入实现。旧审核记录仍可按原权限查阅，不能通过重路由恢复已退出的业务。当前路由见 [OpenAPI](openapi.json)。
+
+- `scripts/test-backend.ps1 -Tests ManagementIntegrationTest,CommerceIntegrationTest,DeliveryIntegrationTest,HrContractIntegrationTest,Review*Test,MultiFounderReviewIntegrationTest,AdminConsoleIntegrationTest,OrganizationIntegrationTest,Auth*Test,Customer*Test,MemberOrderSheetTest,SignedOriginalIntegrationTest,BackendIntegrationTest,Week6AccessIntegrationTest,OpenApiSerializationTest`：175 项通过，退出码 0，无失败和跳过。新用例同时检查 Spring MVC 路由表和 OpenAPI，避免隐藏但保留旧路径。旧接口的 HTTP 测试仍保留。日志 `output/retire-api-test.log`。
+- 使用现有本机运行镜像重建并替换 `pandora-local` 的 API 容器，重载 Nginx。Web 5174 和 API 8080 健康检查均为 UP。两处运行契约的 187 条路径、104 个模型与仓库快照一致；与清理前相比移除一条公开路径及三个未引用模型，其余路径定义不变。
+- 按下节配置运行 `workbench-live.spec.ts` 和 `workbench.spec.ts`：10 项通过（含 2 项本地实连），退出码 0，见 `output/retire-web.log`。本次未重跑全仓、移动客户端及外部服务。旧客户端若仍请求线下活动或旧管理代理，需更新客户端，不再提供兼容转发。
+
+## 本地 Web 与后端联调（2026-12-17，HCJ 工作区）
+
+本机 `pandora-local` 使用 Windows、Docker Desktop、Nginx、Java 21、PostgreSQL、Redis 和 Neo4j。Web `http://localhost:5174` 同源代理 `/api`，后端 `http://127.0.0.1:8080/api`。Web 与 API 的健康接口均返回 UP，OpenAPI 各 188 条路径，匿名访问经营数据均为 401。使用年度演示公司指定账号 `admin`，不更改其他公司账号、密码或角色。现有本地运行镜像装入新 JAR 和 Web 构建产物，标签 `hcj-v76-local`，不是从云端拉取的生产镜像。
+
+- **升级**：V67 先 `pg_dump -Fc` 并恢复至独立数据库，验证 V76 迁移后升级本地工作库。核对 25 个账号、44 名客户、987 个任务、20 份合同。2 条旧注册申请失效，2 条客户纠错仍待审。44 条旧会员关联保留，不自动发放新额度；当前正式会员期为 0。备份 `output/local-docker/before-v76-20261217-005125.dump` 仅限本机。回退先停写，另库恢复并验证，再切换旧服务，不覆盖现库。
+- **后端**：`scripts/test-backend.ps1 -Tests AdminConsoleIntegrationTest,HrContractIntegrationTest,ContractLifecycleIntegrationTest,ContractIntakeIntegrationTest,SignedOriginalIntegrationTest,CommerceIntegrationTest,CustomerV4IntegrationTest,AuthIntegrationTest,OrganizationIntegrationTest,CustomerIntegrationTest,MemberOrderSheetTest,ManagementIntegrationTest`，113 项通过，0 失败、0 跳过。员工档案补回 `job_title`，避免编辑时误清职务。合同管理下载按合同 ID 和版本读取原件。
+- **Web**：`web` 下 `npm.cmd run build` 通过。设置本地 `PANDORA_LIVE_URL`（不带尾斜杠）、`PANDORA_LIVE_ACCOUNT`、`PANDORA_LIVE_PASSWORD`，执行 `npm.cmd run test:e2e -- workbench-live.spec.ts workbench.spec.ts --workers=2`。10 项通过，含 Chrome 桌面与窄屏各 1 项实连、8 项页面夹具。实连用例要求已有员工及合同的年度演示库，覆盖登录、客户经营、会员筛选、原表下载与空表预检、事项和归档、员工档案与组织树、入职批次、合同详情和历史筛选、审计、个人信息、退出。不要在命令或日志中打印账号凭据。
+- **隔离写入**：把备份恢复到临时数据容器，用同版后端和 Web 测试事项新增与归档、审计详情、员工职责与职务保存后回读、合同版本原件下载和订单预检。未向日常库写入演示订单或修改员工。日志见 `output/v76-integrated.log`、`output/v76-e2e.log`、`output/v76-write.log`。未运行针对旧路由和已退出功能的全套历史脚本，不视为全仓通过。
+- **未通过正式页面验收**：商城确认仍在独立原型；员工入职提交和合同归档/换版仍需接入签署日期、人工确认和专用原件上传。签署不得由前端默认代勾。当前本地无 OSS 凭据，OCR 未启用，运行镜像没有 LibreOffice，真实新附件、OCR 及 DOCX/WebP 转换未验。现有历史文件可下载不能证明新上传可用。
+
+## 商城会员导入和 Web 联调（2026-12-17，HCJ 工作区）
+
+Windows、JDK 21、Spring Boot、隔离 Docker 数据服务、Flyway V76。`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests CommerceIntegrationTest,MemberOrderSheetTest,CustomerV4IntegrationTest,CustomerIntegrationTest,SignedOriginalIntegrationTest,CommerceMigrationUpgradeTest` 共 47 项通过，失败、错误和跳过均为 0。覆盖同名、同单冲突、同键重放、不同键并发、预检后数据变化、第二笔写入失败整批回滚后重试、过期续期、宴请及金额隔离。日志 `output/member-final.log`。运行时 OpenAPI 188 条路径。此轮未重跑全仓。
+
+`web` 目录 `npm.cmd run build` 通过。Chrome 在独立 Vite 原型中复用工作台登录、Web 请求层和会员列表，连接挂载本轮 JAR 的隔离 Java 容器，未使用接口 Mock。通过页面下载空模板，用合成数据填入 5 行，确认 4 单、跳过未匹配的 1 单，2 位会员共扣减 11200 元，剩余 8800 元。核对列表与数据库，再次上传不能重复确认。检查 1440、1024、720、390 宽度，键盘确认可用。日志及原型见 `output/member-live-final.log`、`output/MemberOrderPrototype.vue`、`output/member-preview.png`、`output/member-list.png`。Web 产品页面尚未合入确认按钮；本次不代表正式账号、生产库或供应方真实数据验收。
+
+## v4.0 后端（2026-12-16，HCJ 工作区）
+
+基线 `7c5e3f8` 加未提交差异。Windows、JDK 21、Maven 3.9.15，隔离的 PostgreSQL、Redis、Neo4j，Flyway V75。未切换现有 `pandora-local` 容器或数据库。
+
+- **回归范围**：`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1` 共 698 项，695 项通过，3 项跳过，失败和报错均为 0，退出码 0。日志 `output/v4-all-current.log`。旧商城、手工权益、线下活动、客户交接和旧管理工作区的正向用例已改为入口关闭、不可读写及数据不变检查，不可与旧版 724 项直接比较。真实 OSS 两项和在线节假日一项需分别启用 `OSS_REAL_ACCEPTANCE`、`calendar.live`。
+- **补充验证**：全量启动后补了待签草稿的非 PDF 归档和两次商城导出对比。用源码副本隔离 Maven 输出，执行上述脚本同等流程，选择 `MemberOrderSheetTest,CommerceIntegrationTest,CustomerV4IntegrationTest,ContractLifecycleIntegrationTest,ContractIntakeIntegrationTest,SignedOriginalIntegrationTest`。28 项均通过，退出码 0，日志 `output/v4-compare-check.log`。运行时导出 187 条 OpenAPI 路径。专项与全量有重叠，不相加。最终工作区 `mvn.cmd -o -B -f server/pom.xml -DskipTests package` 打包成功，`openspec.cmd validate --all --strict` 54 项通过。
+- **客户和会员**：HTTP 验证创建人审批及移交、按提交人和时段筛选、撤权后提醒消失、两名员工独立计划、迟批不覆盖、同一期并发核销只成功一次、驳回和换期不误扣。会员列表不因提前续期遮住当前期，历史查询不返回跟进正文。合成二十列原表验证重排、同单多行、空值与零、缺少编号和两份文件对比。未开放正式入账；合成会员期不证明供应方结算口径。
+- **合同**：验证模板和待签生成、创始人证明、人工核对、批次事务、换版冲突、草稿签署与终止。两份不同尺寸的 PNG 逐版核对原件字节和 PDF 图像；转换件损坏时换版失败，旧版仍可下载。私有对象使用内存替身，OCR 和模型使用本地 HTTP 替身，未鉴定真实签章。
+- **容器**：`docker build -f deploy/backend/Dockerfile -t workpanel-backend:v4-validation .` 拉取基础镜像时 Docker Hub 认证连接超时，退出码 1，见 `output/v4-image-current.log`。改用本机 `workpanel-backend:hcj-7c5e3f8d` 只读挂载新 JAR，在独立内部网络连接 `collaboration-data-runtime:local`。健康检查、Web 登录、首次改密、会员目录、OpenAPI 和 PostgreSQL 备份恢复到另一新库通过，退出码 0，见 `output/v4-final-smoke.log`。此验证不能替代新镜像构建、LibreOffice 对 DOCX/WebP 的隔离转换、生产旧库升级、正式外部服务或双端联验。
+
+## 管理端客户经营（2026-12-14，#105）
+
+基线 `678e31e16fabe417fa30da26dc36e9d922bc9dd4`。Windows、Java 21、V67、隔离 PostgreSQL/Redis/Neo4j、Spring API 18572、Vite 5192、Chrome；无生产数据，存储适配器使用本地目录。
+
+- `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests "Customer*Test,MemberValue*Test"` 匹配客户模块 50 项通过；补充并发、归档和契约校验后以 `-Tests "CustomerIntegrationTest#operations*,CustomerOperationsTest,BackendIntegrationTest#initializationAndAuthentication"` 复验 6 项通过并打包。覆盖跨公司、在职授权、版本/事件冲突、同键重放、整批回滚、共同负责人去重。双管理员同事件竞争仅一次成功和一条审计。导出 OpenAPI 与已有路径和模型逐个结构比对无变化。
+- `web/` 下 `npm.cmd run build` 成功，`npm.cmd run test:e2e:crm -- --workers=1` 5/5 通过。`npm.cmd run test:e2e -- --workers=2` 首次 97 通过，6 项依赖独立商城、反馈和合同环境跳过，1 项手机断言同时匹配加载和冲突提示；限定提示文字后 `npm.cmd run test:e2e -- customer-operations.spec.ts --workers=1` 4/4 通过。夹具覆盖非 ADMIN 深链、重试键、冲突与失权清屏。
+- 浏览器实连本地 API 和合成库：从登录到左栏首项，核对会员余额 122,799.50、125 人明细翻页、跟进到期/沉默/生日处理与恢复、跨页选 2 人、空原因拦截、二次确认、刷新后历史和接收人名单。320/390/1024/1440 宽统计页未出现横向溢出。本机截图见 Git 忽略目录 `output/operations-live/` 下 `stats1440.png`、`reminders跟进到期.png`、`handoff3.png`、`history.png`。
+- `openspec.cmd validate --all --strict` 54 项通过。未跑全量后端、外部服务、生产规模压测或共享环境验收。发布与回退见 [V67](database-schema.md#客户经营v67issue-105)。
+
+## 客户派发与跟进审批（2026-12-14，#105 / #130）
+
+对照[客户管理设计 §7](crm-refinement-technical-design.md)，基线 `6e11b2dd29118b34cf722867d160df9127c4bcd4`。Windows 本地隔离 PostgreSQL 16、Redis、Neo4j、Java 21 Spring API（18567）、Vite（5187），合成账号与数据；Android `CRM_Local` API 37 x64 通过 adb reverse 访问同一 API，`USE_MOCK=false`。附件实际上传、下载到本机目录，存储适配器替换 OSS。Git 忽略的 `output/crm-device/index.html` 索引 38 张原图，`overview.png` 为总览。
+
+- AC-01 至 05：Chrome 员工管理为周晨设置「资深顾问」，Android 选择器显示该职务及唐宁回退的「团队负责人」，分组展开 107 人。核验两档建档、分块分享、申请仅见字段名、独立线下活动；客户详情无业务、任务或参与登记。旧 `GOLD` 和委派分别返回 400 `INVALID_CUSTOMER_FIELD`、`DELEGATION_DISABLED`。迁移、导出及跨公司隔离见后端集成测试。
+- AC-06 至 08：创始人派发 NovaCRM 给两人，未分享的电话不可见、不可搜。周晨通过 Android 文件选择器选两份图片，提交后待审与正式记录分列；唐宁在审批中心分别预览并通过，正式跟进从 1 条变为 2 条，保留周晨、职务、审核人和时间。撤权后刷新清空，读写均 404。修复系统选择器切后台丢草稿，返回时复核权限，失权不上传。
+- AC-09 至 10：何欣另一笔跟进经 API 提交，Chrome 管理员预览、下载核对原图、验证空原因拦截后填写驳回。接口另验自审 403、空原因 400、无关同事取待审附件 404、驳回/撤回后可重新绑定、归档后批准 409。第二创始人经 API 先保存，模拟器长表单底部提交旧版返回 409 `VERSION_CONFLICT`，已修复并复测自动定位提示，读取新版展示唐宁与本地周晨的差异。
+- `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1`：V66 升级、打包通过，710 项中 707 通过，0 失败，跳过真实 OSS 2 项及节假日 1 项（`output/crm-merged-backend.log`）。Web 在 `web/` 执行 `npm.cmd run build`、`npm.cmd run test:e2e:crm -- --workers=1`，构建成功、5/5 通过；当时 Web 无独立客户路由，旧深链跳转、独立表单以 Playwright 夹具验证，不能算作上线入口。
+- WSL Ubuntu Flutter 3.38.7 按 CI 分组 `flutter test --dart-define=USE_MOCK=false/true`，实操修复前 HTTP 114 通过、Mock 488 通过 4 跳过（`output/crm-ci.log`）。修复后 `dart analyze lib test` 无问题，HTTP 模式复跑 `test/crm_sharing_test.dart test/crm_release_entry_test.dart` 26 项通过。另以 `_staffMatches` 原函数预热 10 次、各测 100 次，100/500 人本地过滤 P95 分别 0.625/0.405 ms，最大 2.037/0.631 ms，不含网络、渲染和防抖（`output/crm-accept-verified.log`）。
+- Windows Dart 工具阻塞后，最后两次装机使用同版本 WSL Android kernel 与 Windows Gradle 离线增量打包，核对最终 APK 内 kernel SHA256 一致。未验 USB 实体手机、真实云服务、共享或生产环境。上线前须备份数据库，VIP 不能反推历史等级。
+
+## Web 方案 C（2026-12-14，#130 / #107 / #116）
+
+从 `98c4cbdeddd324c5d70fb536809fb9a1db647330` 开发，仅新增 V65，未改移动端或历史迁移。Windows 本地使用隔离 PostgreSQL 16、Redis、Neo4j 和合成账号，不操作原展示库。证据位于 Git 忽略的 `output/web-redesign-*.log` 和 `output/web-redesign/`，不上传凭据与运行数据。
+
+- 后端：Java 21，`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1` 最终退出 0，705 项中 702 通过、0 失败、0 错误、3 跳过（真实 OSS 2、节假日 1），迁移至 V65 并成功打包，见 `web-redesign-backend-last.log`。修复了回归中发现的客户参与附件清理误判、无直属上级时已指派后备审核人无法处理的问题；补验已失权或已恢复直属上级时拒绝后备审核。另用打包 JAR 的 `PropertiesLauncher` 在受限 JVM 对合成 DOCX 独立执行预检与解析，段落、表格、后续段落顺序正确。
+- Web：`npm.cmd ci`、`npm.cmd run build`、`npm.cmd run test:e2e:crm` 退出 0，旧 CRM 深链跳转 3 项通过。`npm.cmd run test:e2e -- --workers=1` 退出 0，1440/390 两个视口合计 96 通过、2 个独立草稿环境用例条件跳过。Windows 测试进程退出等待时仅清理本次已跑完用例的浏览器与临时 Vite。覆盖五项菜单、检索键盘操作、减弱动效、合同空态与审核、组织树/列表、档案职责、PDF/图片/DOCX 预览、切换释放 Blob、失权清空和文件名。截图见 `amount-*`、`import-*`、`intake-*`、`archive-*`。
+- 其中 4 项 `@feedback-live` 在本机前端经代理调用隔离 JAR：两笔合计 150 元，另三行未匹配/缺单号/负金额跳过；同文件重传新增 0 笔；追加 155 和 8.55 元后刷新仍为超额 13.55 元、明细两笔。另验活动钻取、员工草稿编辑回读和下载、普通员工拒绝。见 `web-redesign-admin-final.log`、`live-amount-*`、`live-import-*`。
+- 合同集成使用独立 JVM 沙箱、内存对象存储与 OCR/DeepSeek HTTP 替身。两图、PDF、DOCX、小票同批，四份有效且原文互不混入，一份忽略；已验证冲突回滚、同键重试、已有员工关联、新建员工、原件回读、跨公司和无权拒绝、无有效结果、OCR 故障、宏/加密拦截及 `.doc` 415。手工复验真实服务仍须按[部署配置](ai-work-assistant-deployment.md)接入测试私有 OSS 和模型，使用合成合同核验原件归档和三份混合文件全链路小于 25 秒；未在生产执行。
+- 离线 OCR 单独实测：构建预置模型镜像后，以只读方式挂载调整线程数及排队逻辑后的 `app.py`、`contract.py`，Docker 禁网、2 核、2 GiB、只读根目录。容器内 `TestClient` 并发提交三张不同姓名的合成中文合同图片，分别在 5.70、8.48、10.79 秒返回 200，姓名、坐标与置信度校验通过；普通识别 200、坏图 422，退出 0。见 `web-redesign-ocr-concurrent.log`。此计时不含上传、模型抽取与归档，不替代真实混合文件联验。
+- 规范与配置：`openspec.cmd validate --all --strict` 54/54 通过；后端和 OCR 的 `docker-compose config --quiet`、`python -m compileall -q deploy/ocr` 通过。生成的 `server/target/openapi.json` 与 `docs/openapi.json` 结构一致。Web 构建产物与本批普通日志的常见 DeepSeek/OSS 明文密钥模式扫描未命中，此项仅覆盖已扫描文件与模式。
+- 移动兼容：`flutter analyze --no-pub` 无问题，按 CI 分组执行 `flutter test --no-pub`，HTTP `USE_MOCK=false` 116 通过，Mock `USE_MOCK=true` 487 通过、4 条件跳过。Terraform `fmt -check -recursive`、隔离 `init -backend=false -input=false -lockfile=readonly` 和 `validate` 通过。
+
 ## Web 反馈、导航与员工文件（2026-12-11，#101 / #105 / #130）
 
 基于 `4f724d7c0c4f8ba5041b921a6ecb15849d928459` 开发；提交前合入 main `d53df828b3d2a2903b33f7cbad65804e96b217b4` 的审批待分派查询修复，无文本冲突。范围包括《前端修改建议》的活动记录钻取、抽屉、获客渠道、权益金额展示和姓名校验，以及公司事项默认页、六项导航、底部账户菜单、员工汇报树、人员文件浏览/Word/打印。手机端 `mobile/` 无改动；后端补可选活动/员工筛选、共享注册校验及管理员本公司客户全量读取，无数据库迁移或资料字段新增。接口用途与权限见[接口对齐清单](backend-interface.md#web-页面接口对齐前端修改建议)。
@@ -17,6 +103,69 @@
 - 已用本机 Microsoft Word 只读打开档案、合成草稿及真实接口导出的草稿，导出PDF并逐页检查，档案样例单页无裁切；按用户后续要求补全基本条款及演示工资/期限后的合同样例重新渲染为2页，已逐页检查正文、页码和完整签署区；已检查员工树、文件页、账户入口的桌面和窄屏截图。结构与内容预览不代表劳动合同已签署或具有完备法律条款。
 - `openspec.cmd validate --all --strict` 54项通过；`git diff --check` 无空白错误。证据位于忽略目录 `output/frontend-feedback/`：`backend-integration.log`、`build-final.log`、`admin-final.log`、`employee-final.log`、`crm-final.log`、`web-live.log`、`live-run.log`、`openspec-final.log`；`tree-*`、`files-*`、`profile-word-*`、`contract-word-*`、`live-contract-word-*` 为样例截图/渲染。
 - 限制：未部署线上或核对生产库实际资料，未使用真实私有附件、实体打印机；原有独立真实场景（商城完整导入、HR单独草稿、CRM审批等）仍按环境条件跳过，不将本批2项真实链路外推为全部线上验收。未执行全仓后端/Flutter回归。历史异常姓名仅保留标记，不自动改名或清理。本次交付排除个人 `.idea/`、指标文件及 `output/` 中的配置、凭据、运行数据和截图；这些本地产物保留原位。
+
+## 二期剩余项修复与本地验收（2026-12-11，Issue #130）
+
+选人入口补齐（基于`c29f721`）：移动端“分享资料→选择同事”此前为独立平铺列表，现已接入同一组织树；网页CRM共用PeoplePicker同步覆盖客户负责人、服务团队与逐项授权。Flutter CRM分析及流程22/22、Web构建及CRM Playwright14项通过/1项真实HTTP未配置跳过，均退出0；未修改后端、账号或业务数据。证据`output/phase2-fixes/colleague-tree-*`，实际分享入口的合成夹具截图为`colleague-tree/share-colleagues-organization-tree-390.png`，核对树展开、多选、原授权不覆盖及冲突后已选保留。此补齐不代表云端或真机验收。
+
+员工选择体验增量（基于`54da8a3`）：手机客户/线下业务负责人及参与员工复用现有组织树；网页合同归属员工、后备审核人改用部门→团队→员工，支持组织搜索及保留已选。员工列表补齐部门/团队ID与名称，不改数据权限，不新增数据库迁移。隔离后端Delivery/HrContract/AdminConsole 39/39、Web构建及hr/console Playwright 64/64、Flutter CRM分析与两组流程22/22均退出0；证据`output/phase2-fixes/tree-*`。原Flutter两项旧平铺点击步骤已适配为展开树后选择并复验通过；网页测试关闭5177临时服务时卡住，经只清理测试服务后正常退出0。安全覆盖跨公司/停用/待确认候选过滤，易用性覆盖组织展开、组织搜索和搜索后保留多选；未重做APK或云端验收。
+
+对照用户提供的二期方案与《测试结果与规划差异》，跳过已签收的A01/A02云端页面操作、已测文件边界和登录必填；本次修复涉及的模块另作回归。用户已将范围限定为仓库代码，云端部署由其他人员负责。修复基于用户推送的`68dce9a6388823b7dabb58f335af377a9b4e09e7`继续；原表单、锁文件及认证测试已在该WIP基线中保留。本节不把原云端账号权限阻塞写成已解除。
+
+| 项目 | 当前代码与验收边界 |
+| --- | --- |
+| D02 会员等级 | Web等级列已移除；移动旧会员仅回读，移除等级及绑定/编辑入口。保留来源快照和旧接口兼容，不删旧数据。 |
+| D04 联合登记 | 手机接入参与+可选消费的单次提交，正数金额/数量、上传失败重试及同内容同键重试通过；真库验证80扣12.50余67.50、余额不足整体回滚、同键不重复扣款、失权重放拒绝。 |
+| D05 修改与回读 | 普通员工从客户详情回读本人参与记录，提交PARTICIPATION_UPDATE后原值不变；按客户服务团队批准、失权拒绝及记录中的待审/撤回入口通过。不把旧交付独立审批冒充客户正文审核。 |
+| D06 参与详情与附件 | V62保存地点/实际结果/专用附件；验证失败整笔回滚、文件不得跨公司或跨业务复用、原上传者撤权拒绝及清理保护；手机表单和本人参与过滤已验证。 |
+| D07 合同 | V64同版DOCX/PDF持久生成、存储失败显式重试、状态完整性校验、签署附件人工确认、已签不可覆盖、终止留版本及新建修订通过。已核对中文PDF渲染，输出位于`output/contract-rendering/`；生成不是签署。 |
+| D08 后备审核 | V63显式配置、配置版本与原因、普通ADMIN不自动具业务资格、自审/跨公司拒绝、恢复原待分派申请通过。客户/成员/交付专用路由保留，配置不授予额外业务写权限。 |
+| D01及外部验收 | 指定管理账号的严格判定未放宽；云端账号映射、生产私有OSS、实体机及锁屏通知未在本轮验收。D03信息结构收敛仍为单独的体验建议，本轮未重构主导航。 |
+
+本机Windows，Docker29.8.2、隔离PostgreSQL16.15/Redis/Neo4j、Maven3.9.9/Java21镜像及`D:/flutter`。证据均在Git忽略的`output/phase2-fixes/`；全程未连接云端业务库或签署真实合同。
+
+| 命令与结果 | 证据和限制 |
+| --- | --- |
+| `scripts/test-backend.ps1 -DockerMaven -Tests CommerceIntegrationTest,CustomerIntegrationTest,DeliveryIntegrationTest,HrContractIntegrationTest,ContractDraftMigrationTest,ContractLifecycleIntegrationTest,ContractLifecycleTest,ReviewIntegrationTest,OssStorageIntegrationTest`：退出0，82项通过、无跳过 | `backend-final.log`。后续参与回读/待审增量另跑Customer/Delivery/Commerce专项47/47，退出0，见`participation-final.log`；不是82+47个独立用例。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests ContractLifecycleIntegrationTest`：退出0，3/3 | `openapi-check.log`；导出并核对运行时OpenAPI新路径及PARTICIPATION_UPDATE说明。静态快照只同步相关差异，未无关重排旧接口。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests ContractDraftMigrationTest`：退出0，1/1 | `migration-final.log`；V57→58补缺及含历史合同、草稿和参与数据的V61→64升级，原附件/日期/正文保持，升级后启用员工仍建草稿。 |
+| Web `npm.cmd run build`；`npx.cmd playwright test --config playwright.admin.config.ts hr.spec.ts console.spec.ts activities.spec.ts --workers=2`：均退出0，70/70 | `web-build-final.log`、`web-final.log`，1440px/390px，包含生成失败重试、待签/签署区分及后备配置。页面HTTP使用契约夹具，非云端UI签收。 |
+| Flutter CRM分析退出0；`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart test/crm_release_entry_test.dart`：退出0，22/22 | `flutter-analyze-final.log`、`flutter-final.log`，含上传重试、参与回读/提审/撤回及旧会员只读；这是客户端契约夹具。 |
+| `openspec.cmd validate --all --strict`：退出0，54/54；`git diff --check`：退出0 | `openspec-final.log`。保留云端、正式OSS和Android设备/打包的未完成任务，不归档全部change。 |
+| 非Mock Android调试APK构建：退出1，未生成本轮APK | `android-build.log`：Gradle下载PKIX证书链错误；仅对进程使用Windows现有信任库重试仍失败，见`android-build-system-trust.log`。未关闭TLS验证或修改系统信任设置，不把Dart测试通过当作Android打包通过。 |
+
+安全/隐私证据包括实时客户范围、附件失权和指定管理账号；可靠性证据包括联合事务、幂等、失败重试及不可变合同历史。合同对象存储使用显式端口替身，OSS专项使用本机测试端口，不代表生产供应商已验收。早期失败（新测试状态码、夹具清理和标签匹配）保留在`backend-complete.log`、`web-tests.log`，修正后以上述复验为准；原型、任务勾选和历史通过不能替代外部环境验收。
+
+### C 员工手机链路核对（2026-12-11，真机手册 C01–C09）
+
+用户提供的《二期业务链：四人真机测试手册》要求 C 用真实 Android 手机完成 C01–C09。本批没有测试环境卡、非 Mock APK 和真机，按用户确认的口径改为“代码 + 自动化用例”核对；下表只证明当前工作树与隔离夹具，真机页面、跨端截图、锁屏通知和正式测试账号仍记为未执行，不计为真机通过。
+
+| 用例 | 核对结论（代码与隔离用例） | 证据 | 真机步骤 |
+| --- | --- | --- | --- |
+| C01 名称发现与申请 | 名称目录只回读名称与客户编号；读取申请按范围勾选、原因必填，未选范围或无原因时按钮不可提交且服务端返回400；获批前工作列表不含未分享客户，员工档案区没有直接编辑入口。 | `crm_sharing_test.dart`“名称目录独立申请只读…”“读取申请未选范围或未填原因不能提交…”；`CustomerIntegrationTest.readRequestUsesDelegableRangeAndNeverGrantsWrites` | 未执行 |
+| C02 跟进与图片 | 表单含跟进方式、本次跟进、内容、下次跟进时间和图片；上传完成前不可提交，上传失败可重试且重试沿用同一幂等键，返回后列表新增一条并可打开图片或下载附件；服务端覆盖 PNG 上传、幂等、回读和他人越权读取404。 | `crm_sharing_test.dart`“员工只读已分享字段，跟进上传失败可重试…”；`CustomerIntegrationTest.c02EmployeePngFollowupIsIdempotentAndCanBeReadBackWithoutLeakingIt` | 未执行 |
+| C03 修改资料 | 只提交本人获授的字段并附原因；提交后正式档案仍为旧值，本人自审403，驳回原因必填且旧值不变，第二次通过后回读`qa_new`并能对应同一申请。 | `crm_sharing_test.dart`“员工只提交授权字段并可撤回…”“员工核对授权投影后…”；`CustomerIntegrationTest.c03RejectedWechatStaysOldThenSecondApprovalChangesOnlyRequestedField` | 未执行 |
+| C04 扣款边界 | 未授`collection:memberDebit`时不显示登记入口；0与三位小数由客户端拦截，80.01由服务端409；失败后余额与已用不变、无成功消费；非会员客户即使被授扣款范围也返回404，不建账户或流水。 | `crm_sharing_test.dart`“会员期限结束，消费权限…扣款重试不换键”；`CommerceIntegrationTest.c04c05ExactAcceptanceAmountsRejectInvalidDebitsAndReverseOnlyOnce` | 未执行 |
+| C05 正常扣款 | 12.50记一笔，总额100.00、已用32.50、余额67.50；同键并发只记一笔；空原因冲正400，冲正后回到100/20/80且重复冲正409。 | 同上，冲正部分同时对应A05 | 未执行 |
+| C06 不先建活动 | 客户详情可先登记线下业务、无需预建活动；员工“我的 → 线下活动”按`employeeId=本人`只读回读标题、客户、日期与状态，详情展示负责人和参与员工，不出现登记或修改入口。 | `crm_release_entry_test.dart`“客户业务可先登记，无需预建活动”；`crm_sharing_test.dart`“我的线下活动只回读…” | 未执行 |
+| C07 事后关联 | C侧只读回读同一参与记录（客户端用例）；网页端活动名单按客户/员工分组、关联冲突清除过期选择由`activities.spec.ts`覆盖，本轮已重跑。 | `crm_sharing_test.dart`“我的线下活动只回读…”；`web/tests/admin/activities.spec.ts`“名单按客户和员工分组…” | 未执行 |
+| C08 旧交付状态审核 | 结束活动/确认交付的状态流转与独立审核路由由后端`DeliveryIntegrationTest`、`ReviewIntegrationTest`及网页“分派审核人只看差异、驳回须填原因”覆盖；申请与审核由B/D操作，真机未执行。 | `DeliveryIntegrationTest`9/9、`ReviewIntegrationTest`9/9；`crm/customer-workspace.spec.ts`“分派的客户审核人…” | 未执行 |
+| C09 参与与扣款同笔提交 | 员工登记参与不勾消费只增事实；勾消费超余额时参与与流水整笔回滚；合法金额时各一条并关联，同键重试不重复扣款；修改已存参与内容走客户审核，自审403、独立审核通过后更新且不重复扣款。 | `crm_sharing_test.dart`“员工参与与扣款联合提交…”“参与附件失败可重试…申请修改和撤回”；`CommerceIntegrationTest.participationAndDebitCommitTogetherAndReplayDoesNotChargeTwice` | 未执行 |
+
+本轮发现与处理：
+
+- C09原子用例此前漏掉`PUT /customers/{id}/service-team`与`POST /customers/{id}/change-requests`的`Idempotency-Key`，服务端按缺失必填头返回400；接口与Web都要求并携带该键，属用例缺陷，补齐头部后通过，产品代码未改。
+- C04补充非会员扣款断言（404，且无账户/流水）；C01补充“未选范围或未填原因不可提交”的客户端断言；C06补充员工“我的 → 线下活动”只读回读与详情人员字段断言。
+- C02、C03的后端用例为本批新增，覆盖PNG跟进与驳回后旧值、二次通过；C04/C05按手册金额（100/20/80、12.50、80.01、0、三位小数）补齐。
+
+| 命令与结果 | 证据和限制 |
+| --- | --- |
+| Flutter CRM分析退出0；`flutter test --no-pub --dart-define=USE_MOCK=false test/crm_sharing_test.dart test/crm_release_entry_test.dart`：退出0，24/24（分享20、入口4） | `c-accept/c-final-analyze.log`、`c-accept/c-final-flutter.log`；HTTP契约夹具，不是真机。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests CustomerIntegrationTest,CommerceIntegrationTest`：退出0，42/42（Customer 24、Commerce 18） | `c-accept/c-backend4.log`；隔离PostgreSQL/Redis，全为合成数据。前两次失败均因用例漏幂等键，见`c-backend3.log`，修正后以本次为准。 |
+| `scripts/test-backend.ps1 -DockerMaven -Tests DeliveryIntegrationTest,ReviewIntegrationTest`：退出0，18/18（各9） | `c-accept/c-backend-delivery.log`；覆盖活动结束/交付状态、审核分派与驳回。 |
+| Web `npm.cmd run build`：退出0；`playwright test --config playwright.crm.config.ts --workers=2`：退出0，14通过、1跳过 | `c-accept/c-web-build.log`、`c-accept/c-web-crm.log`；跳过项为`@crm-live`真实HTTP用例，需已配置后端。 |
+| Web `playwright test --config playwright.admin.config.ts activities.spec.ts commerce.spec.ts --workers=2`：退出0，22通过、4跳过（1440px/390px） | `c-accept/c-web-admin.log`；跳过项为`@member-sheet-live`、`@commerce-live`真实服务用例。 |
+| 未执行：非Mock APK构建与安装、真机登录与截图、锁屏推送、C07/C08的B/D真机操作 | 无测试环境卡、APK与设备；Android打包仍受既有Gradle证书链问题阻塞（见上表），不以Dart或夹具通过代替。 |
 
 ## 客户授权与审核修订（2026-12-06，Issue #130）
 
@@ -86,6 +235,20 @@ V60 外部逐笔补记：同一隔离环境下上述四个后端测试类 43/43 
 | `openspec.cmd validate --all --strict`；`git diff --check` | 均退出 0，OpenSpec 54 项通过。见 `output/acceptance-20261202/openspec.log`。 |
 
 非功能证据：访问安全由真实隔离后端测试验证隐藏字段不能搜索/筛选/导出、跨公司拒绝、审核差异裁剪（含联系人变更）和撤权后附件拒绝；可靠性由旧库升级、幂等重放、审批版本冲突与订单确认二次校验覆盖；窄屏可用性由 320/390px 浏览器布局、焦点和截图检查覆盖。Android 真机与正式通知通道、正式岗位与供应商实际文件样本以及大数据量性能指标仍待外部签收。
+
+## 合同生命周期与非 CRM 后备审批（2026-12-11，Issue #130）
+
+2026-12-17 本地复核（仅 `pandora-local` 演示公司）：`scripts/test-backend.ps1 -Tests 'SignedOriginalIntegrationTest,AdminConsoleIntegrationTest,ContractIntakeIntegrationTest,ContractLifecycleIntegrationTest,HrContractIntegrationTest,OrganizationIntegrationTest'` 在隔离数据容器通过 55 项；Web `npm run build` 通过，`contracts-v4.spec.ts`、`workbench.spec.ts` 和 `login.spec.ts` 共 22 项桌面和移动端模拟接口测试通过。核对历史筛选、当时的恢复启用材料校验、待确认用户的管理员查看及同版本下载。恢复规则现已由 #168 的账号启停验证替代。真实本机页面已验证会员侧栏金额与历史表、员工档案切换、待确认人员的草稿下载、3 份未签草稿、待归档空态及 9 页劳动合同翻页和专注阅读。转待签、选择待归档合同与上传签署件的前端测试为模拟接口，没有向日常库提交签署操作。数据库回读 23 人文件，20 份归档样本、3 份草稿，状态和入职日期未变；以上均不证明真实签署。日志见 `output/pandora-shad/contracts-v2/` 及其 `supplement/` 子目录，本地测试文件不提交。
+
+
+本批在 `main@d53df82`（PR #145 合并后）的 `feature/130-d06-closure` 上实现 V62/V63。环境为 Windows、Java 21、隔离 Docker PostgreSQL 16/Redis 7/Neo4j，空库迁移成功到 V63；证据位于忽略目录 `output/phase2-d/`。
+
+- `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests 'ContractLifecycleIntegrationTest,ContractGenerationFailureIntegrationTest,ReviewFallbackIntegrationTest'`：退出 0，6 项通过（合同状态机/归档/终止/提醒 2、生成失败重试 1、后备配置/自审/恢复 3）。见 `P2-1211-D06-newtests.log`。
+- 受影响回归 `ContractDraftMigrationTest,HrContractIntegrationTest,ReviewIntegrationTest,MultiFounderReviewIntegrationTest,ReviewPolicyTest,BackendIntegrationTest`：更新异常文案断言后 `BackendIntegrationTest` 18/18 通过，其余 5 类 0 失败；首轮 51 项中仅该文案断言失败。见 `P2-1211-D06-regression.log`、`P2-1211-D06-backend-fixed.log`。
+- 全量 `scripts/test-backend.ps1`：689 项通过 686、跳过 3、失败 0、错误 0，退出 0，构建与打包成功。为适配隔离 PostgreSQL 连接上限，测试上下文 Hikari 连接池限制为 6；此前默认连接池在完整套件中耗尽连接，已记录为环境问题并以该限制复跑通过。见 `P2-1211-D06-backend-full4.log`。
+- `web npm.cmd run build`（vue-tsc + Vite）退出 0；`openspec.cmd validate --all --strict` 54 项通过。
+- D01 手机端审批界面已在 Android Pixel 8（API 35）模拟器 + 隔离 annual-2026 真实后端复测：D 查看申请人/字段 Diff、空理由拦截、填写理由驳回、C 回读理由、D 自提自动转创始人 B 且禁止自审均通过；截图与 HTTP 证据见 `output/phase2-d/P2-1211-D01-mobile-screen*.png`、`P2-1211-D1-D01-mobile-http.json`。模拟器不等同正式设备签收。
+- 未执行/外部阻塞：真实私有 OSS 的合同生成文件归档下载、浏览器完整签署链路、Android 真机厂商推送后台/锁屏、正式岗位样本。不得以本批 API 或模拟器测试替代这些签收项。
 
 ## 二期商城文件导入与经营概览（2026-11-25，Issue #107）
 

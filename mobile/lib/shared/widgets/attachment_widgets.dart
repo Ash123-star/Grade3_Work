@@ -7,7 +7,9 @@ import 'package:pandora_mobile/core/errors/api_failure.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/attachments.dart';
 import 'package:pandora_mobile/data/repositories/ai_work_repository.dart';
-import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
+import 'package:pandora_mobile/shared/paper/paper.dart';
+import 'package:pandora_mobile/shared/widgets/paper_layout.dart'
+    show BottomActions;
 import 'package:pandora_mobile/shared/widgets.dart';
 
 typedef AttachmentPicker =
@@ -73,9 +75,10 @@ class AttachmentEditor extends ConsumerStatefulWidget {
     this.avatar = false,
     this.enabled = true,
     this.aiWork = false,
+    this.task = false,
   });
   final ValueChanged<AttachmentSelection> onChanged;
-  final bool avatar, enabled, aiWork;
+  final bool avatar, enabled, aiWork, task;
   @override
   ConsumerState<AttachmentEditor> createState() => _AttachmentEditorState();
 }
@@ -252,65 +255,92 @@ class _AttachmentEditorState extends ConsumerState<AttachmentEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        OutlinedButton.icon(
-          onPressed: !widget.enabled || picking || !authorized || denied
-              ? null
-              : choose,
-          icon: const Icon(Icons.attach_file),
-          label: Text(
-            picking
-                ? '正在上传…'
-                : widget.avatar
-                ? '选择并上传新头像'
-                : '选择并上传附件',
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          widget.avatar
-              ? 'PNG、JPEG或WebP，最大10MB。保存资料后更换头像。'
-              : '每个文件最大10MB。上传完成后随任务提交；移除不提交该文件。',
-        ),
-        for (final e in entries)
-          PaperSurface(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        if (widget.task)
+          PaperTap(
+            onTap: !widget.enabled || picking || !authorized || denied
+                ? null
+                : choose,
+            fill: Colors.white,
+            border: PaperTokens.edge,
+            height: 50,
+            radius: 16,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            child: Wrap(
+              runAlignment: WrapAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
               children: [
-                Text(
-                  e.uploaded?.name ?? safeAttachmentName(e.file.name),
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  '${(e.file.bytes.length / 1024).toStringAsFixed(1)} KB · ${e.uploaded != null
-                      ? '已上传，等待表单提交'
-                      : e.sending
-                      ? '上传中'
-                      : '上传未完成'}',
-                ),
-                if (e.sending) SunnyProgressBar(value: e.progress ?? 0),
-                if (e.error != null)
-                  Text(
-                    '上传失败：${e.error}',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                Wrap(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (e.error != null)
-                      TextButton(
-                        onPressed: widget.enabled && !e.sending
-                            ? () => upload(e)
-                            : null,
-                        child: const Text('重试上传'),
+                    if (picking)
+                      const PaperSpinner()
+                    else
+                      const Icon(Icons.attach_file_rounded, size: 18),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        picking ? '上传中…' : '添加附件',
+                        style: PaperTokens.text(14, true),
                       ),
-                    TextButton(
-                      onPressed: widget.enabled ? () => remove(e) : null,
-                      child: Text(e.sending ? '取消上传并移除' : '移除'),
                     ),
                   ],
                 ),
+                Text(
+                  '单个 ≤ ${maximumAttachmentBytes ~/ (1024 * 1024)} MB',
+                  style: PaperTokens.text(12, false, PaperTokens.muted),
+                ),
               ],
+            ),
+          )
+        else ...[
+          OutlinedButton.icon(
+            onPressed: !widget.enabled || picking || !authorized || denied
+                ? null
+                : choose,
+            icon: const Icon(Icons.attach_file),
+            label: Text(
+              picking
+                  ? '正在上传…'
+                  : widget.avatar
+                  ? '选择并上传新头像'
+                  : '选择并上传附件',
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            widget.avatar
+                ? 'PNG、JPEG或WebP，最大10MB。保存资料后更换头像。'
+                : '每个文件最大10MB。上传完成后随任务提交；移除不提交该文件。',
+          ),
+        ],
+        for (final e in entries)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: PaperAttachment(
+              e.uploaded?.name ?? safeAttachmentName(e.file.name),
+              status:
+                  '${(e.file.bytes.length / 1024).toStringAsFixed(1)} KB · ${e.uploaded != null
+                      ? widget.task
+                            ? '已上传'
+                            : '已上传，等待表单提交'
+                      : e.sending
+                      ? '上传中'
+                      : '上传未完成'}',
+              preview: e.sending
+                  ? PaperProgress(e.progress ?? 0)
+                  : e.error == null
+                  ? null
+                  : Text(
+                      '上传失败：${e.error}',
+                      style: PaperTokens.text(14, false, PaperTokens.red),
+                    ),
+              retry: e.error != null && widget.enabled && !e.sending
+                  ? () => upload(e)
+                  : null,
+              remove: widget.enabled ? () => remove(e) : null,
+              removeLabel: e.sending ? '取消上传并移除' : '移除',
             ),
           ),
         if (error != null)

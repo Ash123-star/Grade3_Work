@@ -120,37 +120,28 @@ Flutter 导图页 SHALL 保持公司重点、公司任务、个人重点、个�
 - **WHEN** 成员姓名或组织信息较长或用户放大文字
 - **THEN** 信息可换行且不遮挡锁标识或返回本人面板操作
 
-### Requirement: 正式感登录与注册界面
+### Requirement: 仅使用已开通账号登录
+移动端 SHALL 提供统一品牌的登录、改密与错误反馈，不提供自主注册。
 
-移动端登录和注册页面 SHALL 采用图形主视觉区、前景表单区、登录/注册模式切换、现有功能的紧凑说明区及明确主操作，使用应用暖白与暖色主题并避免无意义的大面积留白。主视觉区 SHALL 移除通用产品名/问候/说明三行标题，采用精炼的编辑式衬线艺术标题搭配现有品牌插画。视觉调整 SHALL 保持现有字段、校验、密码可见性、部门加载/失败重试、认证路由和服务端契约不变。注册 SHALL 明确仅申请创建待确认员工，并如实说明短信验证尚未接入；不得暗示已提供第三方登录、短信验证、账号找回或其他未接入能力。
-
-#### Scenario: 用户切换登录和注册模式
-- **WHEN** 用户在登录或注册页面切换认证模式
-- **THEN** 对应表单和主操作清晰显示，所有原有字段与校验行为保留
+#### Scenario: 旧注册入口
+- **WHEN** 未登录人员使用旧注册链接
+- **THEN** 不能提交注册或获取业务权限，提示联系管理员。
 
 #### Scenario: 登录页空间布局
 - **WHEN** 用户在常规手机竖屏查看认证页面
 - **THEN** 图形主视觉、衬线艺术标题、任务/日志/日历功能提示、表单和公司账号安全说明形成连续层级，避免内容聚集在屏幕顶部而下方出现无目的的大块空白
 
 #### Scenario: 品牌标题风格
-- **WHEN** 用户打开登录或注册页面
+- **WHEN** 用户打开登录页面
 - **THEN** 不显示“潘多拉工作台 / 欢迎回来 / 登录后继续处理团队工作”这组三行通用标题，艺术字保持可读且不挤压表单
-
-#### Scenario: 注册部门加载失败
-- **WHEN** 注册页面的部门列表加载失败
-- **THEN** 继续展示明确错误和重试入口，其他表单说明可读且不伪装注册成功
 
 #### Scenario: 不支持的认证方式
 - **WHEN** 服务端没有提供 Apple、Google、短信验证码或密码找回契约
 - **THEN** 页面不呈现会使用户误以为可用的对应按钮或链接
 
-#### Scenario: 注册申请提交
-- **WHEN** 用户提交有效注册申请
-- **THEN** 仍只创建待确认员工并进入待确认流程，未经服务端确认不得读取公司业务数据；界面不声称短信验证已完成
-
 ### Requirement: Warm interactive colors and month record placement
 
-Mobile interactive controls SHALL use the approved orange/warm palette instead of green, while semantic success indicators MAY remain green. Month-view record bars SHALL be positioned slightly below their current top-aligned position and the final visible bar SHALL remain above the vertical midpoint of each date cell. The registration entry SHALL use bold warm-colored text. The “我的” work-list entries SHALL render their existing cartoon PNG icons.
+Mobile interactive controls SHALL use the shared cream-yellow brand palette, while semantic success indicators MAY remain green. Month-view record bars SHALL be positioned slightly below their current top-aligned position and the final visible bar SHALL remain above the vertical midpoint of each date cell. The “我的” work-list entries SHALL render their existing cartoon PNG icons.
 
 #### Scenario: Interactive controls
 - **WHEN** a user sees a primary action, text action, selected control, or calendar navigation action

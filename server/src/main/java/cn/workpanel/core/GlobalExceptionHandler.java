@@ -20,6 +20,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(404).body(body("NOT_FOUND", "接口不存在", r));
     }
 
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<?> unsupported(Exception e,HttpServletRequest request){
+        return ResponseEntity.status(405).body(body("METHOD_NOT_ALLOWED","此接口不支持该请求方式",request));
+    }
+
     @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
     public void disconnected() {
         /* 客户端断开 SSE 后响应已不可写，不尝试再写 JSON 错误。 */

@@ -48,7 +48,7 @@ public class CustomerTransferController {
      * 全部筛选结果最多2000行，超限/参数错误400；无权限403。只读，无版本/幂等参数。
      */
     @Operation(summary="按客户目录筛选导出",description="ACTIVE且已改密；未授权字段留空。最多2000行，xlsx或csv。",
-        parameters={@Parameter(name="tier",in=ParameterIn.QUERY,schema=@Schema(type="string")),
+        parameters={
             @Parameter(name="lifecycleStage",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="source",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="tag",in=ParameterIn.QUERY,schema=@Schema(type="string")),
@@ -57,7 +57,7 @@ public class CustomerTransferController {
             @Parameter(name="silentDays",in=ParameterIn.QUERY,description="未跟进天数",schema=@Schema(type="integer",minimum="1",maximum="9999")),
             @Parameter(name="sort",in=ParameterIn.QUERY,schema=@Schema(type="string",allowableValues={"updatedAt","lastFollowUpAt"}))})
     @GetMapping("/export") public ResponseEntity<byte[]> export(HttpServletRequest r,@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="") String kind,@RequestParam(defaultValue="xlsx") String format){
-        CustomerController.query(r,"search","kind","format","tier","lifecycleStage","source","tag","ownerId","status","silentDays","sort");
+        CustomerController.query(r,"search","kind","format","lifecycleStage","source","tag","ownerId","status","silentDays","sort");
         return download(service.export(Actor.current(r),search,kind,format,CustomerController.filters(r)));
     }
 

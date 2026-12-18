@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -241,7 +242,7 @@ class _AiJobPageState extends AiProtectedState<AiJobPage> {
                       minLines: 6,
                       maxLines: 16,
                       maxLength: 20000,
-                      decoration: const InputDecoration(labelText: '分析与依据'),
+                      decoration: const PaperInput(labelText: '分析与依据'),
                       validator: (v) =>
                           v == null || v.trim().isEmpty ? '请填写分析正文' : null,
                     ),
@@ -252,7 +253,7 @@ class _AiJobPageState extends AiProtectedState<AiJobPage> {
                         maxLength: 200,
                         minLines: 1,
                         maxLines: 3,
-                        decoration: InputDecoration(labelText: '建议${i + 1}'),
+                        decoration: PaperInput(labelText: '建议${i + 1}'),
                         validator: (v) =>
                             v == null || v.trim().isEmpty ? '请填写建议' : null,
                       ),
@@ -556,7 +557,7 @@ class _AiConfirmPageState extends AiProtectedState<AiConfirmPage> {
                     controller: title,
                     enabled: !busy && successfulId == null,
                     maxLength: 200,
-                    decoration: const InputDecoration(labelText: '任务名称'),
+                    decoration: const PaperInput(labelText: '任务名称'),
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请填写任务名称' : null,
                   ),
@@ -565,19 +566,19 @@ class _AiConfirmPageState extends AiProtectedState<AiConfirmPage> {
                     enabled: !busy && successfulId == null,
                     minLines: 4,
                     maxLines: 10,
-                    decoration: const InputDecoration(labelText: '任务内容与验收要求'),
+                    decoration: const PaperInput(labelText: '任务内容与验收要求'),
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: group,
                     enabled: !busy && successfulId == null,
-                    decoration: const InputDecoration(labelText: '所属分组'),
+                    decoration: const PaperInput(labelText: '所属分组'),
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: progress,
                     enabled: !busy && successfulId == null,
-                    decoration: const InputDecoration(labelText: '进度备注（文字说明）'),
+                    decoration: const PaperInput(labelText: '进度备注（文字说明）'),
                   ),
                   const SizedBox(height: 16),
                   OutlinedButton.icon(

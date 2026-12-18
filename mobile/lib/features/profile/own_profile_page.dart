@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'package:pandora_mobile/shared/assets/curated_assets.dart';
 import 'package:pandora_mobile/shared/assets/generated_assets.dart';
@@ -339,13 +340,7 @@ class _OwnProfilePageState extends ConsumerState<OwnProfilePage> {
             null,
           ),
           ('年龄', 'birthday', value.fields['age'] ?? '未录入', null, null),
-          (
-            '身份证号',
-            'person',
-            value.fields['idCardMasked'] ?? '未录入',
-            null,
-            null,
-          ),
+          ('身份证号', 'person', value.fields['idCardMasked'] ?? '未录入', null, null),
           (
             '入职日期',
             'employment',
@@ -428,7 +423,7 @@ class _OwnProfilePageState extends ConsumerState<OwnProfilePage> {
                   minLines: 2,
                   maxLines: 5,
                   maxLength: 500,
-                  decoration: const InputDecoration(hintText: '介绍你的工作方向与经历'),
+                  decoration: const PaperInput(hintText: '介绍你的工作方向与经历'),
                 )
               else
                 Text(
@@ -473,9 +468,7 @@ class _OwnProfilePageState extends ConsumerState<OwnProfilePage> {
                               PremiumDropdownField<String>(
                                 key: ValueKey('gender:$accountId'),
                                 initialValue: gender,
-                                decoration: const InputDecoration(
-                                  labelText: '性别',
-                                ),
+                                decoration: const PaperInput(labelText: '性别'),
                                 items: const [
                                   DropdownMenuItem(
                                     value: '',
@@ -501,7 +494,7 @@ class _OwnProfilePageState extends ConsumerState<OwnProfilePage> {
                                 controller: entries[i].$4,
                                 keyboardType: entries[i].$5,
                                 enabled: !saving,
-                                decoration: InputDecoration(
+                                decoration: PaperInput(
                                   hintText: '未提供',
                                   labelText: entries[i].$1,
                                   floatingLabelBehavior:

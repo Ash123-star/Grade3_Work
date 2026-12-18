@@ -1,4 +1,5 @@
 export 'package:pandora_mobile/features/calendar/calendar_content.dart';
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -45,7 +46,7 @@ class _AiGraphState extends ConsumerState<AiGraph> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
-                  decoration: const InputDecoration(
+                  decoration: const PaperInput(
                     hintText: '搜索建议节点',
                     prefixIcon: Icon(Icons.search),
                   ),
@@ -241,7 +242,7 @@ class _HelpPageState extends State<HelpPage> {
           ),
           TextField(
             controller: searchController,
-            decoration: const InputDecoration(
+            decoration: const PaperInput(
               hintText: '搜索使用说明',
               prefixIcon: Icon(Icons.search),
             ),

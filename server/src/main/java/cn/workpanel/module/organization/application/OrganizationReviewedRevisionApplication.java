@@ -20,7 +20,7 @@ public class OrganizationReviewedRevisionApplication implements ReviewedRevision
     private final Db db;
 
     public OrganizationReviewedRevisionApplication(Db db) { this.db=db;  }
-    public Set<String> kinds() { return Set.of("POLICY","MEMBERSHIP","REVIEWER","USER","DEPARTMENT","TEAM"); }
+    public Set<String> kinds() { return Set.of("POLICY","REVIEWER","USER","DEPARTMENT","TEAM"); }
     @Transactional(propagation=Propagation.MANDATORY)
     public void apply(String kind,ActorContext applicantContext,ActorContext approverContext,String target,int v,Map<String,Object> c,String reason) {
         Actor applicant=ReviewActors.actor(applicantContext),approver=ReviewActors.actor(approverContext);
@@ -31,15 +31,14 @@ public class OrganizationReviewedRevisionApplication implements ReviewedRevision
                 var next=cn.workpanel.module.aiwork.domain.AuthorizationPolicy.from(c);var previous=cn.workpanel.module.aiwork.domain.AuthorizationPolicy.from(db.read(old.get("review_policy")));
                 Db.conflict(db.update("UPDATE companies SET review_policy=?::jsonb,version=version+1,ai_authorization_revision=ai_authorization_revision+? WHERE id=? AND version=?",db.write(c),next.equals(previous)?0:1,approver.company(),v));
             }
-            case "MEMBERSHIP" -> {
-                db.one("SELECT id FROM departments WHERE id=? AND company_id=?",Db.required(c,"departmentId"),approver.company());
-                java.time.LocalDate effectiveDate=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
-                Db.conflict(db.update("UPDATE users SET status='ACTIVE',department_id=?,employment_start_date=COALESCE(employment_start_date,?::date),version=version+1 WHERE id=? AND company_id=? AND status='PENDING' AND version=?",c.get("departmentId"),effectiveDate,target,approver.company(),v));
-            }
             case "REVIEWER" -> Db.conflict(db.update("UPDATE users SET company_reviewer=true,version=version+1 WHERE id=? AND company_id=? AND status='ACTIVE' AND version=?",target,approver.company(),v));
             case "USER" -> {
                 applicant.requireAdmin(); OrganizationValidation.validateUser(db,approver.company(),target,c);
-                String previousRole=Db.str(db.one("SELECT role FROM users WHERE id=? AND company_id=? FOR UPDATE",target,approver.company()),"role");
+                var previous=db.one("SELECT role,status FROM users WHERE id=? AND company_id=? FOR UPDATE",target,approver.company());
+                if("PENDING".equals(previous.get("status")))throw ApiError.forbidden();
+                String previousRole=Db.str(previous,"role");
+                if("FOUNDER".equals(c.get("role")) && !Db.str(c,"managerId").isBlank())
+                    throw ApiError.bad("INVALID_MANAGER","创始人不能设置直属上级");
                 Db.conflict(db.update("UPDATE users SET name=?,department_id=?,team_id=?,role=?,status=?,dispatch_enabled=?,company_reviewer=?,version=version+1 WHERE id=? AND company_id=? AND version=?",Db.required(c,"name"),nullable(c,"departmentId"),nullable(c,"teamId"),Db.required(c,"role"),Db.required(c,"status"),c.get("dispatchEnabled"),c.get("companyReviewer"),target,approver.company(),v));
                 db.update("UPDATE user_roles SET role_id=? WHERE user_id=?",c.get("role"),target);
                 db.update("DELETE FROM reporting_relations WHERE employee_id=?",target); if(!Db.str(c,"managerId").isBlank()) db.update("INSERT INTO reporting_relations VALUES (?,?,?)",target,c.get("managerId"),approver.company());

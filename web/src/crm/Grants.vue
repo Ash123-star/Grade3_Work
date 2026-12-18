@@ -12,7 +12,7 @@ const emit = defineEmits<{ saved: [] }>();
 const { call, run, busy, error } = useCrm();
 const base = '/customers/' + encodeURIComponent(props.id);
 const rows = ref<Row[]>([]);
-const windows=ref<Row[]>([]),starts=ref(shanghaiInput()),ends=ref(''),reason=ref(''),delegable=ref(false);
+const windows=ref<Row[]>([]),starts=ref(shanghaiInput()),ends=ref(''),reason=ref('');
 const version=ref(props.data.expectedVersion),conflict=ref(false);
 let key=commandKey();
 const who = ref('');
@@ -34,7 +34,7 @@ const groups = computed<Record<string, Record<string, string>>>(() => ({
 }));
 
 watch(who, () => {
-  notice.value='';checked.value=[];reason.value='';delegable.value=false;starts.value=shanghaiInput();ends.value='';key=commandKey();
+  notice.value='';checked.value=[];reason.value='';starts.value=shanghaiInput();ends.value='';key=commandKey();
 });
 
 async function load() {
@@ -46,11 +46,11 @@ function save() {
   void run(async () => {
     notice.value = '';
     const body={version:version.value,recipientId:who.value,resources:checked.value,startsAt:shanghaiInstant(starts.value),
-      endsAt:shanghaiInstant(ends.value),reason:reason.value,delegable:delegable.value};
+      endsAt:shanghaiInstant(ends.value),reason:reason.value};
     if(ends.value && ends.value<=starts.value)throw new Error('结束时间必须晚于开始时间');
     try{const result=await call(base+'/sharing',body,'POST',key(body));version.value=result.version}
     catch(e){if(e instanceof RequestError && e.status===409)conflict.value=true;throw e}
-    checked.value=[];reason.value='';delegable.value=false;key=commandKey();notice.value='授权已保存';
+    checked.value=[];reason.value='';key=commandKey();notice.value='授权已保存';
     emit('saved');
     await load();
   });
@@ -80,7 +80,6 @@ function refreshConflict(){void run(async()=>{
       </fieldset>
       <label>开始时间（上海时间）<input type="datetime-local" v-model="starts" required></label>
       <label>结束时间（上海时间，留空为长期）<input type="datetime-local" v-model="ends"></label>
-      <label><input type="checkbox" v-model="delegable">允许委派读取权限</label>
       <label>共享原因<textarea v-model.trim="reason" required maxlength="500"/></label>
       <button :disabled="busy||conflict||!checked.length">保存授权</button>
       <button v-if="conflict" type="button" :disabled="busy" @click="refreshConflict">加载最新版本并核对</button>

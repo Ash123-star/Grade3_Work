@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import '../calendar/calendar_schedule.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -50,6 +51,7 @@ class FormPage extends ConsumerStatefulWidget {
 class _FormPageState extends ConsumerState<FormPage> {
   final form = GlobalKey<FormState>();
   final controllers = <String, TextEditingController>{};
+  final passwordFocus = <String, FocusNode>{};
   final visiblePasswords = <String>{};
   late final ScreenSpec spec;
   final String idem = DateTime.now().microsecondsSinceEpoch.toString();
@@ -66,7 +68,6 @@ class _FormPageState extends ConsumerState<FormPage> {
   Future<void> saveQueue = Future.value();
   String? error;
   String? selectedOwner;
-  String? selectedDepartment;
   final collaborators = <String, Record>{};
   final participants = <String, Record>{};
   List<UploadedAttachment> uploadedAttachments = [];
@@ -119,6 +120,7 @@ class _FormPageState extends ConsumerState<FormPage> {
     if (document) draftStore = ref.read(draftStoreProvider);
     for (final field in spec.fields) {
       controllers[field] = TextEditingController();
+      if (field.contains('密码')) passwordFocus[field] = FocusNode();
     }
     if (log && widget.restoreDiaryDraft) restore();
     if (widget.id != null ||
@@ -421,6 +423,9 @@ class _FormPageState extends ConsumerState<FormPage> {
     for (final c in controllers.values) {
       c.dispose();
     }
+    for (final focus in passwordFocus.values) {
+      focus.dispose();
+    }
     super.dispose();
   }
 
@@ -499,7 +504,10 @@ class _FormPageState extends ConsumerState<FormPage> {
       isScrollControlled: true,
       builder: (_) => PersonPicker(
         dispatch: ['dispatch', 'transfer', 'ai-draft'].contains(widget.kind),
-        proposal: taskProposalsEnabled && widget.kind=='dispatch' && widget.id==null,
+        proposal:
+            taskProposalsEnabled &&
+            widget.kind == 'dispatch' &&
+            widget.id == null,
         multiSelect: multiple,
         initialSelected: multiple ? participants.values.toList() : const [],
       ),
@@ -595,70 +603,72 @@ class _FormPageState extends ConsumerState<FormPage> {
     });
   }
 
-  /// 市面通用写法：必填字段在名称前加红色星号，未标注即为选填。
-  Widget _taskLabel(String label) {
-    final required = requiredField(label);
-    return Text.rich(
-      TextSpan(
-        children: [
-          if (required)
-            TextSpan(
-              text: '* ',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          TextSpan(text: label),
-        ],
-      ),
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: SunnyPalette.ink,
-      ),
-    );
-  }
-
-  Widget _taskRow(String label, Widget value, {bool topAligned = false}) =>
-      Padding(
-        key: ValueKey('dispatch-field:$label'),
-        padding: const EdgeInsets.symmetric(vertical: 8),
+  Widget _taskRow(String label, Widget value) => LayoutBuilder(
+    key: ValueKey('dispatch-field:$label'),
+    builder: (context, box) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final stacked = box.maxWidth < 312 || scale > 1.15;
+      final compact = box.maxWidth < 348;
+      final title = ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 50),
         child: Row(
-          crossAxisAlignment: topAligned
-              ? CrossAxisAlignment.start
-              : CrossAxisAlignment.center,
           children: [
             TuantuanIconTile(
-              icon: label == '任务内容'
-                  ? 'log'
-                  : label == '参与人'
-                  ? 'members'
-                  : 'task',
-              color: SunnyPalette.orange,
-              size: 38,
+              icon: switch (label) {
+                '任务内容' => 'log',
+                '参与人' => 'members',
+                '开始时间' || '截止时间' => 'calendar',
+                _ => 'task',
+              },
+              color: PaperTokens.lemon,
+              size: compact ? 30 : 34,
             ),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 72,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 38),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _taskLabel(label),
+            SizedBox(width: compact ? 6 : 8),
+            Flexible(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: label),
+                    if (requiredField(label))
+                      const TextSpan(
+                        text: '*',
+                        semanticsLabel: '必填',
+                        style: TextStyle(color: PaperTokens.red),
+                      ),
+                  ],
                 ),
+                style: PaperTokens.text(compact ? 13 : 14, true),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(child: value),
           ],
         ),
       );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [title, value],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width:
+                        (compact ? 104 : 116) + (scale - 1).clamp(0, .15) * 70,
+                    child: title,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: value),
+                ],
+              ),
+      );
+    },
+  );
 
   Widget _taskField(String label) {
     final controller = controllers[label]!;
     final icon = _taskFieldIcon(label);
-    final textStyle = const TextStyle(fontSize: 15, height: 1.45);
     if (label == '参与人') {
       return FormField<void>(
         validator: (_) => participants.isEmpty ? '至少选择一名参与人' : null,
@@ -695,6 +705,11 @@ class _FormPageState extends ConsumerState<FormPage> {
                             }),
                     ),
                   ActionChip(
+                    backgroundColor: PaperTokens.lemon,
+                    side: BorderSide.none,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     avatar: const Icon(Icons.add, size: 18),
                     label: const Text('添加'),
                     onPressed: busy
@@ -719,110 +734,87 @@ class _FormPageState extends ConsumerState<FormPage> {
                 ),
             ],
           ),
-          topAligned: true,
         ),
       );
     }
     if (label == '附件') {
       return _taskRow(
         label,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AttachmentEditor(
-              key: ValueKey('$accountId:$label'),
-              enabled: !busy && !loadingExisting && !loadFailed,
-              onChanged: (selection) {
-                if (!mounted || ref.read(sessionProvider).id != accountId) {
-                  return;
-                }
-                setState(() {
-                  uploadedAttachments = selection.files;
-                  attachmentsReady = selection.ready;
-                  controller.text = selection.files
-                      .map((f) => f.name)
-                      .join('、');
-                });
-              },
-            ),
-            if (controller.text.isNotEmpty)
-              Text(controller.text, style: const TextStyle(fontSize: 12)),
-          ],
+        AttachmentEditor(
+          key: ValueKey('$accountId:$label'),
+          task: true,
+          enabled: !busy && !loadingExisting && !loadFailed,
+          onChanged: (selection) {
+            if (!mounted || ref.read(sessionProvider).id != accountId) {
+              return;
+            }
+            setState(() {
+              uploadedAttachments = selection.files;
+              attachmentsReady = selection.ready;
+              controller.text = selection.files.map((f) => f.name).join('、');
+            });
+          },
         ),
-        topAligned: true,
       );
     }
     if (label == '开始时间' || label == '截止时间') {
       return FormField<String>(
         initialValue: controller.text,
         validator: (_) => validate(label, controller.text),
-        builder: (state) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _taskRow(
-              label,
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
+        builder: (state) => _taskRow(
+          label,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PaperTap(
+                fill: PaperTokens.soft,
+                height: 50,
+                radius: 16,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 onTap: busy ? null : () => pickTaskDate(label),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          controller.text.isEmpty ? '选择日期和时间' : controller.text,
-                          style: controller.text.isEmpty
-                              ? const TextStyle(
-                                  color: CuteTokens.muted,
-                                  fontSize: 14,
-                                )
-                              : textStyle,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        controller.text.isEmpty ? '选择日期和时间' : controller.text,
+                        style: PaperTokens.text(
+                          14,
+                          false,
+                          controller.text.isEmpty
+                              ? PaperTokens.muted
+                              : PaperTokens.ink,
                         ),
                       ),
-                      Icon(icon, size: 20, color: CuteTokens.muted),
-                    ],
-                  ),
+                    ),
+                    Icon(icon, size: 19, color: PaperTokens.muted),
+                  ],
                 ),
               ),
-            ),
-            if (state.hasError) _taskError(state.errorText!),
-          ],
+              if (state.hasError)
+                Text(
+                  state.errorText!,
+                  style: PaperTokens.text(12, false, PaperTokens.red),
+                ),
+            ],
+          ),
         ),
       );
     }
-    if (label == '标签') {
-      return _taskRow(label, _taskLabelField(controller), topAligned: true);
-    }
+    if (label == '标签') return _taskRow(label, _taskLabelField(controller));
     return _taskRow(
       label,
-      TextFormField(
+      PaperWritingField(
         controller: controller,
-        maxLines: label == '任务内容' ? 4 : 1,
-        style: textStyle,
-        decoration: InputDecoration(
-          hintText: label == '任务名称' ? '输入任务名称' : '补充任务说明',
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-        ),
+        lines: label == '任务内容' ? 3 : 1,
+        hint: label == '任务名称' ? '输入任务名称' : '补充任务说明',
         validator: (value) => validate(label, value),
         onChanged: (_) => setState(() {}),
       ),
-      topAligned: label == '任务内容',
     );
   }
-
-  Widget _taskError(String message) => Padding(
-    padding: const EdgeInsets.only(left: 88, top: 2),
-    child: Text(
-      message,
-      style: TextStyle(
-        color: Theme.of(context).colorScheme.error,
-        fontSize: 12,
-      ),
-    ),
-  );
 
   Widget _taskLabelField(TextEditingController controller) => TaskLabelSelector(
     controller: controller,
@@ -835,33 +827,6 @@ class _FormPageState extends ConsumerState<FormPage> {
     if (widget.kind == 'dispatch') return _taskField(label);
     final controller = controllers[label]!;
     if (label == '标签') return _taskLabelField(controller);
-    if (widget.kind == 'register' && label == '部门' && !AppConfig.mock) {
-      return ref
-          .watch(registrationDepartmentsProvider)
-          .when(
-            loading: () => const SunnyLoadingIndicator(),
-            error: (e, _) => ErrorPanel(
-              '无法加载注册部门：$e',
-              retry: () => ref.invalidate(registrationDepartmentsProvider),
-            ),
-            data: (page) => PremiumDropdownField<String>(
-              initialValue: page.items.any((r) => r.id == selectedDepartment)
-                  ? selectedDepartment
-                  : null,
-              decoration: const InputDecoration(hintText: '请选择申请部门'),
-              items: page.items
-                  .map(
-                    (r) => DropdownMenuItem(value: r.id, child: Text(r.title)),
-                  )
-                  .toList(),
-              onChanged: (id) {
-                selectedDepartment = id;
-                controller.text = id ?? '';
-              },
-              validator: (id) => id == null ? '请选择申请部门' : null,
-            ),
-          );
-    }
     final options = switch (label) {
       '部门' || '上级部门' => ['产品部', '市场部', '技术部'],
       '角色' => UserRole.values.map((r) => r.label).toList(),
@@ -874,11 +839,9 @@ class _FormPageState extends ConsumerState<FormPage> {
         initialValue: options.contains(controller.text)
             ? controller.text
             : null,
-        decoration: InputDecoration(
-          labelText: ['login', 'register'].contains(widget.kind) ? null : label,
-          hintText: ['login', 'register'].contains(widget.kind)
-              ? '请选择$label'
-              : null,
+        decoration: PaperInput(
+          labelText: widget.kind == 'login' ? null : label,
+          hintText: widget.kind == 'login' ? '请选择$label' : null,
         ),
         items: options
             .map((v) => DropdownMenuItem(value: v, child: Text(v)))
@@ -924,6 +887,7 @@ class _FormPageState extends ConsumerState<FormPage> {
           AttachmentEditor(
             key: ValueKey('$accountId:$label'),
             avatar: label == '头像',
+            task: label == '附件',
             enabled: !busy && !loadingExisting && !loadFailed,
             onChanged: (selection) {
               if (mounted && ref.read(sessionProvider).id == accountId) {
@@ -1030,18 +994,15 @@ class _FormPageState extends ConsumerState<FormPage> {
     final person = ['主负责人', '协作人', '参与人', '员工', '直属上级'].contains(label);
     return TextFormField(
       controller: controller,
-      enabled: ['login', 'register'].contains(widget.kind) ? !busy : null,
-      autocorrect: !['login', 'register'].contains(widget.kind),
+      focusNode: passwordFocus[label],
+      enabled: widget.kind == 'login' ? !busy : null,
+      autocorrect: widget.kind != 'login',
       enableSuggestions: !label.contains('密码'),
-      autofillHints: ['login', 'register'].contains(widget.kind)
+      autofillHints: widget.kind == 'login'
           ? label == '账号'
                 ? const [AutofillHints.username]
                 : label == '密码'
-                ? [
-                    widget.kind == 'register'
-                        ? AutofillHints.newPassword
-                        : AutofillHints.password,
-                  ]
+                ? [AutofillHints.password]
                 : label == '手机号'
                 ? const [AutofillHints.telephoneNumber]
                 : null
@@ -1054,36 +1015,64 @@ class _FormPageState extends ConsumerState<FormPage> {
               if (!busy) submit();
             }
           : null,
-      decoration: InputDecoration(
-        labelText: ['login', 'register'].contains(widget.kind)
+      decoration: PaperInput(
+        labelText: widget.kind == 'login'
             ? null
             : document
             ? null
             : '$label${requiredField(label) ? ' *' : ''}',
-        hintText: ['login', 'register'].contains(widget.kind)
+        hintText: widget.kind == 'login'
             ? '请输入$label'
             : document
             ? '填写$label'
             : null,
-        filled: document ? false : null,
-        border: document ? InputBorder.none : null,
-        enabledBorder: document ? InputBorder.none : null,
-        focusedBorder: document ? InputBorder.none : null,
-        contentPadding: document
-            ? const EdgeInsets.symmetric(vertical: 8)
-            : null,
+        prefixIcon: document || person ? null : const PaperPencil(),
         suffixIcon: label.contains('密码')
-            ? IconButton(
-                tooltip: visiblePasswords.contains(label) ? '隐藏密码' : '显示密码',
-                onPressed: () => setState(
-                  () => visiblePasswords.contains(label)
-                      ? visiblePasswords.remove(label)
-                      : visiblePasswords.add(label),
-                ),
-                icon: Icon(
-                  visiblePasswords.contains(label)
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
+            ? ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (value.text.isNotEmpty)
+                      IconButton(
+                        tooltip: '清空$label',
+                        onPressed: busy
+                            ? null
+                            : () {
+                                controller.clear();
+                                passwordFocus[label]!.requestFocus();
+                              },
+                        icon: const Icon(Icons.close),
+                      ),
+                    IconButton(
+                      tooltip: visiblePasswords.contains(label)
+                          ? '隐藏密码'
+                          : '显示密码',
+                      onPressed: busy
+                          ? null
+                          : () {
+                              final selection = controller.selection;
+                              setState(
+                                () => visiblePasswords.contains(label)
+                                    ? visiblePasswords.remove(label)
+                                    : visiblePasswords.add(label),
+                              );
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!mounted) return;
+                                passwordFocus[label]!.requestFocus();
+                                if (selection.isValid &&
+                                    selection.end <= controller.text.length) {
+                                  controller.selection = selection;
+                                }
+                              });
+                            },
+                      icon: Icon(
+                        visiblePasswords.contains(label)
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                    ),
+                  ],
                 ),
               )
             : person
@@ -1115,7 +1104,9 @@ class _FormPageState extends ConsumerState<FormPage> {
           ].contains(label)
           ? (document ? null : 4)
           : 1,
-      keyboardType: ['手机号', '工时', '排序位置'].contains(label)
+      keyboardType: label.contains('密码')
+          ? TextInputType.visiblePassword
+          : ['手机号', '工时', '排序位置'].contains(label)
           ? TextInputType.number
           : TextInputType.text,
       onChanged: (_) => autoSave(),
@@ -1168,15 +1159,9 @@ class _FormPageState extends ConsumerState<FormPage> {
       setState(() => error = '日志提交已满24小时，已锁定');
       return;
     }
-    if (!['login', 'register', 'password'].contains(widget.kind) &&
+    if (!['login', 'password'].contains(widget.kind) &&
         (ref.read(sessionProvider).id != accountId ||
             !ref.read(sessionProvider).canReadBusiness)) {
-      return;
-    }
-    if (widget.kind == 'register' &&
-        !AppConfig.mock &&
-        selectedDepartment == null) {
-      setState(() => error = '请先加载并选择申请部门');
       return;
     }
     if (!form.currentState!.validate()) return;
@@ -1238,7 +1223,6 @@ class _FormPageState extends ConsumerState<FormPage> {
                 ? '${businessDate.toIso8601String().split('T').first} 工作日报'
                 : spec.title),
       if (selectedOwner != null) 'ownerId': selectedOwner,
-      if (selectedDepartment != null) 'departmentId': selectedDepartment,
       if (startAt != null) 'startAt': startAt!.toUtc().toIso8601String(),
       if (deadline != null) 'deadline': deadline!.toUtc().toIso8601String(),
       if (log) 'businessDate': businessDate.toIso8601String().split('T').first,
@@ -1315,17 +1299,6 @@ class _FormPageState extends ConsumerState<FormPage> {
                 : '/auth/pending',
           );
         }
-      } else if (widget.kind == 'register') {
-        ref.read(sessionProvider.notifier).state = Session(
-          id: result.id,
-          name: controllers['账号']!.text,
-          active: false,
-          role: UserRole.employee,
-          dispatch: false,
-          status: 'PENDING',
-          departmentId: selectedDepartment,
-        );
-        context.go('/auth/pending');
       } else if (widget.kind == 'password') {
         if (!AppConfig.mock && result.fields['reloginRequired'] != true) {
           throw const ApiFailure(FailureKind.server, '改密响应未确认，请重新登录确认账号状态');
@@ -1397,8 +1370,6 @@ class _FormPageState extends ConsumerState<FormPage> {
           ? '当前规则'
           : widget.kind == 'login'
           ? '登录'
-          : widget.kind == 'register'
-          ? '申请加入团队'
           : error != null
           ? '重试提交'
           : document
@@ -1532,7 +1503,6 @@ class _FormPageState extends ConsumerState<FormPage> {
   }
 
   Widget _authPage() {
-    final register = widget.kind == 'register';
     return Scaffold(
       body: SafeArea(
         child: Align(
@@ -1596,7 +1566,7 @@ class _FormPageState extends ConsumerState<FormPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              register ? '加入你的团队' : '欢迎回来',
+                              '欢迎回来',
                               style: const TextStyle(
                                 fontSize: 30,
                                 fontWeight: FontWeight.w700,
@@ -1605,7 +1575,7 @@ class _FormPageState extends ConsumerState<FormPage> {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              register ? '创建账号，让协作从这里开始' : '把工作理清，把每一天安排好。',
+                              '把工作理清，把每一天安排好。',
                               style: const TextStyle(
                                 fontSize: 13,
                                 height: 1.7,
@@ -1640,53 +1610,8 @@ class _FormPageState extends ConsumerState<FormPage> {
                       ],
                     ),
                   ),
-                  if (register) ...[
-                    const PaperSurface(
-                      color: Color(0xFFFFF6D5),
-                      padding: EdgeInsets.all(12),
-                      child: Text(
-                        '注册后需等待管理员确认部门，确认前无法查看公司内容。',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.6,
-                          color: SunnyPalette.primaryStrong,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
                   if (error != null) ...[failure(), const SizedBox(height: 12)],
                   submitButton(),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        register ? '已有账号？' : '还没有账号？',
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => context.go(
-                                register ? '/auth/login' : '/auth/register',
-                              ),
-                        child: Text(register ? '立即登录' : '申请加入'),
-                      ),
-                    ],
-                  ),
-                  if (register) const SizedBox(height: 26),
-                  if (register)
-                    Text(
-                      '账号归属由管理员确认',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        height: 1.8,
-                        color: SunnyPalette.muted,
-                      ),
-                    ),
                   const DemoLabel(),
                 ],
               ),
@@ -1714,7 +1639,7 @@ class _FormPageState extends ConsumerState<FormPage> {
       );
     }
     final user = ref.watch(sessionProvider);
-    if (!['login', 'register', 'password'].contains(widget.kind) &&
+    if (!['login', 'password'].contains(widget.kind) &&
         (user.id != accountId || !user.canReadBusiness)) {
       return const PageFrame(
         title: '编辑已停止',
@@ -1725,12 +1650,17 @@ class _FormPageState extends ConsumerState<FormPage> {
         ),
       );
     }
-    final proposal = taskProposalsEnabled && user.canReadBusiness && widget.kind=='dispatch' && widget.id==null;
-    final denied = !proposal && (
-        (spec.manager && !user.manager) ||
-        (spec.admin && !user.administrator) ||
-        (['dispatch', 'ai-draft'].contains(widget.kind) && !user.dispatch));
-    final auth = ['login', 'register'].contains(widget.kind);
+    final proposal =
+        taskProposalsEnabled &&
+        user.canReadBusiness &&
+        widget.kind == 'dispatch' &&
+        widget.id == null;
+    final denied =
+        !proposal &&
+        ((spec.manager && !user.manager) ||
+            (spec.admin && !user.administrator) ||
+            (['dispatch', 'ai-draft'].contains(widget.kind) && !user.dispatch));
+    final auth = widget.kind == 'login';
     if (auth) return _authPage();
     if (denied) {
       return PageFrame(
@@ -1961,7 +1891,9 @@ class _FormPageState extends ConsumerState<FormPage> {
                             ),
                           for (final label in group.$2)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 22),
+                              padding: EdgeInsets.only(
+                                bottom: widget.kind == 'dispatch' ? 4 : 22,
+                              ),
                               child: field(label),
                             ),
                         ],
@@ -1969,14 +1901,6 @@ class _FormPageState extends ConsumerState<FormPage> {
                     ),
             ),
           ),
-          if (widget.kind == 'dispatch')
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: Text(
-                '附件需上传完成后随任务提交；上传失败可重试或移除。',
-                style: TextStyle(fontSize: 12, color: CuteTokens.muted),
-              ),
-            ),
           if (widget.kind == 'policy') ...[
             const SectionHeader('审核方式'),
             const PaperSurface(
@@ -2059,7 +1983,11 @@ class _PersonPickerState extends ConsumerState<PersonPicker> {
     });
     try {
       final page = await repository.list(
-        widget.proposal ? 'organization/task-proposal-people' : widget.dispatch ? 'organization/dispatch-people' : 'organization',
+        widget.proposal
+            ? 'organization/task-proposal-people'
+            : widget.dispatch
+            ? 'organization/dispatch-people'
+            : 'organization',
         Query(search: querySearch, cursor: reset ? null : cursor),
       );
       if (!mounted || ticket != generation || !_sameSession) {
@@ -2189,16 +2117,7 @@ class _PersonPickerState extends ConsumerState<PersonPicker> {
               style: paper.body(11, color: paper.muted, height: 1.6),
             ),
       trailing: widget.multiSelect
-          ? Checkbox(
-              value: checked,
-              visualDensity: VisualDensity.compact,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
-              activeColor: paper.accent,
-              checkColor: HomePaperTokens.accentInk,
-              onChanged: (_) => choose(),
-            )
+          ? PaperCheckMark(checked)
           : Icon(Icons.chevron_right_rounded, color: paper.muted, size: 20),
       selected: widget.multiSelect && checked,
       onTap: choose,
@@ -2354,7 +2273,7 @@ class _PersonPickerState extends ConsumerState<PersonPicker> {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: TextField(
                         controller: searchController,
-                        decoration: InputDecoration(
+                        decoration: PaperInput(
                           hintText: '搜索姓名、部门或团队',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: _searching

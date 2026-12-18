@@ -43,7 +43,7 @@ class ProfileRepository implements Repository {
 }
 
 void main() {
-  test('home preview requests three tasks and two company items', () async {
+  test('home preview requests three tasks and three company items', () async {
     final repository = ProfileRepository();
     final container = ProviderContainer(
       overrides: [
@@ -56,7 +56,7 @@ void main() {
     await container.read(homePreviewProvider('dashboard/company').future);
     expect(repository.limits, {
       'tasks/received-card': 3,
-      'dashboard/company': 2,
+      'dashboard/company': 3,
     });
   });
   testWidgets('gender is a choice, cancels edits and saves selection', (

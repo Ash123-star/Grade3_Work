@@ -9,19 +9,17 @@ class _ValueField {
     this.date = false,
     this.multiline = false,
     this.choices = const {},
-    this.suggestions = const [],
     this.maximum,
   });
   final String key, label;
   final int limit;
   final bool required, date, multiline;
   final Map<String, String> choices;
-  final List<String> suggestions;
   final int? maximum;
 }
 
 const _profileFields = [
-  _ValueField('name', '客户名称', 200, required: true),
+  _ValueField('name', '客户名称', 100, required: true),
   _ValueField('phone', '联系电话', 32),
   _ValueField('email', '联系邮箱', 200),
   _ValueField('externalId', '商城外部 ID', 200),
@@ -36,26 +34,17 @@ const _profileFields = [
     32,
     choices: {
       'MALL': '商城',
-      'PERFORMANCE': '赛演',
-      'PRIVATE_BANQUET': '私宴',
-      'COMPANY_VISIT': '参访',
-      'SALON': '沙龙',
+      'OUTREACH': '主动联系',
       'PARTNER_REFERRAL': '伙伴推荐',
       'OTHER': '其他',
     },
   ),
-  _ValueField(
-    'tier',
-    '客户等级',
-    32,
-    choices: {
-      'STANDARD': '标准',
-      'SILVER': '银卡',
-      'GOLD': '金卡',
-      'BLACK_VIP': '黑卡',
-      'STRATEGIC': '战略',
-    },
-  ),
+  _ValueField('sourceOther', '请说明客户来源', 100),
+  _ValueField('occupation', '职业', 100),
+  _ValueField('employer', '单位', 200),
+  _ValueField('jobTitle', '职务', 100),
+  _ValueField('preferences', '偏好与注意事项', 2000, multiline: true),
+  _ValueField('cooperation', '合作意向与需求', 2000, multiline: true),
   _ValueField(
     'lifecycleStage',
     '生命周期',
@@ -88,7 +77,13 @@ const _companyOnly = {
   'companyProfile',
 };
 bool _applies(String key, String kind) => kind == 'ENTERPRISE'
-    ? !{'gender', 'birthDate'}.contains(key)
+    ? !{
+        'gender',
+        'birthDate',
+        'occupation',
+        'employer',
+        'jobTitle',
+      }.contains(key)
     : !_companyOnly.contains(key);
 String _formText(Object? value) =>
     value is List ? value.join('、') : value?.toString() ?? '';
@@ -147,6 +142,35 @@ String? _checkValue(_ValueField field, String text) {
   return null;
 }
 
+class _CrmChoices extends StatelessWidget {
+  const _CrmChoices(this.field, this.value, this.change, {this.empty = '未选择'});
+  final _ValueField field;
+  final String value, empty;
+  final ValueChanged<String>? change;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      PaperLabel(field.label, requiredField: field.required),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final option in {
+            if (!field.required) '': empty,
+            ...field.choices,
+          }.entries)
+            PaperChip(
+              option.value,
+              option.key == value,
+              change == null ? null : () => change!(option.key),
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
 Widget _field(
   _ValueField field,
   TextEditingController controller,
@@ -154,21 +178,31 @@ Widget _field(
 ) => Padding(
   padding: const EdgeInsets.only(bottom: 12),
   child: field.choices.isNotEmpty
-      ? PremiumDropdownField<String>(
+      ? FormField<String>(
           key: ValueKey('${field.key}:${controller.text}'),
-          initialValue: field.choices.containsKey(controller.text)
-              ? controller.text
-              : '',
-          items: [
-            const DropdownMenuItem(value: '', child: Text('未选择')),
-            for (final e in field.choices.entries)
-              DropdownMenuItem(value: e.key, child: Text(e.value)),
-          ],
-          decoration: InputDecoration(labelText: field.label),
-          isExpanded: true,
-          sheetTitle: field.label,
-          validator: (value) => _checkValue(field, value ?? ''),
-          onChanged: enabled ? (v) => controller.text = v ?? '' : null,
+          initialValue: controller.text,
+          enabled: enabled,
+          validator: (v) => _checkValue(field, v ?? ''),
+          builder: (state) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _CrmChoices(
+                field,
+                state.value ?? '',
+                enabled
+                    ? (v) {
+                        state.didChange(v);
+                        controller.text = v;
+                      }
+                    : null,
+              ),
+              if (state.hasError)
+                Text(
+                  state.errorText!,
+                  style: PaperTokens.text(13, false, PaperTokens.red),
+                ),
+            ],
+          ),
         )
       : field.key == 'tags'
       ? _TagField(controller, enabled)
@@ -209,8 +243,21 @@ Widget _field(
                 ? TextInputType.multiline
                 : TextInputType.text,
             validator: (value) => _checkValue(field, value ?? ''),
-            decoration: InputDecoration(
-              labelText: field.label,
+            decoration: PaperInput(
+              prefixIcon: field.date ? null : const PaperPencil(),
+              labelText: field.required ? null : field.label,
+              label: field.required
+                  ? Wrap(
+                      children: [
+                        Text(field.label),
+                        Text(
+                          ' *',
+                          semanticsLabel: '必填',
+                          style: PaperTokens.text(14, true, PaperTokens.red),
+                        ),
+                      ],
+                    )
+                  : null,
               suffixIcon: !field.date
                   ? null
                   : ValueListenableBuilder(
@@ -225,7 +272,6 @@ Widget _field(
                           : const Icon(Icons.calendar_today_outlined),
                     ),
               counterText: '',
-              border: const OutlineInputBorder(),
             ),
           ),
         ),
@@ -258,7 +304,7 @@ class _TagField extends StatelessWidget {
         content: TextField(
           autofocus: true,
           maxLength: 30,
-          decoration: const InputDecoration(labelText: '标签名称'),
+          decoration: const PaperInput(labelText: '标签名称'),
           onChanged: (text) => value = text.trim(),
         ),
         actions: [
@@ -290,24 +336,20 @@ class _TagField extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           crmSmall('标签'),
-          Wrap(
-            spacing: 6,
+          PaperFilterGrid(
             children: [
               for (final tag in {..._commonCustomerTags, ...tags})
-                FilterChip(
+                PaperFilter(
+                  multiple: true,
                   label: Text(tag),
                   selected: tags.contains(tag),
                   onSelected:
                       enabled && (tags.length < 20 || tags.contains(tag))
-                      ? (selected) => change(tag, selected)
+                      ? (next) => change(tag, next)
                       : null,
                 ),
               if (enabled && tags.length < 20)
-                ActionChip(
-                  avatar: const Icon(Icons.add, size: 16),
-                  label: const Text('新增标签'),
-                  onPressed: () => add(context),
-                ),
+                PaperChip('新增标签', false, () => add(context)),
             ],
           ),
         ],
@@ -394,24 +436,55 @@ List<CrmRow> _reconcileContacts(
   return result;
 }
 
+List<CrmRow> _owners(CrmRow? row) {
+  if (row == null) return [];
+  if (row['owners'] is List) return [...crmRows(row['owners'])];
+  if (row['ownerId'] == null && row['ownerName'] == null) return [];
+  return [
+    {'id': row['ownerId'], 'name': row['ownerName']},
+  ];
+}
+
+String _ownerNames(List<CrmRow> owners, {bool positions = false}) =>
+    owners.isEmpty
+    ? '未分配'
+    : owners
+          .map(
+            (o) =>
+                '${_shown(o, 'name', '未知员工')}${positions && o['positionLabel'] != null ? '（${o['positionLabel']}）' : ''}',
+          )
+          .join('、');
+
+List<String> _ownerIds(List<CrmRow> owners) =>
+    owners.map((o) => crmValue(o, 'id')).toList();
+
 class _ProfileForm extends StatefulWidget {
-  const _ProfileForm(this.scope, {this.profile, this.refreshDetail});
+  const _ProfileForm(
+    this.scope, {
+    this.profile,
+    this.refreshDetail,
+    this.onTransfer,
+    required this.draft,
+  });
   final _Scope scope;
   final CrmRow? profile;
-  final Future<void> Function()? refreshDetail;
+  final CrmRow draft;
+  final Future<void> Function()? refreshDetail, onTransfer;
   @override
   State<_ProfileForm> createState() => _ProfileFormState();
 }
 
 class _ProfileFormState extends State<_ProfileForm> {
   final form = GlobalKey<FormState>();
+  final scroll = ScrollController();
   final text = {
     for (final field in _profileFields) field.key: TextEditingController(),
   };
   final keys = <String, String>{};
   String? confirmedDuplicate;
   bool busy = false, conflict = false, passThrough = false;
-  String? error, ownerId, ownerName;
+  String? error;
+  late List<CrmRow> owners;
   late String kind, initial;
   late List<CrmRow> contacts;
   late CrmRow? source;
@@ -421,22 +494,31 @@ class _ProfileFormState extends State<_ProfileForm> {
   void initState() {
     super.initState();
     restore(widget.profile);
+    if (widget.draft.isNotEmpty &&
+        widget.draft['version'] == source?['version']) {
+      kind = widget.draft['kind'] as String;
+      contacts = crmRows(widget.draft['contacts']);
+      for (final e in text.entries) {
+        e.value.text = _formText(widget.draft[e.key]);
+      }
+    }
   }
 
   void restore(CrmRow? row) {
     source = row;
     kind = row?['kind'] == 'ENTERPRISE' ? 'ENTERPRISE' : 'INDIVIDUAL';
-    ownerId = row?['ownerId'] as String?;
-    ownerName = row?['ownerName'] as String?;
+    owners = _owners(row);
     contacts = [...crmRows(row?['contacts'])];
     for (final entry in text.entries) {
       entry.value.text = _formText(row?[entry.key]);
     }
+
     initial = jsonEncode(payload());
   }
 
   @override
   void dispose() {
+    scroll.dispose();
     for (final controller in text.values) {
       controller.dispose();
     }
@@ -446,11 +528,12 @@ class _ProfileFormState extends State<_ProfileForm> {
   CrmRow payload() => {
     'kind': kind,
     for (final entry in text.entries)
-      if (_applies(entry.key, kind))
+      if (_applies(entry.key, kind) &&
+          (entry.key != 'sourceOther' || text['source']!.text == 'OTHER'))
         entry.key: entry.key == 'tags'
             ? _tags(entry.value.text)
             : entry.value.text.trim(),
-    'ownerId': ownerId,
+
     'contacts': contacts,
     if (source != null) ...{
       'status': source!['status'],
@@ -461,23 +544,13 @@ class _ProfileFormState extends State<_ProfileForm> {
   Future<void> close() async {
     if (busy || passThrough) return;
     final dirty = initial != jsonEncode(payload());
-    if (dirty &&
-        !await _confirmClose(context, '放弃未保存的修改？', '退出后不会保存本次填写的内容。', '放弃修改')) {
-      return;
+    if (dirty) {
+      final result = await _leaveDraft(context, '保留这次填写的内容？', '放弃修改');
+      if (result == null || !mounted) return;
+      widget.draft.clear();
+      if (result) widget.draft.addAll(payload());
     }
     if (mounted) Navigator.of(context).pop();
-  }
-
-  Future<void> pickOwner() async {
-    final row = await widget.scope.open<CrmRow>(
-      context,
-      _EmployeePicker(widget.scope, const {}, organization: true),
-    );
-    if (!mounted || row == null) return;
-    setState(() {
-      ownerId = crmValue(row, 'id');
-      ownerName = crmValue(row, 'name');
-    });
   }
 
   Future<void> contact([int? index]) async {
@@ -552,7 +625,7 @@ class _ProfileFormState extends State<_ProfileForm> {
         }
       }
       final mine = {for (final e in text.entries) e.key: e.value.text};
-      final mineOwner = ownerId, mineOwnerName = ownerName;
+      final mineOwners = owners;
       final mineContacts = contacts;
       setState(() {
         restore(latest);
@@ -569,13 +642,14 @@ class _ProfileFormState extends State<_ProfileForm> {
           }
           text[field.key]!.text = mine[field.key]!;
         }
-        if (mineOwner != old['ownerId']) {
+        if (!listEquals(_ownerIds(mineOwners), _ownerIds(owners))) {
           differences.add((
             '我方跟进负责人',
-            '新版：${ownerName ?? "无"}\n我的：${mineOwnerName ?? "无"}',
+            '新版：${_ownerNames(owners)}\n我的：${_ownerNames(mineOwners)}',
           ));
-          ownerId = mineOwner;
-          ownerName = mineOwnerName;
+          if (!listEquals(_ownerIds(mineOwners), _ownerIds(_owners(old)))) {
+            owners = mineOwners;
+          }
         }
         contacts = _reconcileContacts(
           crmRows(old['contacts']),
@@ -621,6 +695,7 @@ class _ProfileFormState extends State<_ProfileForm> {
               body,
             );
       if (!mounted) return;
+      widget.draft.clear();
       passThrough = true;
       Navigator.of(context).pop(created);
     } on ApiFailure catch (e) {
@@ -644,9 +719,10 @@ class _ProfileFormState extends State<_ProfileForm> {
         }
       } else {
         setState(() {
-          error = _error(e);
           conflict = e.code == 'VERSION_CONFLICT';
+          error = conflict ? '档案版本已变化，请读取新版并核对修改。' : _error(e);
         });
+        if (conflict && scroll.hasClients) scroll.jumpTo(0);
       }
     } catch (e) {
       if (mounted) setState(() => error = _error(e));
@@ -664,7 +740,17 @@ class _ProfileFormState extends State<_ProfileForm> {
     child: CrmFrame(
       title: source == null ? '新增客户' : '编辑客户档案',
       subtitle: '客户手帐',
+      trailing:
+          source == null && widget.scope.founder && widget.onTransfer != null
+          ? PaperButton(
+              '表格工具',
+              busy ? null : widget.onTransfer,
+              action: PaperAction.secondary,
+              size: 14,
+            )
+          : null,
       back: close,
+      scroll: scroll,
       dock: SizedBox(
         width: double.infinity,
         child: CrmButton(
@@ -724,21 +810,17 @@ class _ProfileFormState extends State<_ProfileForm> {
               if (field.key == 'name') crmSection('基础身份与联系'),
               if (field.key == 'source') crmSection('商业属性'),
               if (field.key == 'creditCode') crmSection('企业信息'),
-              _field(field, text[field.key]!, !busy),
+              if (field.key == 'sourceOther')
+                ValueListenableBuilder(
+                  valueListenable: text['source']!,
+                  builder: (c, v, _) => v.text == 'OTHER'
+                      ? _field(field, text[field.key]!, !busy)
+                      : const SizedBox.shrink(),
+                )
+              else
+                _field(field, text[field.key]!, !busy),
             ],
-            crmSection('我方跟进负责人'),
-            CrmButton(ownerName ?? '选择我方跟进负责人', busy ? null : pickOwner),
-            if (ownerId != null)
-              CrmButton(
-                '清除负责人',
-                busy
-                    ? null
-                    : () => setState(() {
-                        ownerId = null;
-                        ownerName = null;
-                      }),
-                plain: true,
-              ),
+            crmSmall('对接员工由分享授权中的「允许跟进」确定。'),
             if (kind == 'ENTERPRISE') ...[
               crmSection(
                 '企业联系人',
@@ -944,26 +1026,6 @@ class _ValueFormState extends State<_ValueForm> {
                 for (final field in widget.fields)
                   if (field.choices.isEmpty || field.choices.length > 3) ...[
                     _field(field, text[field.key]!, !busy),
-                    if (field.suggestions.isNotEmpty) ...[
-                      ValueListenableBuilder(
-                        valueListenable: text[field.key]!,
-                        builder: (_, value, _) => Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final level in field.suggestions)
-                              ChoiceChip(
-                                label: Text(level),
-                                selected: value.text == level,
-                                onSelected: busy
-                                    ? null
-                                    : (selected) => text[field.key]!.text =
-                                          selected ? level : '',
-                              ),
-                          ],
-                        ),
-                      ),
-                      crmGap,
-                    ],
                   ] else ...[
                     crmSection(field.label),
                     CrmSegments(
@@ -1002,3 +1064,23 @@ class _ValueFormState extends State<_ValueForm> {
     );
   }
 }
+
+Future<bool?> _leaveDraft(BuildContext context, String title, String discard) =>
+    paperSheet<bool>(
+      context,
+      title,
+      (c) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          crmSmall('草稿只在当前页面会话中保留，附件需重新选择。'),
+          crmGap,
+          PaperButton('保存草稿并返回', () => Navigator.pop(c, true)),
+          PaperButton(
+            discard,
+            () => Navigator.pop(c, false),
+            action: PaperAction.danger,
+          ),
+          PaperButton('取消', () => Navigator.pop(c), action: PaperAction.ghost),
+        ],
+      ),
+    );

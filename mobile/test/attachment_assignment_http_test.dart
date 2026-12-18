@@ -436,7 +436,7 @@ void main() {
   }
 
   Future<void> choose(WidgetTester t, {bool avatar = false}) async {
-    final finder = find.text(avatar ? '选择并上传新头像' : '选择并上传附件');
+    final finder = find.text(avatar ? '选择并上传新头像' : '添加附件');
     await t.ensureVisible(finder);
     await t.pumpAndSettle();
     await t.tap(finder);
@@ -473,7 +473,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('重试上传'));
       await settle(t);
-      expect(find.textContaining('已上传，等待表单提交'), findsOneWidget);
+      expect(find.textContaining('已上传'), findsOneWidget);
       await choose(t);
       expect(adapter.receivedMultipart.length, 2);
       c.read(routerProvider).go('/form/dispatch?again=1');
@@ -493,7 +493,7 @@ void main() {
           SelectedAttachment('私有.txt', Uint8List.fromList([7])),
         ],
       );
-      final button = find.text('选择并上传附件');
+      final button = find.text('添加附件');
       await t.ensureVisible(button);
       await t.pumpAndSettle();
       await t.tap(button);
@@ -840,7 +840,9 @@ void main() {
       c.read(routerProvider).go('/form/feedback?id=task&version=3');
       await settle(t);
       expect(find.text('附件关联暂不可用'), findsNothing);
-      expect(find.text('选择并上传附件'), findsOneWidget);
+      expect(find.text('添加附件'), findsOneWidget);
+      expect(find.text('单个 ≤ 10 MB'), findsOneWidget);
+      expect(find.textContaining('移除不提交该文件'), findsNothing);
       await close(t);
     },
   );
@@ -855,6 +857,9 @@ void main() {
           SelectedAttachment('说明.txt', Uint8List.fromList([65, 66])),
         ],
       );
+      expect(find.textContaining('附件需上传完成后'), findsNothing);
+      expect(find.textContaining('移除不提交该文件'), findsNothing);
+      expect(find.text('单个 ≤ 10 MB'), findsOneWidget);
       for (final label in ['任务名称', '任务内容', '标签', '开始时间', '截止时间', '参与人', '附件']) {
         final row = find.byKey(ValueKey('dispatch-field:$label'));
         await t.ensureVisible(row);
@@ -868,9 +873,16 @@ void main() {
           matching: find.byWidgetPredicate(
             (widget) =>
                 widget is Text &&
-                widget.textSpan?.toPlainText().replaceFirst('* ', '') == label,
+                widget.textSpan?.toPlainText().replaceFirst('必填', '').replaceFirst('*', '') == label,
           ),
         );
+        if (label == '任务内容' || label == '任务名称') {
+          final pencil = find.descendant(of: row, matching: find.byIcon(Icons.edit_outlined));
+          expect((t.getCenter(pencil).dy - t.getCenter(icon).dy).abs(), lessThan(1));
+        }
+        if (label == '附件') {
+          expect((t.getCenter(find.text('添加附件')).dy - t.getCenter(icon).dy).abs(), lessThan(1));
+        }
         expect(
           (t.getCenter(icon).dy - t.getCenter(titleLabel).dy).abs(),
           lessThan(1),
@@ -891,18 +903,14 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(date);
       await t.pumpAndSettle();
-      final tomorrow = DateTime.now().add(const Duration(days: 2));
-      if (tomorrow.month != DateTime.now().add(const Duration(days: 1)).month) {
+      final now = DateTime.now();
+      final due = now.add(const Duration(days: 2));
+      if (due.month != now.add(const Duration(days: 1)).month) {
         await t.tap(find.byTooltip('下个月'));
         await t.pumpAndSettle();
       }
       await t.tap(
-        find
-            .descendant(
-              of: find.byType(BottomSheet),
-              matching: find.text('${tomorrow.day}'),
-            )
-            .last,
+        find.byKey(ValueKey('quick-day:${due.year}-${due.month}-${due.day}')),
       );
       await t.tap(find.text('确定'));
       await t.pumpAndSettle();

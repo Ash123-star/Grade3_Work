@@ -6,12 +6,12 @@
 
 | 内容 | 入口与定位 |
 | --- | --- |
-| **唯一产品需求文档（PRD）** | **[统一产品需求规格说明书](../方案.md)**（v3.0，2026-12-01 对齐）：唯一且完整的产品需求、冲突决议、真实 CRM 调研与模型、全角色/逐条目权限矩阵、32 个用户故事及全端验收用例入口；原分散需求文档已整合移除，原始 `Pandora_PRD.docx` 归档于 OSS（`oss://panduola-work/workpanel/repo-archive/docs/Pandora_PRD.docx`） |
+| **唯一产品需求文档（PRD）** | [方案 v4.0 与活动规格索引](../方案.md)（2026-12-16 冻结，非实现状态）。原始 `Pandora_PRD.docx` 归档于 OSS（`oss://panduola-work/workpanel/repo-archive/docs/Pandora_PRD.docx`） |
 | 课程实训原要求 | [实训要求](<2026-2027-1 软件开发与测试综合实训 项目要求.md>)（保留课程原始要求） |
 | 核心规则及协作 | [AGENTS](../AGENTS.md)、[开发流程与Git比较](development-workflow.md)、[PR模板](../.github/pull_request_template.md) |
 | OpenSpec 与变更追踪 | [OpenSpec指南](openspec-guide.md)、[活动变更](../openspec/changes/)、[同步规格](../openspec/specs/) |
-| 二期全链路闭环开发方案 | [二期全链路闭环与管理端重构详细开发方案](phase2-closure-development-plan.md)（含 Web 统一左侧导航、去 JSON、活动库导入、Android 选择器化及六大业务链修复） |
-| 二期 CRM 移动原型 | [任务 A 设计](../openspec/changes/crm-customer-workspace/design.md)、[移动 HTML 原型](../mobile/prototypes/crm-customer-workspace.html) |
+| 旧版方案与原型 | [旧实施方案](phase2-closure-development-plan.md)、[旧 CRM 设计](crm-refinement-technical-design.md)、[旧移动原型](../mobile/prototypes/crm-customer-workspace.html) 仅供历史核对，不是当前需求或 UI 批准依据。 |
+| 双端前端 | [先讨论、再出高保真原型、确认后实施](../openspec/changes/flutter-android-ui-shell/specs/cartoon-ui-kit/spec.md) |
 | 客户端入口 | [Flutter运行](../mobile/README.md)、[移动端专题索引](../mobile/docs/README.md) |
 | 脚本 | [脚本索引](../scripts/README.md)；运行参数以脚本为准 |
 
@@ -39,6 +39,8 @@
 | 四路线实验 | [对照评估](ai-map-four-way-evaluation.md)、[评估数据](ai-map-four-way-evaluation.json)；与检索实验不是同一基准 |
 
 ## 验证与历史材料
+
+[二期四人真机测试手册](phase2-device-testing.md)：按商城、客户授权、员工手机、审批与人事分工，包含操作路径、跨端交接、预期结果和记录模板。
 
 当前修复批次和历史完整自动化结果统一见 [验证入口](backend-validation.md)，其中记录完成情况列、五行折叠、同页人员树及todo并发分页的实际复验结果与剩余项；年度场景初始化缺陷见Issue #73。设备性能、TalkBack、合并后安装包签收和人工矩阵仍须按 [产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛) 完成，不能用历史通过或源码实现代替。
 

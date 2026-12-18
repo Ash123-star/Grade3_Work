@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pandora_mobile/core/config.dart';
@@ -98,13 +99,7 @@ class _DirectoryState extends State<_Directory> {
                 values: const ['全部', ...CrmDemoStore.owners],
                 onChanged: (v) => update(() => choice = v),
               ),
-              CheckboxListTile(
-                value: flag,
-                onChanged: (v) => update(() => flag = v ?? false),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: crmText('只看有待完成服务的客户', 14),
-              ),
+              PaperChoice('只看有待完成服务的客户', flag, (v) => update(() => flag = v)),
             ],
           ),
           actions: crmActions(
@@ -162,7 +157,7 @@ class _DirectoryState extends State<_Directory> {
                       for (final (i, item) in const [
                         ('档案', '客户身份、联系人与负责人。'),
                         ('会员', '会员资格、年卡、有效期和权益使用。'),
-                        ('业务', '服务、活动与订单，点开查看独立记录。'),
+                        ('跟进', '跟进人、沟通内容与审核进度。'),
                       ].indexed) ...[
                         if (i > 0)
                           const Divider(height: 1, color: CrmTone.line),
@@ -204,18 +199,14 @@ class _DirectoryState extends State<_Directory> {
                           style: crmStyle(15),
                           textInputAction: TextInputAction.search,
                           onSubmitted: (_) => find(),
-                          decoration: InputDecoration(
+                          decoration: PaperInput(
                             hintText: '搜索客户、企业或负责人',
                             hintStyle: crmStyle(15, color: CrmTone.muted),
                             counterText: '',
-                            filled: false,
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               vertical: 13,
                             ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
                           ),
                         ),
                       ),
@@ -361,25 +352,11 @@ Widget _listNote(String first, String second, {Widget? action}) => Padding(
     ],
   ),
 );
-Widget _avatar(CrmCustomer c, {bool identity = false}) => Container(
-  width: identity ? 48 : 43,
-  height: identity ? 48 : 46,
-  alignment: Alignment.center,
-  decoration: crmBox(
-    radius: identity ? 15 : 14,
-    border: null,
-    color: identity
-        ? CrmTone.surface
-        : c.enterprise
-        ? const Color(0xffedf0f3)
-        : const Color(0xfffff0bc),
-  ),
-  child: crmText(
-    c.initial,
-    identity ? 24 : 21,
-    rounded: true,
-    color: c.enterprise && !identity ? const Color(0xff526575) : CrmTone.accent,
-  ),
+Widget _avatar(CrmCustomer c, {bool identity = false}) => PaperAvatar(
+  c.initial,
+  organization: c.enterprise,
+  size: identity ? 60 : 46,
+  tint: c.enterprise ? PaperTokens.mint : PaperTokens.lemon,
 );
 
 class _Customer extends StatefulWidget {
@@ -394,19 +371,11 @@ class _Customer extends StatefulWidget {
 class _CustomerState extends State<_Customer> {
   final scroll = ScrollController();
   final positions = <Object, double>{};
-  int tab = 0, member = 0, page = 0;
-  CrmKind kind = CrmKind.services;
-  bool pending = true;
+  int tab = 0, member = 0;
   late String? notice = widget.notice;
   CrmCustomer get c => widget.c;
   CrmDemoStore get store => widget.store;
-  Object get positionKey => (
-    tab,
-    tab == 1 ? member : 0,
-    tab == 2 ? kind : null,
-    tab == 2 ? page : 0,
-    tab == 2 ? pending : false,
-  );
+  Object get positionKey => (tab, tab == 1 ? member : 0);
   @override
   void dispose() {
     scroll.dispose();
@@ -515,7 +484,7 @@ class _CustomerState extends State<_Customer> {
             : null,
       ),
       if (!store.contactAllowed)
-        crmHint('联系信息未授权。可继续查看获准的会员与业务记录。')
+        crmHint('联系信息未授权。')
       else if (!c.enterprise)
         CrmSurface(
           Column(
@@ -548,12 +517,7 @@ class _CustomerState extends State<_Customer> {
   );
   Widget membership() {
     if (c.members.isEmpty) {
-      return crmEmpty(
-        '暂无会员资格',
-        '该客户仍可正常参加活动与接受服务。相关记录在“业务”中查看。',
-        action: '查看业务',
-        onTap: () => switchView(() => tab = 2),
-      );
+      return crmHint('暂无会员资格');
     }
     final items = c.members.map((id) => store.memberships[id]!).toList(),
         item = items[member];
@@ -672,94 +636,8 @@ class _CustomerState extends State<_Customer> {
     );
   }
 
-  Widget business(List<CrmRecord> rows) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      CrmSegments(
-        CrmKind.values.map((k) => k.label).toList(),
-        kind.index,
-        (i) => switchView(() {
-          kind = CrmKind.values[i];
-          page = 0;
-        }),
-      ),
-      const SizedBox(height: 10),
-      _listNote(
-        '${switch (kind) {
-          CrmKind.services => pending ? '待完成服务' : '全部服务',
-          CrmKind.activities => '活动参与记录',
-          CrmKind.orders => '商城订单',
-        }} · ${rows.length} 条',
-        '按发生时间排列',
-        action: kind == CrmKind.services
-            ? CrmButton(
-                pending ? '查看全部' : '只看待完成',
-                () => switchView(() {
-                  pending = !pending;
-                  page = 0;
-                }),
-                height: 48,
-                plain: true,
-                size: 13,
-              )
-            : null,
-      ),
-      if (rows.isEmpty)
-        crmEmpty(
-          '暂无${kind.label}记录',
-          kind == CrmKind.services && pending
-              ? '当前没有待完成服务，可切换查看全部历史。'
-              : '此分类目前没有关联记录。',
-        ),
-      for (final r in rows.skip(page * 3).take(3))
-        Padding(
-          padding: const EdgeInsets.only(bottom: 9),
-          child: CrmSurface(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: crmText(r.type, 12, color: CrmTone.accent)),
-                    crmBadge(r.status),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                crmText(r.name, 15, bold: true, height: 1.55),
-                const SizedBox(height: 7),
-                crmSmall(
-                  '${r.date} · ${r.kind == CrmKind.orders ? (store.amountAllowed ? r.amount : '金额未授权') : '负责人 ${r.owner}'}',
-                ),
-              ],
-            ),
-            radius: 17,
-            padding: const EdgeInsets.all(13),
-            onTap: () async {
-              final related = await _push<bool>(
-                context,
-                _Record(c: c, r: r, amountAllowed: store.amountAllowed),
-              );
-              if (mounted && related == true) {
-                switchView(() {
-                  kind = CrmKind.services;
-                  pending = false;
-                  page = 0;
-                });
-              }
-            },
-          ),
-        ),
-      crmSmall(switch (kind) {
-        CrmKind.services => '服务完成情况以实际交付记录为准。',
-        CrmKind.activities => '活动状态与服务完成情况分别记录。',
-        CrmKind.orders => '来源：商城订单记录 · 金额不等同于营收',
-      }),
-    ],
-  );
   @override
   Widget build(BuildContext context) {
-    final rows = store.business(c, kind, pending: pending),
-        count = rows.isEmpty ? 1 : (rows.length + 2) ~/ 3;
     return CrmFrame(
       title: '客户详情',
       backLabel: '返回客户目录',
@@ -798,7 +676,7 @@ class _CustomerState extends State<_Customer> {
           const SizedBox(height: 14),
           switch (tab) {
             1 => membership(),
-            2 => business(rows),
+            2 => crmHint('暂无跟进记录'),
             _ => profile(),
           },
         ],
@@ -807,90 +685,13 @@ class _CustomerState extends State<_Customer> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (tab == 2)
-            crmPager(page, count, (p) => switchView(() => page = p)),
           CrmSegments(
-            const ['档案', '会员', '业务'],
+            const ['档案', '会员', '跟进'],
             tab,
             (i) => switchView(() => tab = i),
             dock: true,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Record extends StatelessWidget {
-  const _Record({
-    required this.c,
-    required this.r,
-    required this.amountAllowed,
-  });
-  final CrmCustomer c;
-  final CrmRecord r;
-  final bool amountAllowed;
-  @override
-  Widget build(BuildContext context) {
-    final order = r.kind == CrmKind.orders;
-    return CrmFrame(
-      title: '业务记录',
-      subtitle: c.name,
-      back: () => Navigator.maybePop(context),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 14, bottom: 9),
-            child: Row(
-              children: [
-                Expanded(child: crmSmall(r.type)),
-                crmBadge(r.status),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 14),
-            child: crmText(r.name, 22, rounded: true, height: 1.5),
-          ),
-          crmFields([
-            ('关联客户', c.name),
-            ('业务类型', r.type),
-            ('业务日期', r.date),
-            if (order) ...[
-              ('订单来源', r.source),
-              ('原实付金额', amountAllowed ? r.amount : '未授权'),
-              ('已退款金额', amountAllowed ? r.refund : '未授权'),
-            ] else ...[
-              ('主要负责人', r.owner),
-              ('参与员工', r.staff),
-              if (r.kind == CrmKind.services) ('服务依据', r.source),
-            ],
-          ]),
-          crmGap,
-          CrmDisclosure(
-            order ? '订单编号与来源说明' : '业务说明',
-            crmSmall(order ? '${r.number}\n${r.description}' : r.description),
-          ),
-          crmGap,
-          CrmDisclosure(
-            r.kind == CrmKind.services ? '服务进度' : '发生记录',
-            crmTimeline(r.events),
-            initiallyOpen: true,
-          ),
-          if (r.kind == CrmKind.activities) ...[
-            crmGap,
-            CrmButton('查看该客户的服务记录', () => Navigator.pop(context, true)),
-          ],
-        ],
-      ),
-      dock: SizedBox(
-        width: double.infinity,
-        child: CrmButton(
-          '‹ 返回客户详情',
-          () => Navigator.maybePop(context),
-          primary: true,
-        ),
       ),
     );
   }

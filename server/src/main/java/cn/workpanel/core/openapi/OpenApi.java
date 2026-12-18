@@ -25,8 +25,6 @@ public class OpenApi {
     public static ObjectSchema revision(String content,String key) { var s=object("version","reason",key); s.addProperty("version",version()); s.addProperty("reason",text().minLength(1)); s.addProperty(key,ref(content)); return s; }
     public OpenAPI contract() {
         var c=new Components().addSecuritySchemes("bearer",new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").description("登录获取的不透明会话；改密或停用后撤销"));
-        var registration=object("account","password","phone","name","departmentId");
-        registration.addProperty("account",new StringSchema().pattern("^[a-zA-Z0-9_.-]{3,64}$")); registration.addProperty("password",text().minLength(12).description("UTF-8 编码不超过 72 字节")); registration.addProperty("phone",new StringSchema().pattern("^1[3-9][0-9]{9}$")); registration.addProperty("name",text().minLength(1)); registration.addProperty("departmentId",text().minLength(1)); c.addSchemas("Registration",registration);
         var login=object("account","password"); login.addProperty("account",text()); login.addProperty("password",text()); c.addSchemas("Login",login);
         var password=object("oldPassword","newPassword"); password.addProperty("oldPassword",text()); password.addProperty("newPassword",text().minLength(12)); c.addSchemas("PasswordChange",password);
         var task=object("title","participants","deadline"); task.addProperty("title",new StringSchema().minLength(1).maxLength(200)); task.addProperty("participants",ids().minItems(1).description("无角色、去重的任务参与人集合")); task.addProperty("startAt",new DateTimeSchema().description("可选，带时区 ISO8601 时间")); task.addProperty("deadline",new DateTimeSchema().description("带时区的 ISO8601 时间，精确到分钟")); task.addProperty("urgency",new StringSchema()._enum(List.of("URGENT","NORMAL","LOW"))._default("NORMAL"));
@@ -43,11 +41,9 @@ public class OpenApi {
         var log=object(); for(String field:List.of("work","blockers","tomorrow")) log.addProperty(field,text()); log.addProperty("hours",new NumberSchema().minimum(java.math.BigDecimal.ZERO).maximum(java.math.BigDecimal.valueOf(24))); log.addProperty("taskIds",ids()); c.addSchemas("LogContent",log);
         var draft=object("businessDate","body","version"); draft.addProperty("businessDate",new DateSchema()); draft.addProperty("body",ref("LogContent")); draft.addProperty("version",version()); c.addSchemas("LogDraft",draft);
         var v=object("version"); v.addProperty("version",version()); c.addSchemas("Version",v);
-        var comment=object("text"); comment.addProperty("text",text().minLength(1)); c.addSchemas("Comment",comment);
         var logComment=object("text"); logComment.addProperty("text",text().minLength(1).maxLength(2000)); logComment.addProperty("parentId",text().minLength(1)); c.addSchemas("LogComment",logComment);
         var decision=object("approve","expectedVersion"); decision.addProperty("approve",new BooleanSchema()); decision.addProperty("reason",text().description("驳回必填")); decision.addProperty("expectedVersion",version()); c.addSchemas("ReviewDecision",decision);
         var reviewer=object("version","reason"); reviewer.addProperty("version",version()); reviewer.addProperty("reason",text().minLength(1)); c.addSchemas("ReviewerApplication",reviewer);
-        var membership=object("version","reason","departmentId"); membership.addProperty("version",version()); membership.addProperty("reason",text().minLength(1)); membership.addProperty("departmentId",text().minLength(1)); c.addSchemas("MembershipApplication",membership);
         var policy=object("version","reason"); policy.addProperty("version",version()); policy.addProperty("reason",text().minLength(1)); c.addSchemas("ReviewPolicy",policy);
         for(String key:List.of("aiWorkCreateAuthorization","aiWorkSubmitAuthorization"))policy.addProperty(key,new BooleanSchema());
         for(var entry:Map.of("aiWorkAuthorizationMaxDays",30,"aiWorkAuthorizationMaxObjects",100,"aiWorkAuthorizationMaxActions",5).entrySet())policy.addProperty(entry.getKey(),new IntegerSchema().minimum(java.math.BigDecimal.ONE).maximum(java.math.BigDecimal.valueOf(entry.getValue())));
@@ -133,21 +129,48 @@ public class OpenApi {
         reviewDetail.addProperty("display_references",references.description("已授权审核快照引用的同公司ID到当前名称映射；名称非历史快照，缺失引用不返回"));
         reviewDetail.addProperty("approval_mode",new StringSchema()._enum(List.of("DIRECT_MANAGER","ADMIN_MEMBERSHIP","FOUNDER_PEER","LEGACY")));
         reviewDetail.addProperty("decision_source",new StringSchema()._enum(List.of("DIRECT_MANAGER","ADMIN_MEMBERSHIP","FOUNDER_PEER","FOUNDER_EXEMPT")).nullable(true));
-        reviewDetail.addProperty("reviewer_selectable",new BooleanSchema().description("当前规则恒为 false；历史 FOUNDER_PEER 仅供读取，不再支持更换审核人"));
+        reviewDetail.addProperty("reviewer_selectable",new BooleanSchema().description("DIRECT_MANAGER 待分派申请可由申请人或 ADMIN 显式指派合格后备审核人；其他模式不可选"));
         reviewDetail.additionalProperties(true); c.addSchemas("ReviewDetail",reviewDetail);
         var reviewerSelection=object("reviewerId","expectedVersion"); reviewerSelection.addProperty("reviewerId",text().minLength(1)); reviewerSelection.addProperty("expectedVersion",version()); c.addSchemas("ReviewerSelection",reviewerSelection);
-        var candidate=object("id","name","current"); candidate.addProperty("id",text()); candidate.addProperty("name",text()); candidate.addProperty("current",new BooleanSchema());
+        var candidate=object("id","name"); candidate.addProperty("id",text()); candidate.addProperty("name",text());
+        candidate.addProperty("role",text()); candidate.addProperty("business_position",text());
         var candidates=object("items"); candidates.addProperty("items",new ArraySchema().items(candidate)); c.addSchemas("ReviewerCandidates",candidates);
+        var draftFields=new ObjectSchema().additionalProperties(new StringSchema().maxLength(4000));
+        var draftUpdate=object("version","fields"); draftUpdate.addProperty("version",version()); draftUpdate.addProperty("fields",draftFields);
+        draftUpdate.addProperty("title",text().maxLength(200)); draftUpdate.addProperty("startsOn",text()); draftUpdate.addProperty("endsOn",text()); c.addSchemas("ContractDraftUpdate",draftUpdate);
+        var submit=object("version"); submit.addProperty("version",version()); c.addSchemas("ContractDraftSubmit",submit);
+        var sign=object("version","signedOn","signedConfirmed","attachmentId");
+        var archive=object("version","signedOn","signedConfirmed","attachmentId","employeeId","title","startsOn","endsOn");
+        for(var model:List.of(sign,archive)) {
+            model.addProperty("version",version());
+            model.addProperty("signedOn",new DateSchema());
+            model.addProperty("signedConfirmed",new BooleanSchema()._enum(List.of(true)));
+            model.addProperty("attachmentId",text().description("本人专用上传接口返回的签署件 ID"));
+        }
+        archive.addProperty("employeeId",text());
+        archive.addProperty("title",text().minLength(1).maxLength(200));
+        archive.addProperty("startsOn",new DateSchema()); archive.addProperty("endsOn",new DateSchema());
+        archive.addProperty("recipients",new ArraySchema().items(text()).minItems(1).maxItems(1));
+        c.addSchemas("ContractDraftSign",sign); c.addSchemas("SignedContract",archive);
+        var terminate=object("version","reason","effectiveOn"); terminate.addProperty("version",version()); terminate.addProperty("reason",text().maxLength(500)); terminate.addProperty("effectiveOn",text()); c.addSchemas("ContractDraftTerminate",terminate);
+        var fallback=object("reviewerId","version","reason"); fallback.addProperty("reviewerId",text().description("空串表示清空后备配置")); fallback.addProperty("version",version()); fallback.addProperty("reason",text().maxLength(500)); c.addSchemas("ReviewFallbackUpdate",fallback);
         var taskPin=object("taskId","pinned"); taskPin.addProperty("taskId",text()); taskPin.addProperty("pinned",new BooleanSchema()); taskPin.addProperty("pinnedAt",new DateTimeSchema().nullable(true)); c.addSchemas("TaskPin",taskPin);
         };
     }
     @Bean public OpenApiCustomizer requestModels() {
         return api->{
             var bodies=Map.ofEntries(
-                Map.entry("POST /api/auth/register","Registration"),Map.entry("POST /api/auth/login","Login"),Map.entry("POST /api/auth/password","PasswordChange"),
+                Map.entry("POST /api/auth/web-login","Login"),Map.entry("POST /api/auth/login","Login"),Map.entry("POST /api/auth/password","PasswordChange"),
                 Map.entry("POST /api/tasks","TaskDraft"),Map.entry("POST /api/tasks/{id}/events","TaskEvent"),Map.entry("POST /api/tasks/{id}/reassignments","TaskReassignment"),Map.entry("POST /api/tasks/{id}/reschedules","TaskReschedule"),Map.entry("POST /api/tasks/{id}/revisions","TaskRevision"),Map.entry("POST /api/tasks/{id}/deletions","TaskDeletion"),Map.entry("POST /api/tasks/{taskId}/comments","TaskComment"),Map.entry("POST /api/task-labels","TaskLabel"),Map.entry("PUT /api/task-labels/{id}","TaskLabel"),
                 Map.entry("PUT /api/logs/draft","LogDraft"),Map.entry("PUT /api/logs/{id}/content","LogContentUpdate"),Map.entry("POST /api/logs/{id}/submit","Version"),Map.entry("POST /api/logs/{id}/comments","LogComment"),
-                Map.entry("POST /api/reviews/{id}/decision","ReviewDecision"),Map.entry("POST /api/reviews/{id}/reviewer","ReviewerSelection"),Map.entry("POST /api/organization/membership-application","MembershipApplication"),Map.entry("POST /api/organization/reviewer-application","ReviewerApplication"),Map.entry("POST /api/organization/review-policy/revisions","ReviewPolicy"),Map.entry("POST /api/organization/users/{id}/revisions","UserRevision"),Map.entry("POST /api/organization/{kind}/revisions","UnitRevision"),
+                Map.entry("POST /api/reviews/{id}/decision","ReviewDecision"),Map.entry("POST /api/reviews/{id}/reviewer","ReviewerSelection"),
+                Map.entry("PUT /api/reviews/fallback-reviewer","ReviewFallbackUpdate"),
+                Map.entry("POST /api/hr/contracts","SignedContract"),Map.entry("PUT /api/hr/contracts/{id}","SignedContract"),
+                Map.entry("PUT /api/hr/employees/{employee}/contract-draft","ContractDraftUpdate"),
+                Map.entry("POST /api/hr/employees/{employee}/contract-draft/submit","ContractDraftSubmit"),
+                Map.entry("POST /api/hr/employees/{employee}/contract-draft/sign","ContractDraftSign"),
+                Map.entry("POST /api/hr/employees/{employee}/contract-draft/terminate","ContractDraftTerminate"),
+                Map.entry("POST /api/organization/reviewer-application","ReviewerApplication"),Map.entry("POST /api/organization/review-policy/revisions","ReviewPolicy"),Map.entry("POST /api/organization/users/{id}/revisions","UserRevision"),Map.entry("POST /api/organization/{kind}/revisions","UnitRevision"),
                 Map.entry("POST /api/dashboard/company/revisions","CompanyItemRevision"),Map.entry("POST /api/dashboard/personal","PersonalItem"),Map.entry("PUT /api/private-notes","PrivateNote"),Map.entry("PUT /api/profiles/me","Profile"),
                 Map.entry("POST /api/ai/jobs","AiJobRequest"),Map.entry("PUT /api/ai/jobs/{id}/draft","AiDraftEdit"),Map.entry("POST /api/ai/jobs/{id}/confirm-task","ConfirmTask"),Map.entry("POST /api/ai-maps/edges","MapEdge"),
                 Map.entry("POST /api/ai-maps/development/jobs","DevelopmentRequest"),Map.entry("POST /api/ai-memories","MemoryCreate"),Map.entry("POST /api/ai-memories/{id}/revisions","MemoryRevision"),Map.entry("POST /api/ai-memories/{id}/confirm","MemoryConfirm"),Map.entry("PUT /api/ai-memories/preferences/me","MemoryPreferences"),Map.entry("POST /api/ai-maps/development/{id}/feedback","DevelopmentFeedback"));
@@ -205,23 +228,13 @@ public class OpenApi {
                 if(method==PathItem.HttpMethod.GET&&path.equals("/api/logs/{id}")||method==PathItem.HttpMethod.PUT&&path.equals("/api/logs/draft")||method==PathItem.HttpMethod.POST&&path.equals("/api/logs/{id}/submit")) logResponse="LogAccessView";
                 if(method==PathItem.HttpMethod.PUT&&path.equals("/api/logs/{id}/content")) logResponse="LogAccessView";
                 if(logResponse!=null) op.getResponses().addApiResponse("200",new ApiResponse().description("当前日志及操作能力").content(new Content().addMediaType("application/json",new MediaType().schema(ref(logResponse)))));
-                if(Set.of("/api/health","/api/auth/login","/api/auth/register","/api/auth/departments").contains(path)||path.startsWith("/api/assets/")) op.setSecurity(List.of());
+                if(Set.of("/api/health","/api/auth/login","/api/auth/web-login").contains(path)||path.startsWith("/api/assets/")) op.setSecurity(List.of());
                 for(String status:List.of("400","401","403","404","409","429","502","503")) {
-                    if (path.equals("/api/commerce/imports") && method==PathItem.HttpMethod.POST
-                            && (status.equals("400") || status.equals("409"))) continue;
                     op.getResponses().addApiResponse(status,new ApiResponse().description("错误码及 traceId，详情参见后端接口说明").content(new Content().addMediaType("application/json",new MediaType().schema(ref("Error")))));
                 }
             }));
             // 显式记录管理别名，避免前端依靠未登记路径；复制对象不改变普通业务接口。
-            var adminPaths=new LinkedHashMap<String,PathItem>();
-            api.getPaths().forEach((path,item)->{
-                if(path.startsWith("/api/")&&Security.adminWorkspaceAllowed(path.substring(4))) {
-                    var copy=io.swagger.v3.core.util.Json.mapper().convertValue(item,PathItem.class);
-                    copy.readOperations().forEach(op->{ op.setOperationId("adminWorkspace_"+op.getOperationId()); op.setDescription("独立工作台管理员入口：每次请求必须为当前有效ADMIN，否则401/403。"+Objects.toString(op.getDescription(),"")); });
-                    adminPaths.put("/api/admin/workspace"+path.substring(4),copy);
-                }
-            });
-            api.getPaths().putAll(adminPaths);
+
         };
     }
 }

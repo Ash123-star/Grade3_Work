@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 管理入口到真实HTTP、认证、审核和PostgreSQL；复用隔离公司夹具。 */
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
-    "app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026","app.admin-phone=13900000001"
+    "app.admin-account=integration-admin","app.admin-password=Initial-test-password-2026","app.web-admin-account=console-designated","app.admin-phone=13900000001"
 })
 class AdminConsoleIntegrationTest extends IntegrationTestSupport {
     private static final java.util.concurrent.atomic.AtomicInteger CARD_SERIAL=new java.util.concurrent.atomic.AtomicInteger(1);
@@ -22,8 +22,28 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         String team=Db.id();db.update("INSERT INTO teams(id,company_id,department_id,name) VALUES (?,?,?,'测试组')",team,company,department);
         var command=new LinkedHashMap<String,Object>(Map.of("account","console-"+Db.id(),"password","Initial-password-2026","phone","138"+String.format("%08d",java.util.concurrent.ThreadLocalRandom.current().nextInt(100000000)),"name","新同事","departmentId",department,"teamId",team,"managerId",admin));command.put("gender","女");command.put("idCardNumber",card());return command;
     }
+    @Test void jobTitleIsValidatedAuditedAndIndependentOfRole() throws Exception {
+        var command=employeeCommand();
+        command.put("jobTitle","长".repeat(65));
+        onboard(400,command);
+        command.put("jobTitle"," 资深顾问 ");
+        String id=onboard(200,command).path("id").asText();
+        String url="/admin/console/employees?search="+command.get("account");
+        var row=call(200,"GET",url,admin,null).path("items").get(0);
+        assertEquals("资深顾问",row.path("job_title").asText());
+        var archive=call(200,"GET","/admin/console/employees/"+id+"/archive",admin,null);
+        assertEquals("资深顾问",archive.at("/employee/job_title").asText());
+        assertFalse(archive.path("employee").has("id_card_number"));
+        assertEquals("资深顾问",row.path("positionLabel").asText());
+        String revisions="/admin/console/employees/"+id+"/revisions";
+        call(200,"POST",revisions,admin,Map.of("version",1,"reason","清空职务","jobTitle",""));
+        row=call(200,"GET",url,admin,null).path("items").get(0);
+        assertEquals("员工",row.path("positionLabel").asText());
+        assertEquals("EMPLOYEE",row.path("role").asText());
+        assertEquals("资深顾问",db.one("SELECT before_value->>'jobTitle' AS title FROM audit_records WHERE object_id=? AND type='ADMIN_EMPLOYEE_UPDATED'",id).get("title"));
+    }
     @Test void createsEmployeeAndEnforcesPasswordChangeAcrossBusinessEntry() throws Exception {
-        var command=employeeCommand();var created=call(200,"POST","/admin/console/employees",admin,command);String id=created.get("id").asText();
+        var command=employeeCommand();var created=onboard(200,command);String id=created.get("id").asText();
         assertEquals("EMPLOYEE",created.get("role").asText());assertEquals("ACTIVE",created.get("status").asText());assertTrue(created.get("must_change_password").asBoolean());assertFalse(created.has("password_hash"));assertFalse(created.has("password"));
         assertEquals(1,db.count("SELECT count(*) FROM user_roles WHERE user_id=? AND role_id='EMPLOYEE'",id));
         assertEquals(0,db.count("SELECT count(*) FROM review_requests WHERE target_id=?",id));
@@ -41,28 +61,52 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         call(200,"GET","/dashboard",id,null);call(403,"GET","/admin/console/employees",id,null);
     }
     @Test void rejectsDuplicateAndInjectionWithoutPartialWrites() throws Exception {
-        var c=employeeCommand();call(200,"POST","/admin/console/employees",admin,c);
+        var c=employeeCommand();onboard(200,c);
         long auditCount=db.count("SELECT count(*) FROM audit_records WHERE company_id=?",company);
-        call(409,"POST","/admin/console/employees",admin,c);
-        var duplicatePhone=new LinkedHashMap<>(c);duplicatePhone.put("account","other-"+Db.id());call(409,"POST","/admin/console/employees",admin,duplicatePhone);
-        var forged=employeeCommand();forged.put("role","ADMIN");call(400,"POST","/admin/console/employees",admin,forged);
-        var foreignDepartment=employeeCommand();foreignDepartment.put("departmentId",db.one("SELECT department_id FROM users WHERE id=?",foreign).get("department_id"));call(404,"POST","/admin/console/employees",admin,foreignDepartment);
+        onboard(409,c);
+        var duplicatePhone=new LinkedHashMap<>(c);duplicatePhone.put("account","other-"+Db.id());onboard(409,duplicatePhone);
+        var forged=employeeCommand();forged.put("role","ADMIN");onboard(400,forged);
+        var foreignDepartment=employeeCommand();foreignDepartment.put("departmentId",db.one("SELECT department_id FROM users WHERE id=?",foreign).get("department_id"));onboard(404,foreignDepartment);
         assertEquals(1,db.count("SELECT count(*) FROM users WHERE account=?",c.get("account")));assertEquals(auditCount,db.count("SELECT count(*) FROM audit_records WHERE company_id=?",company));
     }
     @Test void filtersDepartmentAndRejectsInvalidReportingNodes() throws Exception {
-        var valid=employeeCommand();var created=call(200,"POST","/admin/console/employees",admin,valid);
+        var valid=employeeCommand();var created=onboard(200,valid);
         var filtered=call(200,"GET","/admin/console/employees?departmentId="+department+"&search="+valid.get("account"),admin,null);
         assertEquals(1,filtered.get("total").asInt());assertEquals(created.get("id").asText(),filtered.get("items").get(0).get("id").asText());
         assertEquals(valid.get("teamId"),filtered.get("items").get(0).get("team_id").asText());
-        var wrongTeam=employeeCommand();wrongTeam.put("departmentId",otherDepartment);call(404,"POST","/admin/console/employees",admin,wrongTeam);
-        var wrongManager=employeeCommand();wrongManager.put("managerId",foreign);call(400,"POST","/admin/console/employees",admin,wrongManager);
-        var ordinaryManager=employeeCommand();ordinaryManager.put("managerId",employee);call(400,"POST","/admin/console/employees",admin,ordinaryManager);
-        var crossDepartmentManager=employeeCommand();crossDepartmentManager.put("managerId",user(company,otherDepartment,"","DIRECTOR",false));call(400,"POST","/admin/console/employees",admin,crossDepartmentManager);
+        var wrongTeam=employeeCommand();wrongTeam.put("departmentId",otherDepartment);onboard(404,wrongTeam);
+        var wrongManager=employeeCommand();wrongManager.put("managerId",foreign);onboard(400,wrongManager);
+        var ordinaryManager=employeeCommand();ordinaryManager.put("managerId",employee);onboard(400,ordinaryManager);
+        var crossDepartmentManager=employeeCommand();crossDepartmentManager.put("managerId",user(company,otherDepartment,"","DIRECTOR",false));onboard(400,crossDepartmentManager);
         call(404,"GET","/admin/console/employees?departmentId=other-company-department",admin,null);
         assertEquals(0,db.count("SELECT count(*) FROM users WHERE account IN (?,?)",wrongTeam.get("account"),wrongManager.get("account")));
     }
+    @Test void employedAccountsCanBeReenabledWithoutNewProofButMustLoginAgain() throws Exception {
+        String password="Reenabled-password-2026";
+        for(String id:List.of(employee,founder)) {
+            db.update("UPDATE users SET password_hash=? WHERE id=?",new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4).encode(password),id);
+            assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE employee_id=?",id));
+            String path="/admin/console/employees/"+id+"/revisions";
+            call(200,"POST",path,admin,Map.of("version",1,"reason","暂时停用","status","DISABLED"));
+            call(401,"GET","/auth/me",id,null);
+            assertEquals("ACCOUNT_DISABLED",call(403,"POST","/auth/login",id,Map.of("account","org-"+id,"password",password)).path("code").asText());
+            var enable=Map.of("version",2,"reason","恢复已入职账号","status","ACTIVE");
+            call(403,"POST",path,colleague,enable);
+            call(409,"POST",path,admin,Map.of("version",1,"reason","过期版本","status","ACTIVE"));
+            assertEquals("DISABLED",db.one("SELECT status FROM users WHERE id=?",id).get("status"));
+            assertEquals("APPLIED",call(200,"POST",path,admin,enable).path("status").asText());
+            assertEquals("ACTIVE",db.one("SELECT status FROM users WHERE id=?",id).get("status"));
+            call(401,"GET","/auth/me",id,null);
+            var login=call(200,"POST","/auth/login",id,Map.of("account","org-"+id,"password",password));
+            tokens.put(id,login.path("token").asText());
+            assertEquals(id,call(200,"GET","/auth/me",id,null).path("id").asText());
+            call(200,"GET","/dashboard",id,null);
+            assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE employee_id=?",id));
+            assertEquals(2,db.count("SELECT count(*) FROM audit_records WHERE object_id=? AND type='ADMIN_EMPLOYEE_UPDATED'",id));
+        }
+    }
     @Test void deniesOtherRolesAndSeparatesCompaniesAndPagination() throws Exception {
-        for(String who:List.of(employee,founder)) { call(403,"GET","/admin/console/employees",who,null);call(403,"POST","/admin/console/employees",who,employeeCommand()); }
+        for(String who:List.of(employee,founder)) { call(403,"GET","/admin/console/employees",who,null);call(403,"POST","/admin/console/contracts/intake/missing/commit",who,Map.of()); }
         call(401,"GET","/admin/console/employees","missing",null);call(400,"GET","/admin/console/employees?limit=0",admin,null);
         call(400,"GET","/admin/console/employees?search="+"a".repeat(101),admin,null);
         db.update("UPDATE users SET status='DISABLED' WHERE id=?",employee);
@@ -81,33 +125,21 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         assertEquals(1,db.count("SELECT count(*) FROM audit_records WHERE object_id=? AND type='ADMIN_EMPLOYEE_UPDATED'",employee));
         assertFalse(db.write(db.one("SELECT before_value,after_value FROM audit_records WHERE object_id=? AND type='ADMIN_EMPLOYEE_UPDATED'",employee)).contains(replacementCard));
     }
-    @Test void webAdminConfirmsPendingAccountWithTeamAndManager() throws Exception {
-        String team=Db.id(),request=Db.id();
-        db.update("INSERT INTO teams(id,company_id,department_id,name) VALUES (?,?,?,'确认归属组')",team,company,department);
-        db.update("UPDATE users SET status='PENDING',team_id=NULL WHERE id=?",employee);
-        db.update("INSERT INTO review_requests(id,company_id,applicant_id,kind,target_id,expected_version,before_value,candidate,reason) VALUES (?,?,?,?,?,1,'{}','{}','待确认')",request,company,employee,"MEMBERSHIP",employee);
-        call(400,"POST","/admin/console/employees/"+employee+"/revisions",admin,Map.of("version",1,"reason","确认","status","ACTIVE","teamId",team,"managerId",""));
-        var result=call(200,"POST","/admin/console/employees/"+employee+"/revisions",admin,Map.of("version",1,"reason","确认","status","ACTIVE","teamId",team,"managerId",founder));
-        assertEquals("APPLIED",result.get("status").asText());
-        var changed=db.one("SELECT status,team_id,employment_start_date FROM users WHERE id=?",employee);
-        assertEquals("ACTIVE",changed.get("status"));assertEquals(team,changed.get("team_id"));assertNotNull(changed.get("employment_start_date"));
-        assertEquals("SUPERSEDED",db.one("SELECT status FROM review_requests WHERE id=?",request).get("status"));
-        var second=call(200,"POST","/admin/console/employees",admin,employeeCommand());String secondId=second.get("id").asText(),secondRequest=Db.id();
-        db.update("UPDATE users SET status='PENDING' WHERE id=?",secondId);
-        db.update("INSERT INTO review_requests(id,company_id,applicant_id,kind,target_id,expected_version,before_value,candidate,reason) VALUES (?,?,?,?,?,1,'{}','{}','待确认')",secondRequest,company,secondId,"MEMBERSHIP",secondId);
-        call(200,"POST","/admin/console/employees/"+secondId+"/revisions",admin,Map.of("version",1,"reason","账号不予启用","status","DISABLED"));
-        assertEquals("SUPERSEDED",db.one("SELECT status FROM review_requests WHERE id=?",secondRequest).get("status"));
-    }
-    @Test void staleMembershipReviewExplainsTargetVersionWithoutChangingAccount() throws Exception {
-        String request=Db.id();
-        db.update("UPDATE users SET status='PENDING',version=4 WHERE id=?",employee);
-        db.update("INSERT INTO review_requests(id,company_id,applicant_id,kind,target_id,expected_version,before_value,candidate,reason,approval_mode) VALUES (?,?,?,?,?,1,'{}',?::jsonb,'确认归属','ADMIN_MEMBERSHIP')",request,company,employee,"MEMBERSHIP",employee,db.write(Map.of("departmentId",department)));
-        db.update("INSERT INTO review_steps(request_id,reviewer_id,applicant_id,position,company_id) VALUES (?,?,?,1,?)",request,admin,employee,company);
-        var detail=call(200,"GET","/admin/console/reviews/"+request,admin,null);
-        assertTrue(detail.get("stale").asBoolean());assertEquals(1,detail.get("expected_version").asInt());assertEquals(4,detail.get("target_version").asInt());
-        assertEquals(0,call(200,"GET","/admin/console/reviews",admin,null).get("total").asInt());
-        call(409,"POST","/admin/console/reviews/"+request+"/decision",admin,Map.of("approve",true,"reason","确认","expectedVersion",1));
+    @Test void pendingAccountCannotBeActivatedEvenWithManagerAndTeam()throws Exception {
+        db.update("UPDATE users SET status='PENDING' WHERE id=?",employee);
+        call(403,"POST","/admin/console/employees/"+employee+"/revisions",admin,
+            Map.of("version",1,"reason","确认","status","ACTIVE","teamId",team,"managerId",founder));
         assertEquals("PENDING",db.one("SELECT status FROM users WHERE id=?",employee).get("status"));
+        call(403,"GET","/dashboard",employee,null);
+    }
+    @Test void legacyMembershipAndDirectAccountCreationStayClosed()throws Exception {
+        var input=employeeCommand();
+        var result=http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/api/admin/console/employees"))
+            .header("Authorization","Bearer "+tokens.get(admin)).header("Content-Type","application/json")
+            .POST(java.net.http.HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(input))).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+        assertTrue(Set.of(404,405).contains(result.statusCode()),result.body());
+        call(404,"GET","/admin/console/reviews",admin,null);
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account=?",input.get("account")));
     }
     Map<String,Object> priority(String title) { return new LinkedHashMap<>(Map.of("title",title,"text","公司重点正文","pinned",true,"archived",false,"position",1,"version",0,"reason","新增事项")); }
     @Test void webAdminPriorityPublishesImmediatelyAndProtectsVersions() throws Exception {
@@ -119,7 +151,7 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         call(409,"POST","/admin/console/priorities/revisions",admin,change);
         assertEquals(0,db.count("SELECT count(*) FROM review_requests WHERE kind='COMPANY_ITEM' AND target_id=?",id));
         var foreignActorCompany=db.one("SELECT company_id FROM users WHERE id=?",foreign).get("company_id");String foreignAdmin=user(foreignActorCompany.toString(),db.one("SELECT department_id FROM users WHERE id=?",foreign).get("department_id").toString(),"","ADMIN",false);
-        assertEquals(0,call(200,"GET","/admin/console/priorities",foreignAdmin,null).get("total").asInt());call(404,"POST","/admin/console/priorities/revisions",foreignAdmin,change);
+        call(403,"GET","/admin/console/priorities",foreignAdmin,null);call(403,"POST","/admin/console/priorities/revisions",foreignAdmin,change);
     }
     @Test void rejectsEleventhPinnedPriorityAtomically() throws Exception {
         for(int i=0;i<10;i++) db.update("INSERT INTO dashboard_items(id,company_id,owner_id,kind,title,body,pinned) VALUES (?,?,?,'COMPANY',?,'{}',true)",Db.id(),company,admin,"事项"+i);
@@ -128,14 +160,14 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test void explainsEveryDuplicateFieldWithoutLeakingExistingIdentity() throws Exception {
-        var original=employeeCommand();call(200,"POST","/admin/console/employees",admin,original);
+        var original=employeeCommand();onboard(200,original);
         for(String field:List.of("account","phone","idCardNumber")) {
             var candidate=employeeCommand();candidate.put(field,original.get(field));
-            var error=call(409,"POST","/admin/console/employees",admin,candidate);
+            var error=onboard(409,candidate);
             assertTrue(error.get("fieldErrors").has(field));assertEquals(1,error.get("fieldErrors").size());
             assertFalse(error.toString().contains(original.get("idCardNumber").toString()));
         }
-        var error=call(409,"POST","/admin/console/employees",admin,original);
+        var error=onboard(409,original);
         assertEquals(3,error.get("fieldErrors").size());
         assertEquals(1,db.count("SELECT count(*) FROM users WHERE account=?",original.get("account")));
     }
@@ -163,8 +195,8 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         call(400,"POST","/admin/console/employees/"+employee+"/revisions",admin,Map.of("version",2,"reason","循环应拒绝","managerId",director));
     }
     @Test void identityUpdateExcludesSelfButRejectsAnotherEmployeeCard() throws Exception {
-        var first=employeeCommand();String one=call(200,"POST","/admin/console/employees",admin,first).get("id").asText();
-        var second=employeeCommand();String two=call(200,"POST","/admin/console/employees",admin,second).get("id").asText();
+        var first=employeeCommand();String one=onboard(200,first).get("id").asText();
+        var second=employeeCommand();String two=onboard(200,second).get("id").asText();
         call(200,"POST","/admin/console/employees/"+one+"/revisions",admin,Map.of("version",1,"reason","核对资料","idCardNumber",first.get("idCardNumber")));
         var error=call(409,"POST","/admin/console/employees/"+one+"/revisions",admin,Map.of("version",2,"reason","重复资料应拒绝","idCardNumber",second.get("idCardNumber")));
         assertTrue(error.get("fieldErrors").has("idCardNumber"));
@@ -182,8 +214,33 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         }
         assertEquals(1,db.count("SELECT count(*) FROM users WHERE phone=?",first.get("phone")));
     }
-    java.net.http.HttpResponse<String> postEmployee(Map<String,Object> command) throws Exception {
-        return http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/api/admin/console/employees")).timeout(java.time.Duration.ofSeconds(20)).header("Authorization","Bearer "+tokens.get(admin)).header("Content-Type","application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(command))).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+    @org.springframework.test.context.DynamicPropertySource static void isolate(org.springframework.test.context.DynamicPropertyRegistry p){cn.workpanel.support.QueueTestSchema.register(p);}
+    @org.junit.jupiter.api.BeforeEach void designate(){
+        db.update("UPDATE users SET account='console-designated' WHERE id=?",admin);
+        db.update("UPDATE sessions SET web_admin=true WHERE user_id=?",admin);
+    }
+    @org.junit.jupiter.api.AfterEach void release(){db.update("UPDATE users SET account=? WHERE id=?","org-"+admin,admin);}
+    com.fasterxml.jackson.databind.JsonNode onboard(int expected,Map<String,Object> command)throws Exception{
+        var response=postEmployee(command);
+        assertEquals(expected,response.statusCode(),response.body());
+        var receipt=JSON.readTree(response.body());
+        if(expected!=200)return receipt;
+        String id=receipt.at("/items/0/employeeId").asText();
+        assertEquals(1,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=? AND employee_id=?",company,id));
+        assertFalse(receipt.toString().contains(command.get("password").toString()));
+        return JSON.valueToTree(db.one("SELECT id,role,status,must_change_password FROM users WHERE company_id=? AND id=?",company,id));
+    }
+    // The intake parser has its own suite. Start at a durable reviewed file for personnel validation tests.
+    java.net.http.HttpResponse<String> postEmployee(Map<String,Object> command)throws Exception{
+        String batch=Db.id(),item=Db.id(),file=Db.id();
+        db.update("INSERT INTO attachments(id,company_id,owner_id,filename,content_type,data,file_hash,contract_intake) VALUES (?,?,?,'fixture.pdf','application/pdf',?,?,true)",file,company,admin,file.getBytes(java.nio.charset.StandardCharsets.UTF_8),Db.hash(file));
+        db.update("INSERT INTO hr_contract_intake_batches(id,company_id,actor_id,status,total_files,processed_files,valid_count) VALUES (?,?,?,'REVIEW_READY',1,1,1)",batch,company,admin);
+        db.update("INSERT INTO hr_contract_intake_items(id,batch_id,company_id,seq_no,attachment_id,filename,detected_type,file_hash,status) VALUES (?,?,?,1,?,'fixture.pdf','PDF',?,'VALID')",item,batch,company,file,Db.hash(file));
+        var input=Map.of("itemId",item,"version",1,"employee",command,"matchAction","CREATE_NEW","contractTitle","劳动合同",
+            "signedOn","2026-01-01","signedConfirmed",true,"startsOn","2026-01-01","endsOn","2027-12-31");
+        return http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/api/admin/console/contracts/intake/"+batch+"/commit"))
+            .timeout(java.time.Duration.ofSeconds(20)).header("Authorization","Bearer "+tokens.get(admin)).header("Idempotency-Key",batch)
+            .header("Content-Type","application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("items",List.of(input))))).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
     }
 
     @Test void openApiDocumentsOptionalFieldErrorsAndManagerOptions() throws Exception {

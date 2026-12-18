@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:typed_data';
 import 'dart:math' as math;
 
@@ -975,7 +976,7 @@ class _StatisticsChoiceSheetState extends State<_StatisticsChoiceSheet> {
       title: widget.title,
       children: [
         TextField(
-          decoration: const InputDecoration(
+          decoration: const PaperInput(
             hintText: '输入名称搜索',
             prefixIcon: Icon(Icons.search),
           ),
@@ -1047,7 +1048,7 @@ class _StatisticsGroupsSheetState extends State<_StatisticsGroupsSheet> {
       title: '${_statMetrics[widget.metric]} · 全部分组',
       children: [
         TextField(
-          decoration: const InputDecoration(
+          decoration: const PaperInput(
             hintText: '搜索姓名或分组',
             prefixIcon: Icon(Icons.search),
           ),
@@ -1572,7 +1573,7 @@ class _AnalyticsExportPageState extends ConsumerState<AnalyticsExportPage> {
           const SizedBox(height: 20),
           PremiumDropdownField<String>(
             initialValue: resource,
-            decoration: const InputDecoration(labelText: '导出内容'),
+            decoration: const PaperInput(labelText: '导出内容'),
             items: const [
               DropdownMenuItem(value: 'logs', child: Text('工作日志')),
               DropdownMenuItem(value: 'tasks', child: Text('工作任务')),

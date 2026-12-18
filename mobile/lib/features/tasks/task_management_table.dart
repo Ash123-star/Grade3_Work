@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'task_management_source.dart';
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:math' as math;
 import 'package:pandora_mobile/theme/sunshine_palette.dart';
 
@@ -133,6 +136,7 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
             Command(pinned ? 'unpin' : 'pin', {'id': record.id}),
           );
       ref.invalidate(recordsProvider('tasks'));
+      await _load(_cursor);
       if (mounted) notice(context, pinned ? '已取消置顶' : '已置顶', success: true);
     } catch (error) {
       if (mounted) {
@@ -149,55 +153,185 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
+    ++_generation;
+    _jumpController.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
     _horizontalController.dispose();
     super.dispose();
   }
 
-  List<Record> _filtered(List<Record> records) {
-    final search = _searchController.text.trim().toLowerCase();
-    return records.where((record) {
-      if (search.isNotEmpty &&
-          !_taskColumns.any(
-            (column) => column.value(record).toLowerCase().contains(search),
-          )) {
-        return false;
-      }
-      return _taskColumns.every((column) {
-        final selectedDate = _dateFilters[column.label];
-        if (selectedDate != null) {
-          final value = column.dateValue?.call(record);
-          if (value == null ||
-              !_matchesDateFilter(column, value, selectedDate)) {
-            return false;
-          }
-        }
-        final filter = _filters[column.label];
-        if (filter == null || filter.isEmpty) return true;
-        final values = _columnValues(column, record);
-        return values.any((value) => filter.contains(value));
-      });
-    }).toList();
+  PageResult? _page;
+  Object? _pageError;
+  bool _loading = true;
+  int _cursor = 0, _pendingCursor = 0, _generation = 0;
+  Timer? _searchTimer;
+  final _jumpController = TextEditingController(text: '1');
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() => _load(0));
   }
 
-  static bool _matchesDateFilter(
-    _TaskColumn column,
-    DateTime value,
-    DateTime selected,
-  ) {
-    final recordDate = DateUtils.dateOnly(value);
-    final filterDate = DateUtils.dateOnly(selected);
-    if (column.label == '开始时间') {
-      return !recordDate.isBefore(filterDate);
+  Future<void> _load(int cursor, {bool reset = false}) async {
+    final generation = ++_generation;
+    final epoch = ref.read(sessionEpochProvider);
+    final loader = ref.read(taskManagementLoaderProvider);
+    final query = Query(
+      cursor: '$cursor',
+      limit: 50,
+      search: _searchController.text.trim(),
+      filters: {
+        for (final e in _filters.entries)
+          e.key: [for (final v in e.value) v == _emptyFilterValue ? '' : v],
+      },
+      dates: {
+        for (final e in _dateFilters.entries)
+          e.key:
+              '${e.value.year.toString().padLeft(4, '0')}-${e.value.month.toString().padLeft(2, '0')}-${e.value.day.toString().padLeft(2, '0')}',
+      },
+    );
+    setState(() {
+      _pendingCursor = cursor;
+      _loading = true;
+      _pageError = null;
+      if (reset) _page = null;
+    });
+    try {
+      final page = await loader(query);
+      if (!mounted ||
+          generation != _generation ||
+          epoch != ref.read(sessionEpochProvider)) {
+        return;
+      }
+      if (cursor > 0 && page.items.isEmpty) {
+        await _load(math.max(0, ((page.total - 1) ~/ 50) * 50));
+        return;
+      }
+      setState(() {
+        _page = page;
+        _cursor = cursor;
+        _loading = false;
+        _jumpController.text = '${cursor ~/ 50 + 1}';
+      });
+    } catch (error) {
+      if (!mounted ||
+          generation != _generation ||
+          epoch != ref.read(sessionEpochProvider)) {
+        return;
+      }
+      setState(() {
+        _pageError = error;
+        _loading = false;
+        if (error is ApiFailure &&
+            [
+              FailureKind.forbidden,
+              FailureKind.unauthorized,
+              FailureKind.notFound,
+            ].contains(error.kind)) {
+          _page = null;
+        }
+      });
     }
-    if (column.label == '截止时间') {
-      return !recordDate.isAfter(filterDate);
+  }
+
+  bool get _hasQuery =>
+      _searchController.text.trim().isNotEmpty ||
+      _filters.values.any((values) => values.isNotEmpty) ||
+      _dateFilters.isNotEmpty;
+
+  void _queryChanged({bool debounce = false}) {
+    _searchTimer?.cancel();
+    ++_generation;
+    setState(() {
+      _page = null;
+      _loading = true;
+      _pageError = null;
+    });
+    if (debounce) {
+      _searchTimer = Timer(
+        const Duration(milliseconds: 300),
+        () => _load(0, reset: true),
+      );
+    } else {
+      _load(0, reset: true);
     }
-    return DateUtils.isSameDay(recordDate, filterDate);
+  }
+
+  Widget _pagination() {
+    final page = _page;
+    if (page == null) return const SizedBox.shrink();
+    final pages = math.max(1, (page.total / 50).ceil());
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Text(
+                  '显示 ${page.items.isEmpty ? 0 : _cursor + 1}–${_cursor + page.items.length} 条 / 共 ${page.total} 条',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              const Text('每页 50 条', style: TextStyle(fontSize: 11)),
+            ],
+          ),
+          Row(
+            children: [
+              PaperButton(
+                '上一页',
+                _loading || _cursor == 0
+                    ? null
+                    : () => _load(math.max(0, _cursor - 50)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('task-page-number'),
+                  controller: _jumpController,
+                  enabled: !_loading,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (_) => _jump(pages),
+                  decoration: PaperInput(
+                    labelText: '跳转页码',
+                    suffixText: '/ $pages 页',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              PaperButton('跳转', _loading ? null : () => _jump(pages)),
+              const SizedBox(width: 8),
+              PaperButton(
+                '下一页',
+                _loading || page.nextCursor == null
+                    ? null
+                    : () => _load(int.parse(page.nextCursor!)),
+                action: PaperAction.primary,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _jump(int pages) {
+    final page = int.tryParse(_jumpController.text);
+    if (page == null || page < 1 || page > pages) {
+      notice(context, '请输入1到$pages之间的页码');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    _load((page - 1) * 50);
   }
 
   Future<void> _editFilter(_TaskColumn column, List<Record> records) async {
+    final epoch = ref.read(sessionEpochProvider);
     if (column.dateValue != null) {
       final choice = await showTuantuanBottomSheet<_TaskDateFilterResult>(
         context: context,
@@ -216,18 +350,21 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
           _dateFilters[column.label] = choice.date!;
         }
       });
+      _queryChanged();
       return;
     }
-    final options =
-        records
-            .expand((record) => _columnValues(column, record))
-            .toSet()
-            .toList()
-          ..sort((a, b) {
-            if (a == _emptyFilterValue) return -1;
-            if (b == _emptyFilterValue) return 1;
-            return a.toLowerCase().compareTo(b.toLowerCase());
-          });
+    List<String> options;
+    try {
+      options = (await ref.read(taskManagementOptionsProvider)(
+        column.label,
+      )).map((v) => v.isEmpty ? _emptyFilterValue : v).toList();
+    } catch (error) {
+      if (mounted) {
+        notice(context, error is ApiFailure ? error.message : '筛选项读取失败，请重试');
+      }
+      return;
+    }
+    if (!mounted || epoch != ref.read(sessionEpochProvider)) return;
     final value = await showTuantuanBottomSheet<Set<String>>(
       context: context,
       isScrollControlled: true,
@@ -238,7 +375,7 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
         initialValues: _filters[column.label] ?? const {},
       ),
     );
-    if (value == null || !mounted) return;
+    if (value == null || !mounted || epoch != ref.read(sessionEpochProvider)) return;
     setState(() {
       if (value.isEmpty) {
         _filters.remove(column.label);
@@ -246,19 +383,30 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
         _filters[column.label] = value;
       }
     });
-  }
-
-  static Iterable<String> _columnValues(_TaskColumn column, Record record) {
-    final values = (column.options?.call(record) ?? [column.value(record)])
-        .map((value) => value.trim())
-        .where((value) => value.isNotEmpty)
-        .toSet();
-    return values.isEmpty ? const [_emptyFilterValue] : values;
+    _queryChanged();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(recordsProvider('tasks'));
+    ref.listen<int>(sessionEpochProvider, (before, after) {
+      if (before == after) return;
+      _searchTimer?.cancel();
+      _filters.clear();
+      _dateFilters.clear();
+      _pinBusy.clear();
+      _searchController.clear();
+      _cursor = 0;
+      _load(0, reset: true);
+    });
+    ref.listen(
+      taskManagementLoaderProvider,
+      (_, _) => _load(_cursor, reset: true),
+    );
+    final state = _page != null
+        ? AsyncData<PageResult>(_page!)
+        : _pageError != null
+        ? AsyncError<PageResult>(_pageError!, StackTrace.current)
+        : const AsyncLoading<PageResult>();
     final colors = Theme.of(context).colorScheme;
     final tableWidth = _taskColumns.fold<double>(
       0,
@@ -297,8 +445,8 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
                 child: TextField(
                   controller: _searchController,
                   focusNode: _searchFocus,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
+                  onChanged: (_) => _queryChanged(debounce: true),
+                  decoration: PaperInput(
                     hintText: '搜索任务名称、标签、参与人或日期',
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: _searchController.text.isEmpty
@@ -308,21 +456,23 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
                             icon: Icons.close_rounded,
                             onPressed: () {
                               _searchController.clear();
-                              setState(() {});
+                              _queryChanged();
                             },
                           ),
                   ),
                 ),
               ),
+              if (_loading && _page != null)
+                const LinearProgressIndicator(minHeight: 2),
+              if (_pageError != null && _page != null)
+                RecordFailure(_pageError!, retry: () => _load(_pendingCursor)),
               Expanded(
                 child: state.when(
                   loading: () => const LoadingSkeleton(),
-                  error: (error, _) => RecordFailure(
-                    error,
-                    retry: () => ref.invalidate(recordsProvider('tasks')),
-                  ),
+                  error: (error, _) =>
+                      RecordFailure(error, retry: () => _load(_pendingCursor)),
                   data: (page) {
-                    final rows = _filtered(page.items);
+                    final rows = page.items;
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Material(
@@ -381,7 +531,7 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
                                         hasScrollBody: false,
                                         child: Center(
                                           child: Text(
-                                            page.items.isEmpty
+                                            page.items.isEmpty && !_hasQuery
                                                 ? '暂无任务记录'
                                                 : '没有符合条件的任务',
                                             style: Theme.of(context)
@@ -397,19 +547,20 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
                                     else
                                       SliverList.builder(
                                         itemCount: rows.length,
-                                        itemBuilder: (context, index) =>
-                                            _TaskRow(
-                                              record: rows[index],
-                                              alternate: index.isOdd,
-                                              pinBusy: _pinBusy.contains(
-                                                rows[index].id,
-                                              ),
-                                              onPin: () =>
-                                                  _togglePin(rows[index]),
-                                              onTap: () => context.push(
-                                                '/item/tasks/${rows[index].id}',
-                                              ),
-                                            ),
+                                        itemBuilder: (context, index) => _TaskRow(
+                                          record: rows[index],
+                                          alternate: index.isOdd,
+                                          pinBusy: _pinBusy.contains(
+                                            rows[index].id,
+                                          ),
+                                          onPin: () => _togglePin(rows[index]),
+                                          onTap: () async {
+                                            await context.push(
+                                              '/item/tasks/${rows[index].id}',
+                                            );
+                                            if (mounted) _load(_cursor);
+                                          },
+                                        ),
                                       ),
                                   ],
                                 ),
@@ -422,6 +573,7 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
                   },
                 ),
               ),
+              _pagination(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
                 child: Align(
@@ -516,7 +668,7 @@ class _TaskFilterSheetState extends State<_TaskFilterSheet> {
             TextField(
               controller: _controller,
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
+              decoration: PaperInput(
                 hintText: '搜索候选值',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _controller.text.isEmpty

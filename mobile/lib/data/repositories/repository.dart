@@ -30,6 +30,35 @@ abstract interface class Repository {
   });
 }
 
+/// Disable using the existing full update, preserving department scope and version.
+extension TaskLabelMaintenance on Repository {
+  Future<Record> disableTaskLabel(Record label, Session actor) async {
+    if (!actor.canReadBusiness || actor.role != UserRole.founder) {
+      throw const ApiFailure(FailureKind.forbidden, '仅创始人可停用标签');
+    }
+    final fields = label.fields;
+    final department = fields['departmentId'] ?? fields['department_id'];
+    if (fields['status'] != 'ACTIVE' || label.id.isEmpty ||
+        label.title.trim().isEmpty || label.version < 1 ||
+        (fields['category']?.toString().trim() ?? '').isEmpty ||
+        !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch('${fields['color']}')) {
+      throw const ApiFailure(FailureKind.conflict, '标签信息已变化，请刷新后重试');
+    }
+    final updated = await execute('task-labels', Command('update', {
+      'id': label.id,
+      'name': label.title,
+      'category': fields['category'],
+      'color': fields['color'],
+      'departmentId': ?department,
+      'status': 'DISABLED',
+    }, version: label.version));
+    if (updated.id != label.id || updated.fields['status'] != 'DISABLED') {
+      throw const ApiFailure(FailureKind.conflict, '未确认停用结果，请刷新标签');
+    }
+    return updated;
+  }
+}
+
 class HttpRepository implements Repository {
   HttpRepository(
     String baseUrl,
@@ -93,7 +122,6 @@ class HttpRepository implements Repository {
             final failure = ApiFailure.fromDio(error);
             final public = [
               '/auth/login',
-              '/auth/register',
               '/auth/departments',
             ].contains(error.requestOptions.path);
             if (!public &&
@@ -459,6 +487,7 @@ class HttpRepository implements Repository {
     if (raw.containsKey('submitted_at')) {
       fields['submittedAt'] = raw['submitted_at'];
     }
+    if (raw['readOnly'] == true) fields['readOnly'] = true;
     if (raw.containsKey('deadline')) fields['deadline'] = raw['deadline'];
     if (raw.containsKey('start_at')) fields['startAt'] = raw['start_at'];
     if (raw.containsKey('startAt')) fields['startAt'] = raw['startAt'];
@@ -692,6 +721,8 @@ class HttpRepository implements Repository {
     final taskReview = '${raw['kind'] ?? ''}'.startsWith('TASK');
     final title = raw.containsKey('recipient_id')
         ? notificationDisplayTitle(raw['title'], raw['type'])
+        : raw['kind']=='CUSTOMER_FOLLOWUP'
+        ? '${raw['title']??raw['candidate']?['title']??'客户跟进审核'}'
         : raw.containsKey('business_date') || raw.containsKey('businessDate')
         ? workLogTitle(fields, explicitTitle: raw['title'])
         : '${raw['title'] ?? raw['name'] ?? (taskReview ? '任务审核申请' : null) ?? (raw.containsKey('actor_id') ? raw['type'] : null) ?? (raw.containsKey('recipient_id') ? fields['type'] : null) ?? '记录'}';
@@ -762,6 +793,28 @@ class HttpRepository implements Repository {
         return _page(response.data);
       }
       final parameters = _query(query, resource: resource);
+      if (resource == 'tasks/management/options') {
+        final response = await _getWithRetry<Map<String, dynamic>>(
+          '/tasks/management/options',
+          queryParameters: {'column': query.search},
+        );
+        return PageResult([
+          for (final value in response.data!['items'] as List)
+            Record(id: '$value', title: '$value'),
+        ]);
+      }
+      if (resource == 'tasks/management') {
+        final response = await _getWithRetry<Map<String, dynamic>>(
+          '/tasks/management',
+          queryParameters: {
+            ...parameters,
+            'filters': jsonEncode(query.filters),
+            'dates': jsonEncode(query.dates),
+          },
+        );
+        return _page(response.data);
+      }
+
       if (resource == 'notifications') {
         return await _notificationPage(parameters);
       }
@@ -938,6 +991,7 @@ class HttpRepository implements Repository {
         'organization' ||
         'organization/profile' => '/profiles/${Uri.encodeComponent(id)}',
         'tasks' => '/tasks/${Uri.encodeComponent(id)}',
+        'customer-tasks' => '/customers/${Uri.encodeComponent(ownerId ?? '')}/tasks/${Uri.encodeComponent(id)}',
         'logs' || 'logs/subordinates' => '/logs/${Uri.encodeComponent(id)}',
         'reviews' => '/reviews/${Uri.encodeComponent(id)}',
         'ai-maps' => '/ai-maps',
@@ -1173,13 +1227,6 @@ class HttpRepository implements Repository {
       if (resource == 'auth') {
         final body = switch (command.action) {
           'login' => {'account': v['账号'], 'password': v['密码']},
-          'register' => {
-            'account': v['账号'],
-            'password': v['密码'],
-            'phone': v['手机号'],
-            'name': v['姓名'] ?? v['账号'],
-            'departmentId': v['departmentId'] ?? v['部门'],
-          },
           'password' => {'oldPassword': v['原密码'], 'newPassword': v['新密码']},
           'logout' => null,
           _ => throw const ApiFailure(FailureKind.unavailable, '后端未提供该认证操作'),
@@ -1424,6 +1471,10 @@ class HttpRepository implements Repository {
         );
       }
       if (resource == 'reviews') {
+        if(command.action=='withdraw-followup'){
+          return await _postRecord('/reviews/${Uri.encodeComponent(_commandId(command))}/withdraw-customer',
+            {},idempotencyKey:command.idempotencyKey);
+        }
         if (command.action == 'reroute') {
           return await _postRecord(
             '/reviews/${Uri.encodeComponent(_commandId(command))}/reroute',

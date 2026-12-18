@@ -41,7 +41,7 @@ public class OrganizationRepository {
         // 在同一请求的数据库快照中聚合，避免移动端逐人请求及重复参与记录放大计数。
         // 他人草稿不参与状态计算；所有任务同时受请求者的TaskAccess范围约束。
         String sql="WITH participant_summary AS MATERIALIZED (SELECT p.user_id,count(*) AS participating_count,count(*) FILTER (WHERE t.phase NOT IN ('ACCEPTED','ARCHIVED','WITHDRAWN')) AS active_count FROM tasks t JOIN task_participants p ON p.task_id=t.id AND p.company_id=t.company_id WHERE "+taskScope.sql()+" GROUP BY p.user_id) SELECT u.id,u.name,u.role,u.status,u.department_id,u.team_id,u.version,u.employment_start_date AS \"employmentStartDate\",d.name AS department,tm.name AS team_name,"
-            +"u.department_id AS \"departmentId\",u.team_id AS \"teamId\",d.name AS \"departmentName\",tm.name AS \"teamName\","
+            +"u.job_title AS \"jobTitle\",u.business_position AS \"businessPosition\",u.department_id AS \"departmentId\",u.team_id AS \"teamId\",d.name AS \"departmentName\",tm.name AS \"teamName\","
             +"(u.status='ACTIVE') AS \"taskSelectable\",CASE WHEN d.id IS NULL THEN '[]'::jsonb WHEN tm.id IS NULL THEN jsonb_build_array(jsonb_build_object('id',d.id,'name',d.name,'kind','DEPARTMENT')) ELSE jsonb_build_array(jsonb_build_object('id',d.id,'name',d.name,'kind','DEPARTMENT'),jsonb_build_object('id',tm.id,'name',tm.name,'kind','TEAM')) END AS \"organizationPath\","
             +"COALESCE(summary.participating_count,0) AS \"participatingTaskCount\",COALESCE(summary.active_count,0) AS \"activeTaskCount\","
             +"(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AS \"summaryDate\","
@@ -51,6 +51,7 @@ public class OrganizationRepository {
             +"LEFT JOIN participant_summary summary ON summary.user_id=u.id "
             +"WHERE "+where+" ORDER BY u.name,u.id LIMIT ? OFFSET ?";
         var items = db.rows(sql, pageArgs.toArray());
+        items.forEach(cn.workpanel.core.EmployeePosition::enrich);
         return Map.of("items", items, "total", total, "nextCursor", String.valueOf((long) cursor + items.size()));
     }
     public void department(String id, String company) { db.one("SELECT id FROM departments WHERE id=? AND company_id=?", id, company); }
@@ -62,7 +63,6 @@ public class OrganizationRepository {
         return rows.isEmpty() ? "" : Db.str(rows.getFirst(), "manager_id");
     }
     public long otherAdministrators(String company, String id) { return db.count("SELECT count(*) FROM users WHERE company_id=? AND role='ADMIN' AND status='ACTIVE' AND id<>?", company, id); }
-    public long pendingMembership(String id) { return db.count("SELECT count(*) FROM review_requests WHERE applicant_id=? AND kind='MEMBERSHIP' AND status='PENDING'", id); }
     public Map<String, Object> policy(String company) { return db.one("SELECT version,review_policy FROM companies WHERE id=?", company); }
     public Map<String, Object> policyValues(String company) { return db.read(policy(company).get("review_policy")); }
     public Map<String, Object> unit(String kind, String id, String company) {

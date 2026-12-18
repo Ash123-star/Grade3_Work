@@ -1,42 +1,65 @@
 ## ADDED Requirements
-### Requirement: Explicit personnel permissions
-P0。系统 SHALL 仅允许同公司、在职、已改初始密码且账号与配置精确匹配的 ADMIN 访问档案、合同及附件。旧 READ/MANAGE 授权和原上传者身份不得放行。
-#### Scenario: Unauthorized request
-- **WHEN** 未授权员工或其他公司人员请求合同或附件
-- **THEN** 系统拒绝访问且不返回敏感字段
-#### Scenario: Revoked access
-- **WHEN** 原管理员账号变更、停用或不再符合条件
-- **THEN** 旧会话后续请求立即失去合同访问权限
-### Requirement: Employee contract archive
-P0。系统 SHALL 复用员工ID和岗位，支持职责、合同日期及私有附件归档；修改必须检查版本并记录审计。
-#### Scenario: Valid archive
-- **WHEN** 指定管理账号提交有效日期和本人上传的独立附件
-- **THEN** 合同保存并仅可由同公司指定管理账号查看
-#### Scenario: Invalid revision
-- **WHEN** 日期无效、员工跨公司、附件被其他业务占用或版本过期
-- **THEN** 请求拒绝且不部分修改
-### Requirement: Idempotent expiry reminder
-P0。系统 SHALL 按北京时间在到期前30天、7天、当天仅向当前符合条件的公司管理账号发送站内提醒；历史合同接收人不作为投递依据，合同版本、节点、人员组合不得重复发送。
-#### Scenario: Repeated scan
-- **WHEN** 同一节点被重复或并发扫描
-- **THEN** 每位接收者仅生成一条事务消息
-#### Scenario: Ineligible recipient
-- **WHEN** 接收者已停用或撤权
-- **THEN** 不发送提醒且不能读取合同或通过通知列表、未读数、SSE 获取旧提醒
-### Requirement: Unified employee management
-P0。系统 SHALL 将档案与合同放在 Web 员工管理下，旧 `/hr` 地址兼容跳转，不提供授权或指定提醒接收人控件。
-#### Scenario: Initial password change
-- **WHEN** 首次登录的账号需要更换初始密码
-- **THEN** 人事入口先允许改密并要求以新密码重新登录，在授权确认前不加载人事数据；原密码错误时保留改密入口并显示错误
-#### Scenario: Historical grant
-- **WHEN** 有旧权限的员工或非指定 ADMIN 使用旧链接或直接请求
-- **THEN** 页面拒绝加载私有数据，服务端拒绝读写及授予权限
 
-### Requirement: Initial unsigned employee draft
-P0。系统 SHALL 为入职员工及存量在职且无归档的员工建立唯一初始未签草稿，仅带入可核对的双方名称。系统 MUST NOT 自动填写金额、期限或签署日期。
-#### Scenario: Activation or migration replay
-- **WHEN** 在职员工缺少合同，或其有效状态被重复保存
-- **THEN** 仅保留一份初始草稿；不覆盖已有草稿或归档，停用及待确认员工不补建。
-#### Scenario: Partial and conflicting edits
-- **WHEN** 指定管理员保存草稿，但尚未填写工资、期限或上传附件
-- **THEN** SHALL 允许以当前版本部分保存；旧版本写入拒绝，不覆盖已保存内容，不产生归档或提醒。
+### Requirement: 合同先行的入职
+
+P0。系统 MUST 先收到已签合同或创始人替代证明，OCR 辅助提取并要求管理员核对、补齐后才完成归档和录用。
+
+#### Scenario: 普通员工与创始人
+- **WHEN** 分别提供已签劳动合同或创始人任职协议
+- **THEN** 可对照原文确认字段，成功归档并完成入职后直接启用账号，不产生待确认账号；创始人无直属上级。
+
+#### Scenario: 失败与重试
+- **WHEN** 无材料、未签草稿、无效文件、识别不确定、私有存储失败或重复提交
+- **THEN** 缺证据字段待人工确认；无有效原件不得完成；故障不留可用账号，重试不重复入职。
+
+#### Scenario: 停用后恢复启用
+- **WHEN** 管理员将已经入职且停用的账号恢复启用
+- **THEN** 服务端 MUST 不重复要求归档合同或证明，也不以当前合同有效期阻止恢复；权限、版本、公司范围和组织校验保持不变。首次入职仍不能用未签草稿替代签署件。
+
+#### Scenario: 身份冲突
+- **WHEN** 同名或识别证件与现有员工冲突
+- **THEN** 人工核对前不自动合并或另建员工。
+
+### Requirement: 标准模板与归档文件
+
+P0。系统 SHALL 使用有版本的正式劳动合同模板，不随意改写条款或填入演示数据。
+
+#### Scenario: 准备签署
+- **WHEN** 管理员下载模板、生成待签稿
+- **THEN** 模板为 DOCX，待签同版 DOCX/PDF 可核对，不计作已归档。
+
+#### Scenario: 正式文件
+- **WHEN** 管理员打开当前或历史版本
+- **THEN** 在线查看该版 PDF，支持下载 PDF 和对应原件；原件为 DOCX 时可下载 DOCX。
+
+#### Scenario: 权限收回
+- **WHEN** 旧上传者、其他管理员、创始人或员工直接访问文件
+- **THEN** 不因身份、归属或旧权限放行，撤权后旧链接失效。
+
+### Requirement: 合同更新须有新原件
+
+P0。每次有效更新 MUST 上传并核对新签署文件，旧版本及文件不可变。
+
+#### Scenario: 上传新版本
+- **WHEN** 同一员工已有签署版且新文件核对通过
+- **THEN** 版本递增；新旧签章、页序和文件分别可查，变更可追溯。
+
+#### Scenario: 仅修改字段
+- **WHEN** 只改标题、日期、重复原件、并发旧版或转换失败
+- **THEN** 不得切换有效版本；缺件状态保留在审计接口，不列入阅读器的历史选择项。仅有至少两个原件就绪且非空的版本时才计入历史筛选。当前版本缺件时明确提示，不伪造 PDF。
+
+### Requirement: 有效合同到期提醒
+
+P0。系统 SHALL 在上海时间到期前 30 天、7 天、当天仅向有效指定管理员提醒，按版本和节点去重。
+
+#### Scenario: 定时重试
+- **WHEN** 同一节点执行两次
+- **THEN** 仅投递一次。
+
+#### Scenario: 续签或终止
+- **WHEN** 旧合同被替代或终止
+- **THEN** 保留历史，停止原版后续提醒。
+
+#### Scenario: 旧分级授权退出
+- **WHEN** 已登录用户请求历史人事分级授权写入地址
+- **THEN** 服务端 SHALL 不注册该路由，返回 404，接口目录不列出该操作；历史授权数据不删除，也不能作为读取合同的依据。

@@ -20,6 +20,7 @@ public class CustomerChangeReviewService{
     @Transactional
     public Map<String,Object> requestAccess(Actor request,String id,Map<String,Object> body,String key){
         Actor applicant=actors.fresh(request);
+        if(applicant.admin())throw ApiError.forbidden();
         if(CustomerSharing.founder(applicant))throw ApiError.bad("ALREADY_AUTHORIZED","创始人无需申请客户读取权");
         Db.fields(body,"resources","endsAt","reason");
         var resources=CustomerSharing.requestable(body.get("resources"));

@@ -1,8 +1,24 @@
-> 当前审核规则：创始人权限内除 MEMBERSHIP/OFFLINE_DELIVERY 外的新操作免审，MEMBERSHIP 继续管理员确认；二期 OFFLINE_DELIVERY 须由独立合资格人员审批，禁止创始人免审或自审。部门经理仅由当前有效直属上级审批，其他创始人不可代审。V32 作废旧 FOUNDER_PEER 待审及待审步骤并留审计/通知，必须重新提交，禁止 reroute 恢复或更换审核人；已决历史保留。下文 V28 互审描述仅为历史，当前通用规格见 openspec/changes/multi-founder-review/specs/multi-founder-review/spec.md。
-
 # 后端数据库字段说明
 
+## v4.0 工作区迁移 V68–V76
+
+- V68–V69：`sessions.web_admin` 默认 false。`customers.created_by` 保留有证据的创建人，`review_founder_id` 记录审核责任；历史注册和线下待审单作废。`customer_share_windows.revoked_at` 仅撤销单个来源。`customer_personal_plans` 按客户、提交人、提交时间取最新正式记录。`customer_member_periods` 保存独立会员期和核销引用，金额未知时保留 NULL，不迁移旧 VIP 余额。
+- V70–V71：`attachments.signed_for` 绑定已有员工；`employee_contract_versions.original_id` 只关联同公司快照中的原件。`unsigned_contract_hashes` 记录入职前待签件摘要，`employee_contracts.proof_type` 区分劳动合同与任职证明，历史未知留空。
+- V72 固定标签及会员期触发器的架构搜索路径。V73–V74 的 `pdf_id` 分别关联正式版本和待核对批次文件。PDF 原件复用原文件，其他格式以独立私有附件保存转换件。已归档的原件和 PDF 不随暂存批次过期删除。
+
+- V75：`signed_original_previews` 将已有员工的非 PDF 原件和转换件一一配对，两个附件与员工均以公司内复合外键校验。原始 PDF 仍使用 V70 的 `signed_for`。配对不代表归档；签署、换版前需复查员工、上传人、文件状态及两份内容的摘要。归档后按版本引用读取，未归档对象仍按暂存策略清理。
+
+- V76：`customer_member_periods.allowance` 保存授权额度，区别于实付 `paid`。新期额度为 10000.00，实付为 0；`redeemed + remaining = allowance`。历史额度不自动填充。`member_import_batches` 保存文件摘要、操作者、行数及回执，`member_import_orders` 以公司和订单编号为主键，关联批次及会员期，保存来源行、中奖、订单金额、实际扣减和前后余额。文件正文、备注、电话、物流不写入流水。沿用 `CommandKeys` 记录确认请求，操作类型 `MEMBER_IMPORT_V4`。
+
+以下历史模型与上述变更冲突时，以 Flyway 已应用版本及[运行契约](backend-interface.md)为准。
+
 本文说明当前运行 Spring Boot 后端使用的 PostgreSQL 数据库。实际启动时使用 `server/src/main/resources/db/migration/` 的 Flyway 迁移；`deploy/postgresql/` 是独立的数据基础设施包，字段模型和 ID 类型不同，不能把两套脚本混合执行。
+
+V62 合同生命周期与 V63 公司后备审批见下文。V64 为 `offline_deliveries` 追加 location/outcome（旧记录为空串），新增带公司/客户/参与记录及附件复合外键的 `customer_participation_attachments`。
+
+V65（#130 / #107 / #116）允许 `member_value_entries` 记录带符号的前后净额，保留冲正约束；CREDIT 必须在原 `source_id` 和公司内 `commerce_import_id` 间二选一，新增客户活动时间索引。`commerce_import_previews.summary` 存预检报告，默认 30 分钟过期；升级前未确认的预检失效，须重新上传。
+
+`hr_contract_intake_batches` 按公司及发起人隔离，24 小时到期；`hr_contract_intake_items` 每文件一行，保存附件、识别证据、状态、版本及确认关联。`attachments.contract_intake` 在上传前标识原件；`hr_reserved_attachments` 统一引用待审核原件、合同档案及 V62 草稿生成件，禁止跨业务复用。清理到期批次不得清理已归档原件。回退时先停写并保留 V65 数据；已有负净额或七列入账时不能直接恢复旧约束或旧服务。
 
 V40 仅扩展 `review_requests` 的审核模式和决定来源约束，`TASK_MANAGER`、`TASK_RECIPIENT` 只允许用于 `TASK_CREATE`。历史行不回填、不重路由；新机制沿用带公司外键、禁止自审的 `review_steps`，关闭新入口不删除历史决定。依赖 V36 的员工职位与目录基线。
 
@@ -181,3 +197,21 @@ V34 在整合版 V31–V33 之后新增必要移动推送；本次合并沿用�
 | `push_reminder_deadlines` | DISPATCHED/RECEIVED任务deadline部分索引，1分钟阶段窗口 |
 
 不补推历史通知。设备注销、改密会话级联删除；投递诊断非待发记录保留30天。回滚先关闭开关，保留表及已发布迁移，不删除迁移历史。
+
+## 合同生命周期与非 CRM 后备审批（2026-12-11，Issue #130）
+
+V62 为 `employee_contract_drafts` 增加 `status(DRAFT/PENDING_SIGNATURE/SIGNED/TERMINATED)`、名称/起止日期、`contract_id`、`generated_version`、DOCX/PDF/签署件附件、提交/签署/终止人员与时间、终止原因/生效日及生成失败诊断；`employee_contract_draft_versions` 同步快照名称/日期/状态。`employee_contracts` 增加 `status(SIGNED/TERMINATED)`、`signed_on` 与终止字段，新增仅覆盖 SIGNED 的到期索引；到期扫描与提醒列表只处理 SIGNED 合同。草稿生成件已纳入合同附件保护和存储清理排除。
+
+V63 新增 `company_review_fallbacks(company_id, reviewer_id, version, updated_by, updated_at)`，并在 `review_requests` 增加可空 `fallback_reviewer_id` 复合外键及待审索引；审核模式仍为 `DIRECT_MANAGER`，后备来源单独记录。历史审批行不回填，无配置时保持原有待分派行为。
+
+## 客户经营（V67，Issue #105）
+
+`customer_reminder_state` 按 `(company_id,customer_id,category)` 保存公司共享的最近事件 `occurrence`、处理状态、版本、操作人和更新时间。客户和操作人均为公司复合外键，客户删除时级联清理。未出现或事件不同视为待处理、版本 0；同一事件每次操作递增版本，下一事件首次处理从 1 开始。历史操作写入 `audit_records`。不改正式跟进、账本或审批数据。
+
+交接复用 V66 `customer_owners`、`customers.owner_id` 和客户版本，审计类型 `CUSTOMER_HANDOFF`，两类写操作均复用命令回执。发布前备份，先迁移再开放 Web。回退先撤入口与新 API，保留 V67 表和 Flyway 记录；回退代码不撤销已交接的归属，需要按审计与最新版本逐笔核对，不能批量覆盖后续修改。
+
+## 客户派发与跟进审核（V66，Issue #105、#130）
+
+[V66](../server/src/main/resources/db/migration/V66__crm_refinement_and_followup_approval.sql) 将 `STANDARD` 转 `NORMAL`，其余旧等级（含 `SILVER`）转 `VIP`；细分值不可逆，升级前备份。`users.job_title` 可空、最长 64 字。`customer_owners` 按公司、客户、员工唯一，位置 0–19，旧 `owner_id` 回填第 0 位，后续保持首位镜像。`active_customer_owners` 只取在职已改密者，`customer_read_grants` 联合原授权和负责人基础身份、正式跟进；不扩展资料编辑、参与记录或消费授权。`customer_share_windows.delegable` 存量归零并约束为假。
+
+`review_requests` 新增 `CUSTOMER_FOLLOWUP`。待审附件由 `customer_progress_pending_attachments` 唯一预留；通过时同事务迁移至正式关联并写入 `customer_progress.review_request_id`（唯一）、`approved_by`、`approved_at`，历史和创始人直存可空。驳回、撤回释放预留。`customer_bound_files` 统一供文件清理和跨用途绑定检查使用。回退旧应用前须处理新增待审单，不得回删已发布迁移。

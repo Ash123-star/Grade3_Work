@@ -14,15 +14,9 @@ import java.util.Map;
 public class AuthRepository {
     private final Db db;
     public AuthRepository(Db db) { this.db = db; }
-    public List<Map<String, Object>> departments() { return db.rows("SELECT id,name FROM departments WHERE company_id='default' ORDER BY id"); }
-    public void requireDepartment(String id) { db.one("SELECT id FROM departments WHERE id=? AND company_id='default'", id); }
     public Map<String, Object> user(String id) { return db.one("SELECT * FROM users WHERE id=?", id); }
     public Map<String, Object> lockedUser(String id) { return db.one("SELECT * FROM users WHERE id=? FOR UPDATE", id); }
     public List<Map<String, Object>> account(String account) { return db.rows("SELECT * FROM users WHERE account=? FOR UPDATE", account); }
-    public void register(String id, String account, String hash, String phone, String name, String department) {
-        db.update("INSERT INTO users(id,company_id,account,password_hash,phone,name,department_id,role,status) VALUES (?,'default',?,?,?,?,?,'EMPLOYEE','PENDING')", id, account, hash, phone, name, department);
-        db.update("INSERT INTO user_roles VALUES (?,'EMPLOYEE')", id);
-    }
     public LoginState lockLogin(String key, Instant now) {
         db.update("INSERT INTO auth_login_state(account_hash,updated_at) VALUES (?,?) ON CONFLICT DO NOTHING", key, Timestamp.from(now));
         var row = db.one("SELECT failures,locked_until FROM auth_login_state WHERE account_hash=? FOR UPDATE", key);
@@ -34,7 +28,13 @@ public class AuthRepository {
     public int cleanLoginStates(Instant cutoff, Instant now) {
         return db.update("DELETE FROM auth_login_state WHERE updated_at<? AND (locked_until IS NULL OR locked_until<=?)", Timestamp.from(cutoff), Timestamp.from(now));
     }
-    public void session(String token, String user, Instant expires) { db.update("INSERT INTO sessions VALUES (?,?,?)", Db.hash(token), user, Timestamp.from(expires)); }
+    @org.springframework.beans.factory.annotation.Value("${app.web-admin-account}") private String webAccount;
+    public boolean designated(Map<String,Object> user) {
+        return !webAccount.isBlank() && webAccount.equals(user.get("account")) && "ACTIVE".equals(user.get("status")) && "ADMIN".equals(user.get("role"));
+    }
+    public void session(String token,String user,Instant expires,boolean web) {
+        db.update("INSERT INTO sessions(token_hash,user_id,expires_at,web_admin) VALUES (?,?,?,?)",Db.hash(token),user,Timestamp.from(expires),web);
+    }
     public void revoke(String token, String user) { db.update("DELETE FROM sessions WHERE token_hash=? AND user_id=?", Db.hash(token), user); }
     public void password(Actor actor, String hash) {
         db.update("UPDATE users SET password_hash=?,must_change_password=false WHERE id=?", hash, actor.id());

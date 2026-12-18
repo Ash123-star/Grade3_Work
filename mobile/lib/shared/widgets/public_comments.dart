@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/data/models/record_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -167,8 +168,9 @@ class _PublicCommentsState extends ConsumerState<PublicComments> {
                                             ),
                                           ),
                                           TextSpan(
-                                            text:
-                                                displayPersonName(parent['actorName']),
+                                            text: displayPersonName(
+                                              parent['actorName'],
+                                            ),
                                             style: TextStyle(
                                               color: Theme.of(
                                                 context,
@@ -228,7 +230,9 @@ class _PublicCommentsState extends ConsumerState<PublicComments> {
         if (reply != null)
           Row(
             children: [
-              Expanded(child: Text('回复 ${displayPersonName(reply!['actorName'])}')),
+              Expanded(
+                child: Text('回复 ${displayPersonName(reply!['actorName'])}'),
+              ),
               IconButton(
                 tooltip: '取消回复',
                 onPressed: () => setState(() => reply = null),
@@ -242,7 +246,7 @@ class _PublicCommentsState extends ConsumerState<PublicComments> {
           enabled: !busy,
           minLines: 2,
           maxLines: 5,
-          decoration: const InputDecoration(hintText: '写下评论，或回复已有评论'),
+          decoration: const PaperInput(hintText: '写下评论，或回复已有评论'),
         ),
         const SizedBox(height: 8),
         if (error != null)

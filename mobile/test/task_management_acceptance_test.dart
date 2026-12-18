@@ -1,3 +1,5 @@
+import 'package:pandora_mobile/features/tasks/task_management_source.dart';
+import 'package:pandora_mobile/data/models/task_management_query.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,8 +25,16 @@ Future<ProviderContainer> _mount(
       sessionProvider.overrideWith(
         (_) => const Session(role: UserRole.employee, dispatch: false),
       ),
-      recordsProvider.overrideWith(
-        (_, _) async => PageResult(tasks, total: tasks.length),
+      taskManagementLoaderProvider.overrideWith(
+        (_) =>
+            (query) async => taskManagementPage(tasks, query),
+      ),
+      taskManagementOptionsProvider.overrideWith(
+        (_) =>
+            (column) async => tasks
+                .expand((r) => taskColumnValues(r, column))
+                .toSet()
+                .toList(),
       ),
     ],
   );
@@ -76,7 +86,7 @@ void main() {
       expect(find.text('2026-11-01 09:00'), findsNothing);
 
       tasks[0] = task('RECEIVED');
-      container.invalidate(recordsProvider('tasks'));
+      container.invalidate(taskManagementLoaderProvider);
       await tester.pumpAndSettle();
       expect(find.text('进行中'), findsOneWidget);
       expect(find.text('待验收'), findsNothing);

@@ -13,15 +13,27 @@
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
     "@vue-flow/core": "^1.42.1",
+    "@vueuse/core": "^14.4.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "docx": "^9.16.2",
+    "dompurify": "^3.5.1",
     "element-plus": "^2.14.7",
+    "jszip": "^3.10.2",
+    "lucide-vue-next": "^1.0.0",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^5.4.624",
     "pinia": "^3.0.4",
+    "reka-ui": "^2.12.0",
+    "tailwind-merge": "^3.7.3",
     "vue": "^3.5.13",
     "vue-router": "^4.6.4"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.0",
+    "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-vue": "^5.2.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
     "vue-tsc": "^2.2.0"

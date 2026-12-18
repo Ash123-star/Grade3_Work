@@ -21,7 +21,7 @@ The Flutter client SHALL expose a manager-only member workspace at `/me/team` an
 - **THEN** the route is subject to the existing session and permission guard and does not expose a member workspace entry.
 
 ### Requirement: Authentication routes
-The Flutter client SHALL use `/auth/login`, `/auth/register`, `/auth/password`, `/auth/pending`, `/auth/expired`, and `/auth/disabled` for authentication states.
+The Flutter client SHALL use `/auth/login`, `/auth/password`, `/auth/expired` and `/auth/disabled`. Public sign-up MUST be unavailable. Legacy pending accounts remain isolated.
 
 #### Scenario: Session is inactive
 - **WHEN** an unauthenticated user requests a protected route

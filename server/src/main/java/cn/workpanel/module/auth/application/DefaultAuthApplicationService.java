@@ -7,7 +7,6 @@ import cn.workpanel.shared.api.ActorContext;
 import cn.workpanel.module.auth.domain.AuthPolicy;
 import cn.workpanel.module.auth.domain.AuthPolicy.LoginState;
 import cn.workpanel.module.auth.infrastructure.AuthRepository;
-import cn.workpanel.module.review.application.ReviewApplicationService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -25,7 +24,6 @@ import java.util.*;
 public class DefaultAuthApplicationService implements AuthApplicationService {
     private final AuthRepository repository;
     private final BCryptPasswordEncoder passwords;
-    private final ReviewApplicationService reviews;
     private final TransactionTemplate transactions;
     private final int hours;
     private final Clock clock;
@@ -33,31 +31,17 @@ public class DefaultAuthApplicationService implements AuthApplicationService {
     private final String dummyHash;
 
     public DefaultAuthApplicationService(AuthRepository repository, BCryptPasswordEncoder passwords,
-            ReviewApplicationService reviews, PlatformTransactionManager manager,
+            PlatformTransactionManager manager,
             @Value("${app.session-hours}") int hours,
             @org.springframework.beans.factory.annotation.Qualifier("authClock") Clock clock) {
-        this.repository = repository; this.passwords = passwords; this.reviews = reviews;
+        this.repository = repository; this.passwords = passwords;
         this.transactions = new TransactionTemplate(manager); this.hours = hours; this.clock = clock;
         this.dummyHash = passwords.encode(UUID.randomUUID().toString());
     }
-    @Override public List<Map<String, Object>> registrationDepartments() { return repository.departments(); }
-    @Override @Transactional public Map<String, Object> register(Map<String, Object> command) {
-        Db.fields(command, "account", "password", "phone", "name", "departmentId");
-        String account = Db.required(command, "account"), phone = Db.required(command, "phone");
-        AuthPolicy.registration(account, phone);
-        String name=cn.workpanel.module.organization.domain.EmployeeInput.name(command.get("name"));
-        cn.workpanel.module.organization.domain.EmployeeInput.phone(phone);
-        String department = Db.required(command, "departmentId");
-        repository.requireDepartment(department);
-        String id = Db.id();
-        repository.register(id, account, passwords.encode(AuthPolicy.password(command, "password")), phone, name, department);
-        Actor actor = Actor.from(repository.user(id));
-        var review = reviews.create(actor, "MEMBERSHIP", id, 1, Map.of("status", "PENDING"),
-                Map.of("status", "ACTIVE", "departmentId", department), "注册部门归属申请");
-        return Map.of("id", id, "role", "EMPLOYEE", "status", "PENDING", "reviewId", review.get("id"), "phoneVerified", false);
-    }
+    @Override public Map<String,Object> webLogin(Map<String,Object> command) { return login(command,true); }
     private record LoginResult(Map<String, Object> response, ApiError error) { }
-    @Override public Map<String, Object> login(Map<String, Object> command) {
+    @Override public Map<String, Object> login(Map<String, Object> command) { return login(command,false); }
+    private Map<String,Object> login(Map<String,Object> command,boolean web) {
         Db.fields(command, "account", "password");
         String account = Db.required(command, "account"), password = Db.required(command, "password");
         String key = Db.hash(account);
@@ -75,10 +59,12 @@ public class DefaultAuthApplicationService implements AuthApplicationService {
             var user = users.getFirst();
             if (Db.str(user, "status").equals("DISABLED"))
                 return new LoginResult(null, new ApiError(403, "ACCOUNT_DISABLED", "账号已停用"));
+            if(web && !repository.designated(user))
+                return new LoginResult(null,new ApiError(403,"WEB_ADMIN_REQUIRED","仅指定管理员可登录管理端"));
             byte[] bytes = new byte[32]; random.nextBytes(bytes);
             String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
             Instant expires = now.plusSeconds(hours * 3600L);
-            repository.session(token, Db.str(user, "id"), expires);
+            repository.session(token, Db.str(user, "id"), expires,web);
             return new LoginResult(Map.of("token", token, "expiresAt", expires.toString(), "user", publicUser(user)), null);
         }));
         if (result.error() != null) throw result.error();

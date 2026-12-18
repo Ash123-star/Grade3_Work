@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:math' as math;
 import 'package:pandora_mobile/features/home/home_summary_card.dart';
 import 'package:pandora_mobile/theme/home_paper_theme.dart';
@@ -641,9 +642,8 @@ Future<void> _showPersonalItem(
                               controller: title,
                               enabled: !saving,
                               maxLength: 80,
-                              decoration: const InputDecoration(
+                              decoration: const PaperInput(
                                 hintText: '标题',
-                                border: InputBorder.none,
                                 counterText: '',
                               ),
                               style: Theme.of(context).textTheme.titleMedium
@@ -720,9 +720,8 @@ Future<void> _showPersonalItem(
                         minLines: null,
                         maxLines: null,
                         textAlignVertical: TextAlignVertical.top,
-                        decoration: const InputDecoration(
+                        decoration: const PaperInput(
                           hintText: '写下备忘或工作感悟',
-                          border: InputBorder.none,
                           contentPadding: EdgeInsets.all(20),
                         ),
                       ),

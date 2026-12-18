@@ -22,7 +22,7 @@ spring:
   servlet:
     multipart:
       max-file-size: 10MB
-      max-request-size: 11MB
+      max-request-size: 52MB
   mvc:
     async:
       request-timeout: 60000
@@ -50,6 +50,7 @@ app:
     role-name: ${OSS_ROLE_NAME:}
   generated-file-hours: ${GENERATED_FILE_HOURS:24}
   admin-account: ${ADMIN_ACCOUNT:}
+  web-admin-account: ${WEB_ADMIN_ACCOUNT:${app.admin-account}}
   admin-password: ${ADMIN_PASSWORD:}
   admin-phone: ${ADMIN_PHONE:}
   cors-origins: ${CORS_ORIGINS:http://localhost:5173}
@@ -61,6 +62,7 @@ app:
   deepseek-key: ${DEEPSEEK_API_KEY:}
   deepseek-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
   deepseek-model: ${DEEPSEEK_MODEL:deepseek-chat}
+  contract-daily-tokens: ${CONTRACT_DAILY_TOKENS:500000}
   ai-daily-tokens: ${AI_DAILY_TOKENS:50000}
   ai-max-tokens: ${AI_MAX_TOKENS:2000}
   ai-timeout-seconds: ${AI_TIMEOUT_SECONDS:60}

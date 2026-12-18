@@ -1,3 +1,5 @@
+import 'package:pandora_mobile/features/tasks/task_management_source.dart';
+import 'package:pandora_mobile/data/models/task_management_query.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,11 +61,11 @@ void main() {
         sessionProvider.overrideWith(
           (ref) => const Session(role: UserRole.employee, dispatch: false),
         ),
-        recordsProvider.overrideWith(
-          (ref, resource) async => PageResult(
-            tasks
-                .map(
-                  (r) => Record(
+        taskManagementLoaderProvider.overrideWith(
+          (ref) =>
+              (query) async => taskManagementPage([
+                for (final r in tasks)
+                  Record(
                     id: r.id,
                     title: r.title,
                     fields: r.fields.map(
@@ -78,10 +80,14 @@ void main() {
                       ),
                     ),
                   ),
-                )
-                .toList(),
-            total: tasks.length,
-          ),
+              ], query),
+        ),
+        taskManagementOptionsProvider.overrideWith(
+          (ref) =>
+              (column) async => tasks
+                  .expand((r) => taskColumnValues(r, column))
+                  .toSet()
+                  .toList(),
         ),
       ],
     );
@@ -127,7 +133,7 @@ void main() {
     expect(find.text('设计主页'), findsOneWidget);
     expect(find.text('研发测试'), findsOneWidget);
     expect(find.text('交付日志'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('task-filter-header:标签')), matching: find.text('1')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -191,7 +197,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('task-date-filter-picker')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('25').last);
-    await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('task-date-filter-apply')));
     await tester.pumpAndSettle();
@@ -217,7 +222,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('task-date-filter-picker')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('21').last);
-    await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('task-date-filter-apply')));
     await tester.pumpAndSettle();

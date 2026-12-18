@@ -1,9 +1,12 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/widgets/diary_task_links.dart';
 import 'package:pandora_mobile/shared/assets/curated_assets.dart';
 import 'dart:async';
 import 'package:pandora_mobile/data/models/task_display.dart';
 import 'package:pandora_mobile/data/models/record_display.dart';
 import 'package:pandora_mobile/data/models/review_display.dart';
+import 'package:pandora_mobile/features/crm/crm_live_workspace.dart'
+    show followupFileView;
 import 'package:pandora_mobile/shared/widgets/public_comments.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/theme/sunshine_palette.dart';
@@ -239,7 +242,7 @@ class _ListPageState extends ConsumerState<ListPage> {
       ValueChanged<String> onChanged,
     ) => PremiumDropdownField<String>(
       initialValue: value,
-      decoration: const InputDecoration(border: InputBorder.none),
+      decoration: const PaperInput(),
       isExpanded: false,
       items: options
           .map(
@@ -297,10 +300,9 @@ class _ListPageState extends ConsumerState<ListPage> {
       child: PageBody(
         onRefresh: resource == 'reviews'
             ? () async {
-                await ref.refresh(recordsProvider(resource).future).then<void>(
-                  (_) {},
-                  onError: (Object _) {},
-                );
+                await ref
+                    .refresh(recordsProvider(resource).future)
+                    .then<void>((_) {}, onError: (Object _) {});
               }
             : null,
         children: [
@@ -313,7 +315,7 @@ class _ListPageState extends ConsumerState<ListPage> {
               ),
             ),
           TextField(
-            decoration: InputDecoration(
+            decoration: PaperInput(
               hintText: resource == 'organization' ? '搜索姓名、部门或团队' : '搜索标题或内容',
               prefixIcon: const Icon(Icons.search),
             ),
@@ -428,7 +430,7 @@ class _ListPageState extends ConsumerState<ListPage> {
           const SizedBox(height: 12),
           if (resource == 'audit') ...[
             TextField(
-              decoration: const InputDecoration(
+              decoration: const PaperInput(
                 labelText: '操作者标识',
                 hintText: '按服务返回的操作者匹配',
               ),
@@ -844,9 +846,18 @@ String prettyDate(dynamic value) {
 }
 
 class DetailPage extends ConsumerStatefulWidget {
-  const DetailPage(this.resource, this.id, {super.key, this.ownerId});
+  const DetailPage(
+    this.resource,
+    this.id, {
+    super.key,
+    this.ownerId,
+    this.customerId,
+    this.readOnly = false,
+  });
   final String resource, id;
   final String? ownerId;
+  final String? customerId;
+  final bool readOnly;
   @override
   ConsumerState<DetailPage> createState() => _DetailPageState();
 }
@@ -958,7 +969,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         content: Form(
           key: form,
           child: TextFormField(
-            decoration: const InputDecoration(labelText: '驳回原因'),
+            decoration: const PaperInput(labelText: '驳回原因'),
             maxLength: 500,
             maxLines: 3,
             onChanged: (text) => value = text.trim(),
@@ -1183,7 +1194,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         ),
       );
     }
-    final provider = widget.ownerId == null
+    final provider = widget.customerId != null
+        ? scopedItemProvider(('customer-tasks', widget.id, widget.customerId!))
+        : widget.ownerId == null
         ? itemProvider(key)
         : scopedItemProvider((widget.resource, widget.id, widget.ownerId!));
     return ref
@@ -1209,13 +1222,16 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             final actions = <Widget>[];
             final children = <Widget>[];
             if (resource == 'tasks') {
+              final readOnly = widget.readOnly || f['readOnly'] == true;
               final participantIds = (f['participantIds'] as List? ?? const [])
                   .map((value) => '$value')
                   .toSet();
               final participantNames = taskParticipantNames(f);
               final canActOnTask =
-                  participantIds.contains(user.id) || item.ownerId == user.id;
+                  !readOnly &&
+                  (participantIds.contains(user.id) || item.ownerId == user.id);
               final dispatcher =
+                  !readOnly &&
                   user.manager &&
                   (f['dispatcherId'] == user.id || user.administrator);
               if (canActOnTask && status == '待接收') {
@@ -1231,14 +1247,18 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                 bottom = button('归档任务', () => action(item, 'archive'));
               }
               final pinned = f['pinned'] == true;
-              actions.add(
-                IconButton(
-                  key: const ValueKey('task-detail-pin'),
-                  tooltip: pinned ? '取消置顶' : '置顶',
-                  onPressed: busy ? null : () => togglePin(item, pinned),
-                  icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
-                ),
-              );
+              if (!readOnly) {
+                actions.add(
+                  IconButton(
+                    key: const ValueKey('task-detail-pin'),
+                    tooltip: pinned ? '取消置顶' : '置顶',
+                    onPressed: busy ? null : () => togglePin(item, pinned),
+                    icon: Icon(
+                      pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    ),
+                  ),
+                );
+              }
               children.addAll([
                 Wrap(
                   spacing: 12,
@@ -1318,17 +1338,15 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      _attribute(
-                        '审核状态',
-                        switch (f['reviewState'] ?? f['approvalStatus']) {
-                          null || '无需审核' => '无需审核',
-                          'PENDING' || '待审' => '待审',
-                          'APPROVED' || '已通过' => '已通过',
-                          'REJECTED' || '已驳回' => '已驳回',
-                          'SUPERSEDED' || '已失效' => '已失效',
-                          _ => '审核状态未确认',
-                        },
-                      ),
+                      _attribute('审核状态', switch (f['reviewState'] ??
+                          f['approvalStatus']) {
+                        null || '无需审核' => '无需审核',
+                        'PENDING' || '待审' => '待审',
+                        'APPROVED' || '已通过' => '已通过',
+                        'REJECTED' || '已驳回' => '已驳回',
+                        'SUPERSEDED' || '已失效' => '已失效',
+                        _ => '审核状态未确认',
+                      }),
                     ],
                   ),
                 ),
@@ -1378,19 +1396,23 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                 if (f['验收意见'] != null) section('验收意见', f['验收意见']),
                 const SectionHeader('流转记录'),
                 timeline(f['events'] as List? ?? []),
-                PublicComments(resource: 'tasks', record: item),
+                if (!readOnly) PublicComments(resource: 'tasks', record: item),
               ]);
             } else if (resource == 'reviews') {
               final self = item.ownerId == user.id;
               final pending = f['reviewState'] == '待审';
               final offline = f['reviewKind'] == 'OFFLINE_DELIVERY';
+              final followup = f['reviewKind'] == 'CUSTOMER_FOLLOWUP';
               final unassigned =
                   f['reviewerConfigured'] == false || f['reviewerId'] == null;
               final creating =
                   f['reviewKind'] == 'TASK_CREATE' || f['baseVersion'] == 0;
               final assigned = f['reviewerId'] == user.id;
               if (!self && pending && assigned) {
-                bottom = button(f['approval_mode']=='TASK_RECIPIENT' ? '接受这项任务' : '通过申请', () => action(item, 'approve'));
+                bottom = button(
+                  f['approval_mode'] == 'TASK_RECIPIENT' ? '接受这项任务' : '通过申请',
+                  () => action(item, 'approve'),
+                );
               }
               children.addAll([
                 PaperSurface(
@@ -1430,7 +1452,13 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     ],
                   ),
                 ),
-                SectionHeader(creating ? '创建内容' : '修改内容'),
+                SectionHeader(
+                  followup
+                      ? '客户跟进'
+                      : creating
+                      ? '创建内容'
+                      : '修改内容',
+                ),
                 if (!creating) ...[
                   PaperSurface(
                     outlined: true,
@@ -1461,7 +1489,11 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        creating ? '申请创建的内容' : '申请修改后的内容',
+                        followup
+                            ? '跟进详情'
+                            : creating
+                            ? '申请创建的内容'
+                            : '申请修改后的内容',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 12),
@@ -1469,13 +1501,29 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                         reviewSnapshotText(f['after'], f['displayReferences']),
                         style: const TextStyle(height: 1.7),
                       ),
+                      if (followup && pending)
+                        for (final file
+                            in (f['after']?['attachments'] as List? ?? [])
+                                .whereType<Map<String, dynamic>>())
+                          followupFileView(
+                            file,
+                            onUnavailable: () => ref.invalidate(provider),
+                          ),
                       const SizedBox(height: 12),
                       Text(
                         switch (f['reviewState']) {
-                          '待审' => f['approval_mode']=='TASK_RECIPIENT' ? '等待接收人确认，任务尚未生效' : creating ? '审核通过后创建记录' : '审核通过后生效，审核前保留原内容',
+                          '待审' =>
+                            f['approval_mode'] == 'TASK_RECIPIENT'
+                                ? '等待接收人确认，任务尚未生效'
+                                : creating
+                                ? '审核通过后创建记录'
+                                : '审核通过后生效，审核前保留原内容',
                           '已通过' => '申请已通过，以上为本次申请获批时的内容',
                           '已驳回' => '申请已驳回，以上内容未生效',
-                          '已失效' => f['approvalMode'] == 'FOUNDER_PEER' ? '旧创始人互审申请已作废，请重新提交；以上内容未生效' : '申请已失效，以上内容不再等待审核',
+                          '已失效' =>
+                            f['approvalMode'] == 'FOUNDER_PEER'
+                                ? '旧创始人互审申请已作废，请重新提交；以上内容未生效'
+                                : '申请已失效，以上内容不再等待审核',
                           _ => '以上为提交申请时记录的内容',
                         },
                         style: const TextStyle(
@@ -1500,6 +1548,13 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   Text(
                     '审核人 ${displayPersonName(f['reviewerName'])}',
                     style: const TextStyle(color: CuteTokens.muted),
+                  ),
+                if (followup && self && pending)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => action(item, 'withdraw-followup'),
+                    child: const Text('撤回跟进申请'),
                   ),
                 if (offline && self && pending && unassigned)
                   Align(
@@ -1812,9 +1867,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                                       ).colorScheme.error,
                                     ),
                                   ),
-                                  onPressed: busy
-                                      ? null
-                                      : () => reject(item),
+                                  onPressed: busy ? null : () => reject(item),
                                   child: const Text('驳回'),
                                 )
                               : null,

@@ -107,19 +107,14 @@ class RateLimitIntegrationTest {
         assertTrue(retry >= 1 && retry <= 30, "重试应使用原窗口剩余时间");
     }
 
-    @Test void registrationAllowsFiftiethRejectsFiftyFirstAndRecoversOnExpiry() throws Exception {
-        String key = "register:127.0.0.1";
-        seed(key, 49);
-        // 无效输入仍计数，确保第50次已进入注册业务校验，第51次才被限流拦截。
-        var allowed = request("POST", "/auth/register", null, Map.of());
-        assertEquals(400, allowed.statusCode());
-        assertEquals("INVALID_FIELD", JSON.readTree(allowed.body()).get("code").asText());
-        rateLimited(request("POST", "/auth/register", null, Map.of()));
-        assertEquals("51", redis.opsForValue().get("workpanel:" + key));
-        redis.expire("workpanel:" + key, Duration.ZERO);
-        assertEquals(400, request("POST", "/auth/register", null, Map.of()).statusCode());
-        assertEquals("1", redis.opsForValue().get("workpanel:" + key));
-        assertTrue(redis.getExpire("workpanel:" + key) > 3500, "注册仍采用一小时窗口");
+    @Test void webAndMobileLoginsShareTheLimitAndRecoverOnExpiry() throws Exception {
+        String key="login:127.0.0.1";
+        seed(key,149);
+        assertEquals(400,request("POST","/auth/web-login",null,Map.of()).statusCode());
+        rateLimited(request("POST","/auth/login",null,Map.of()));
+        redis.expire("workpanel:"+key,Duration.ZERO);
+        assertEquals(400,request("POST","/auth/login",null,Map.of()).statusCode());
+        assertEquals(401,request("POST","/auth/register",null,Map.of()).statusCode());
     }
 
     @Test void loginAllowsOneHundredFiftiethAndRejectsNext() throws Exception {

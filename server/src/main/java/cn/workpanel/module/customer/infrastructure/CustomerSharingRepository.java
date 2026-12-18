@@ -11,7 +11,10 @@ import java.util.*;
 @Repository
 public class CustomerSharingRepository {
     private final Db db;
-    public CustomerSharingRepository(Db db) { this.db=db; }
+    private final cn.workpanel.module.organization.infrastructure.HrAdministrator administrator;
+    public CustomerSharingRepository(Db db,cn.workpanel.module.organization.infrastructure.HrAdministrator administrator) {
+        this.db=db;this.administrator=administrator;
+    }
 
     public Map<String,Object> discovery(Actor a,String search,int cursor,int limit) {
         String where=" FROM customers WHERE company_id=? AND status='ACTIVE' AND strpos(lower(name),lower(?))>0";
@@ -21,35 +24,75 @@ public class CustomerSharingRepository {
         long next=(long)cursor+rows.size();page.put("nextCursor",next<total?String.valueOf(next):null);
         return page;
     }
-    public Map<String,Object> team(Actor a,String id) {
-        return db.one("""
-            SELECT coalesce(t.version,0) AS version,t.lead_id AS "leadId",l.name AS "leadName",
-              t.founder_id AS "founderId",f.name AS "founderName" FROM customers c
-            LEFT JOIN customer_review_teams t ON (t.company_id,t.customer_id)=(c.company_id,c.id)
-            LEFT JOIN users l ON (l.company_id,l.id)=(t.company_id,t.lead_id)
-            LEFT JOIN users f ON (f.company_id,f.id)=(t.company_id,t.founder_id)
-            WHERE c.company_id=? AND c.id=?
-            """,a.company(),id);
-    }
-    public void saveTeam(Actor a,String id,String lead,String founder,int version) {
-        recipient(a,lead);
-        if(db.rows("SELECT id FROM users WHERE company_id=? AND id=? AND role='FOUNDER' AND status='ACTIVE' AND NOT must_change_password FOR SHARE",a.company(),founder).isEmpty())
-            throw ApiError.bad("INVALID_FOUNDER","授权创始人必须为本公司在职且已改密的创始人");
+    public Map<String,Object> takeOver(Actor a,String id,String founder,int version){
+        var before=db.one("SELECT created_by,review_founder_id,version FROM customers WHERE company_id=? AND id=? FOR UPDATE",a.company(),id);
+        if(db.rows("SELECT id FROM users WHERE company_id=? AND id=? AND status='ACTIVE' AND role='FOUNDER' AND NOT must_change_password FOR SHARE",a.company(),founder).isEmpty())
+            throw ApiError.bad("INVALID_FOUNDER","接任人须为本公司有效创始人");
+        Db.conflict(db.update("""
+            UPDATE customers c SET review_founder_id=?,version=version+1,updated_at=now()
+            WHERE company_id=? AND id=? AND version=? AND status='ACTIVE' AND NOT EXISTS (
+                SELECT 1 FROM users u WHERE (u.company_id,u.id)=(c.company_id,c.review_founder_id)
+                AND u.role='FOUNDER' AND u.status='ACTIVE' AND NOT u.must_change_password)
+            """,founder,a.company(),id,version));
+        // A responsibility-only change cannot invalidate a current proposal. Never rebase a stale content edit.
         db.update("""
-            INSERT INTO customer_review_teams(company_id,customer_id,lead_id,founder_id,version) VALUES (?,?,?,?,?)
-            ON CONFLICT(company_id,customer_id) DO UPDATE SET lead_id=excluded.lead_id,founder_id=excluded.founder_id,version=excluded.version
-            """,a.company(),id,lead,founder,version+1);
+            UPDATE review_requests SET expected_version=expected_version+1
+            WHERE company_id=? AND target_id=? AND status='PENDING' AND expected_version=?
+              AND (kind IN ('CUSTOMER_UPDATE','CUSTOMER_ACCESS') OR
+                   (kind='CUSTOMER_ENTRY_UPDATE' AND candidate->>'changeType'='ENTRY_CREATE'))
+            """,a.company(),id,version);
+        return before;
     }
-
+    public void revoke(Actor a,String id,String window){
+        Db.conflict(db.update("UPDATE customer_share_windows SET revoked_at=now() WHERE company_id=? AND customer_id=? AND id=? AND revoked_at IS NULL",a.company(),id,window));
+    }
+    public Map<String,Object> period(Actor a,String id){
+        var rows=db.rows("""
+            SELECT id,starts_on AS "startsOn",ends_on AS "endsOn",used_progress IS NOT NULL AS "banquetUsed"
+            FROM customer_member_periods WHERE company_id=? AND customer_id=?
+            AND (now() AT TIME ZONE 'Asia/Shanghai')::date BETWEEN starts_on AND ends_on
+            """,a.company(),id);
+        return rows.isEmpty()?null:rows.getFirst();
+    }
+    public void publishDetails(Actor a,String id,String progress,String review,Map<?,?> details){
+        Db.conflict(db.update("""
+            UPDATE customer_progress SET details=?::jsonb,submitted_at=coalesce(
+                (SELECT created_at FROM review_requests WHERE company_id=? AND id=?),clock_timestamp())
+            WHERE company_id=? AND customer_id=? AND id=? AND actor_id=?
+            """,db.write(details),a.company(),review,a.company(),id,progress,a.id()));
+        if(details.get("banquetPeriodId")==null)return;
+        if(review==null)throw ApiError.forbidden();
+        if(db.update("""
+            UPDATE customer_member_periods SET used_progress=?,used_at=now()
+            WHERE company_id=? AND customer_id=? AND id=? AND used_progress IS NULL
+                AND (now() AT TIME ZONE 'Asia/Shanghai')::date BETWEEN starts_on AND ends_on
+            """,progress,a.company(),id,details.get("banquetPeriodId"))!=1)
+            throw new ApiError(409,"BANQUET_UNAVAILABLE","本期宴请已使用或已失效");
+        for(String recipient:administrator.inCompany(a.company()))
+            db.notify(a,recipient,"BANQUET_USED",id,"banquet:"+details.get("banquetPeriodId")+":"+recipient);
+        db.audit(a,"MEMBER_BANQUET_USED",id,null,Map.of("progressId",progress,"reviewId",review),"宴请报告审核通过");
+    }
+    public List<Map<String,Object>> plans(Actor a,int cursor,int limit){
+        return db.rows("""
+            SELECT id AS "progressId",customer_id AS "customerId",next_follow_up_at AS "nextFollowUpAt",
+              next_follow_up_at<now() AS overdue FROM customer_personal_plans
+            WHERE company_id=? AND actor_id=? ORDER BY next_follow_up_at,id LIMIT ? OFFSET ?
+            """,a.company(),a.id(),limit,cursor);
+    }
     public Set<String> grants(Actor a,String customer) {
-        return resources(a,customer,false);
+        return resources(a,customer,"effective_customer_grants");
+    }
+    public Set<String> readable(Actor a,String customer){
+        return resources(a,customer,"customer_read_grants");
+    }
+    public boolean assigned(Actor a,String customer){
+        return db.count("SELECT count(*) FROM active_customer_owners WHERE company_id=? AND customer_id=? AND user_id=?",a.company(),customer,a.id())>0;
     }
     public Set<String> editable(Actor a,String customer) {
-        return resources(a,customer,true);
+        return resources(a,customer,"editable_customer_grants");
     }
-    private Set<String> resources(Actor a,String customer,boolean edit) {
+    private Set<String> resources(Actor a,String customer,String view) {
         var result=new HashSet<String>();
-        String view=edit?"editable_customer_grants":"effective_customer_grants";
         for(var row:db.rows("SELECT resource FROM "+view+" WHERE company_id=? AND customer_id=? AND recipient_id=?",a.company(),customer,a.id()))
             result.add(Db.str(row,"resource"));
         return result;
@@ -80,9 +123,6 @@ public class CustomerSharingRepository {
         for(String resource:new TreeSet<>(resources))
             db.update("INSERT INTO customer_entry_grants(company_id,customer_id,recipient_id,resource,granted_by) VALUES (?,?,?,?,?)",a.company(),customer,user,resource,a.id());
     }
-    public boolean legacyAccess(Actor a,String customer) {
-        return db.count("SELECT count(*) FROM customer_entry_grants WHERE company_id=? AND customer_id=? AND recipient_id=?",a.company(),customer,a.id())>0;
-    }
     public void insertWindow(Actor a,String customer,String recipient,String id,
             java.time.OffsetDateTime start,java.time.OffsetDateTime end,Set<String> resources,boolean delegable,String reason){
         db.update("""
@@ -94,7 +134,7 @@ public class CustomerSharingRepository {
     public List<Map<String,Object>> windows(Actor a,String customer){
         return db.rows("""
             SELECT w.id,w.recipient_id AS "recipientId",u.name AS "recipientName",w.starts_at AS "startsAt",
-                w.ends_at AS "endsAt",w.reason,w.delegable,jsonb_agg(i.resource ORDER BY i.resource) AS resources
+                w.ends_at AS "endsAt",w.revoked_at AS "revokedAt",w.reason,w.delegable,jsonb_agg(i.resource ORDER BY i.resource) AS resources
             FROM customer_share_windows w JOIN customer_share_items i ON i.window_id=w.id
             JOIN users u ON u.company_id=w.company_id AND u.id=w.recipient_id
             WHERE w.company_id=? AND w.customer_id=? GROUP BY w.id,u.name ORDER BY w.created_at DESC,w.id
@@ -120,13 +160,8 @@ public class CustomerSharingRepository {
             SELECT ?,?,?,?,?,?,statement_timestamp(),?,? WHERE ?::timestamptz IS NULL OR statement_timestamp()<?
             """,window,approver.company(),customer,recipient,approver.id(),reason,end,review,end,end);
         if(added==0)throw new ApiError(409,"ACCESS_PERIOD_ENDED","申请期限已结束");
-        for(String item:resources){
-            if("FOUNDER".equals(approver.role()))db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,?)",window,item);
-            else if(db.update("""
-                INSERT INTO customer_share_items(window_id,resource,parent_window)
-                SELECT ?,?,source FROM customer_delegation_source(?,?,?,?,?::timestamptz) source WHERE source IS NOT NULL
-                """,window,item,approver.company(),customer,approver.id(),item,end)!=1)throw ApiError.forbidden();
-        }
+        if(!"FOUNDER".equals(approver.role()))throw ApiError.forbidden();
+        for(String item:resources)db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,?)",window,item);
     }
     public List<Map<String,Object>> grantsForFounder(Actor a,String customer) {
         return db.rows("SELECT g.recipient_id AS \"recipientId\",u.name AS \"recipientName\",u.status AS \"recipientStatus\",g.resource,g.granted_by AS \"grantedBy\",g.created_at AS \"createdAt\" FROM customer_entry_grants g JOIN users u ON u.company_id=g.company_id AND u.id=g.recipient_id WHERE g.company_id=? AND g.customer_id=? ORDER BY u.name,g.recipient_id,g.resource",a.company(),customer);

@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,11 +47,9 @@ class _PersonnelPageState extends ConsumerState<PersonnelPage> {
       child: PageBody(
         children: [
           TextField(
-            decoration: const InputDecoration(
+            decoration: const PaperInput(
               hintText: '搜索姓名、部门或团队',
               prefixIcon: Icon(Icons.search),
-              filled: true,
-              fillColor: DogBrandPalette.surface,
             ),
             onChanged: (value) => setState(() => search = value.trim()),
           ),

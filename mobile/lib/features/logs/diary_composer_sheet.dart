@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/widgets/diary_task_links.dart';
 import 'package:pandora_mobile/data/models/diary_task_links.dart';
 import 'dart:async';
@@ -675,7 +676,7 @@ class _DiaryComposerSheetState extends ConsumerState<DiaryComposerSheet>
                 height: 1.72,
               ),
               cursorColor: SunnyPalette.primaryStrong,
-              decoration: InputDecoration(
+              decoration: PaperInput(
                 hintText: _loading ? '正在恢复本机草稿…' : '写下今天完成的工作',
                 hintStyle: const TextStyle(
                   color: SunnyPalette.muted,
@@ -683,9 +684,6 @@ class _DiaryComposerSheetState extends ConsumerState<DiaryComposerSheet>
                   height: 1.72,
                 ),
                 contentPadding: const EdgeInsets.fromLTRB(18, 12, 16, 68),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
               ),
             ),
           ),

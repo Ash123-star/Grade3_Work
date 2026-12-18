@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/shared/assets/generated_assets.dart';
@@ -31,7 +32,6 @@ class PaperSurface extends StatelessWidget {
   final Color? borderColor;
   @override
   Widget build(BuildContext context) {
-    final layout = SunnyPaperTokens.of(context);
     final base = color ?? Theme.of(context).colorScheme.surface;
     final surface = Material(
       color: base,
@@ -39,13 +39,13 @@ class PaperSurface extends StatelessWidget {
       shadowColor: const Color(0x123D352B),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(layout.cardRadius),
+        borderRadius: BorderRadius.circular(PaperTokens.cardRadius),
         side: BorderSide(
           color:
               borderColor ??
               (outlined
                   ? Theme.of(context).colorScheme.outline
-                  : const Color(0xFFEEE4CD)),
+                  : PaperTokens.edge),
           width: outlined ? 1.5 : 1,
         ),
       ),
@@ -84,7 +84,7 @@ class TuantuanIconTile extends StatelessWidget {
     decoration: BoxDecoration(
       color: color ?? SunnyPalette.primaryContainer,
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: const Color(0xFFEEE4CD)),
+      border: Border.all(color: PaperTokens.edge),
     ),
     child: Center(child: TuantuanIcon(icon, size: size - 14)),
   );
@@ -205,72 +205,10 @@ class PillTabs extends StatelessWidget {
   final ValueChanged<int> onChanged;
   final bool wrapLabels;
   @override
-  Widget build(BuildContext context) => PaperSurface(
-    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-    padding: const EdgeInsets.all(4),
-    child: Row(
-      children: [
-        for (final (index, label) in labels.indexed)
-          Expanded(
-            child: Semantics(
-              selected: index == selected,
-              child: Material(
-                color: index == selected
-                    ? SunnyPalette.primary
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(24),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: () => onChanged(index),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (index == selected) ...[
-                              Icon(
-                                Icons.check_rounded,
-                                size: 16,
-                                color: SunnyPalette.ink,
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            Flexible(
-                              child: Text(
-                                label,
-                                textAlign: TextAlign.center,
-                                overflow: wrapLabels
-                                    ? TextOverflow.visible
-                                    : TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: index == selected
-                                      ? SunnyPalette.ink
-                                      : SunnyPalette.muted,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) =>
+      PaperTabs(labels, selected, onChanged, size: 14);
 }
 
-/// A compact filter chip using the current theme colors.
 class TuantuanFilterChip extends StatelessWidget {
   const TuantuanFilterChip({
     super.key,
@@ -282,18 +220,8 @@ class TuantuanFilterChip extends StatelessWidget {
   final bool selected;
   final ValueChanged<bool> onSelected;
   @override
-  Widget build(BuildContext context) => ChoiceChip(
-    label: label,
-    selected: selected,
-    onSelected: onSelected,
-    showCheckmark: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    selectedColor: Theme.of(context).colorScheme.secondaryContainer,
-    side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-    surfaceTintColor: Colors.transparent,
-    labelPadding: const EdgeInsets.symmetric(horizontal: 8),
-    materialTapTargetSize: MaterialTapTargetSize.padded,
-  );
+  Widget build(BuildContext context) =>
+      PaperFilter(label: label, selected: selected, onSelected: onSelected);
 }
 
 /// Material confirmation retains native focus, semantics and scroll handling.

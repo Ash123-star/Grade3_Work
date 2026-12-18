@@ -4,6 +4,32 @@
 
 关联 Issue：#44（文档维护，延续 #42 的云端更新）。
 
+## 任务分页与客户详情发布（2026-12-17，#172）
+
+运行功能提交 `96042d0`，目录 `/opt/Grade3_Work-releases/hcj-96042d0`；按现有脚本备份并切换后端，健康检查及真实分页、客户关联只读详情通过。保留 V76 现有迁移和 Web，未追加数据库迁移。回滚配置和数据库备份在 `/root/workpanel-backups/cd-20261217-180927-hcj-96042d0`。
+
+云端 APK 为 `0.1.15`，`/downloads/pandora-0.1.15-96042d0-cloud.apk`，最新包链接已切换；非 Mock、HTTPS API，沿用原签名。完整测试、哈希和未验设备范围见[验证入口](backend-validation.md#移动任务分页与客户任务详情172)。本轮云端按用户要求发布功能分支，代码审阅在 #173，尚未合并。
+
+## 合同转换的运行依赖（Issue #166）
+
+Word 转 PDF 需要 LibreOffice、中文字体和与 JAR 配套的 `deploy/parser/sandbox.c`。普通解析模式拒绝网络系统调用；合同转换显式使用 `--isolated-network`，先创建没有外部网卡和路由的网络命名空间，再启动 LibreOffice，允许其本机进程通信。两种模式都保留 CPU、内存、文件及句柄限额，禁止 ptrace、mount、unshare 和 setns。不能创建网络命名空间时返回失败，不绕过隔离。
+
+当前 systemd 服务以 root 运行，可以创建网络命名空间。普通 Docker 容器通常没有这项权限；本修复不为容器添加特权，容器内 Word 转 PDF 的可用性须另行验收。镜像中的默认解析沙箱测试不代表 Office 模式通过。升级时同时安装新版沙箱并更新 `AI_PARSER_SANDBOX`，不能只替换 JAR；环境文件中的同名变量会覆盖 unit 的 `Environment` 配置。
+
+LibreOffice 导出的 PDF 可带有指向本文件页面的初始视图。解析器只允许页对象、已知视图名称和数字/空坐标组成的目的地数组；JavaScript、外部跳转、URI、启动程序及其他动作仍拒绝，不能为通过转换关闭文件检查。
+
+现有云端业务库为 `workpanel_annual2026`，Web 管理员须显式配置 `WEB_ADMIN_ACCOUNT=admin`。`ADMIN_ACCOUNT=sysadmin` 是旧初始化配置，缺少前者会让 Web 回退到旧账号并拒绝业务管理员。切换入口不修改账号、密码或角色；维护时核对实际业务库和当前指定账号，不能靠重置密码解决入口配置错误。
+
+在实际服务主机编译后，至少执行以下检查，并在 Issue/PR 中记录结果。测试文档使用虚构内容，不能把签署合同作为命令输出：
+
+```bash
+cc -O2 -Wall -Wextra -Werror deploy/parser/sandbox.c -o /tmp/pandora-sandbox
+cc -O2 -Wall -Wextra -Werror deploy/parser/sandbox-test.c -o /tmp/pandora-sandbox-test
+/tmp/pandora-sandbox /tmp/pandora-sandbox-test
+/tmp/pandora-sandbox --isolated-network /tmp/pandora-sandbox-test isolated
+# 再通过合同转换入口核对一份含中文的虚构 DOCX，确认生成的 PDF 可读。
+```
+
 ## 华为通道配置与验收（Issue #86）
 
 本项目沿用阿里云移动推送聚合通道，由 EMAS 保存华为应用的 Client Secret 和回执配置；服务端只使用专用 RAM 身份发送，不直接集成另一套华为发送接口。Android Application 在用户开启通知后初始化 SDK，冷启动通道进程沿用同意状态；关闭通知或退出会话后撤销本地同意及服务端绑定。

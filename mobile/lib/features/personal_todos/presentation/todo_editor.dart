@@ -1,3 +1,4 @@
+import 'package:pandora_mobile/shared/paper/paper.dart';
 import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'todo_calendar_source.dart';
 import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
@@ -241,7 +242,7 @@ class _TodoEditorState extends ConsumerState<TodoEditor> {
                   controller: title,
                   enabled: !locked,
                   maxLength: 120,
-                  decoration: const InputDecoration(
+                  decoration: const PaperInput(
                     hintText: '记录一件自己的事',
                     counterText: '',
                   ),
@@ -399,7 +400,7 @@ class _TodoEditorState extends ConsumerState<TodoEditor> {
                   maxLength: 2000,
                   minLines: 2,
                   maxLines: 5,
-                  decoration: const InputDecoration(
+                  decoration: const PaperInput(
                     hintText: '补充说明',
                     counterText: '',
                   ),
