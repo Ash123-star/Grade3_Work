@@ -237,6 +237,11 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
     }
   }
 
+  bool get _hasQuery =>
+      _searchController.text.trim().isNotEmpty ||
+      _filters.values.any((values) => values.isNotEmpty) ||
+      _dateFilters.isNotEmpty;
+
   void _queryChanged({bool debounce = false}) {
     _searchTimer?.cancel();
     ++_generation;
@@ -526,7 +531,7 @@ class _TaskManagementPageState extends ConsumerState<TaskManagementPage> {
                                         hasScrollBody: false,
                                         child: Center(
                                           child: Text(
-                                            page.items.isEmpty
+                                            page.items.isEmpty && !_hasQuery
                                                 ? '暂无任务记录'
                                                 : '没有符合条件的任务',
                                             style: Theme.of(context)

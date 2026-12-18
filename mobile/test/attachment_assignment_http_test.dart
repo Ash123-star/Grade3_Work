@@ -903,18 +903,14 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(date);
       await t.pumpAndSettle();
-      final tomorrow = DateTime.now().add(const Duration(days: 2));
-      if (tomorrow.month != DateTime.now().add(const Duration(days: 1)).month) {
+      final now = DateTime.now();
+      final due = now.add(const Duration(days: 2));
+      if (due.month != now.add(const Duration(days: 1)).month) {
         await t.tap(find.byTooltip('下个月'));
         await t.pumpAndSettle();
       }
       await t.tap(
-        find
-            .descendant(
-              of: find.byType(BottomSheet),
-              matching: find.text('${tomorrow.day}'),
-            )
-            .last,
+        find.byKey(ValueKey('quick-day:${due.year}-${due.month}-${due.day}')),
       );
       await t.tap(find.text('确定'));
       await t.pumpAndSettle();

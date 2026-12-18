@@ -336,10 +336,15 @@ void main() {
     await t.tap(find.text('应用'));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    await t.enterText(find.byType(TextField), '不存在的任务');
+    final search = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.hintText == '搜索任务名称、标签、参与人或日期',
+    );
+    await t.enterText(search, '不存在的任务');
+    await t.pump(const Duration(milliseconds: 300));
     await t.pumpAndSettle();
     expect(find.text('没有符合条件的任务'), findsOneWidget);
-    await t.enterText(find.byType(TextField), '');
+    await t.enterText(search, '');
+    await t.pump(const Duration(milliseconds: 300));
     await t.pumpAndSettle();
     expect(find.text('任务名称'), findsOneWidget);
     expect(find.text('暂无任务记录'), findsNothing);
