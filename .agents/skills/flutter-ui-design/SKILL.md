@@ -26,7 +26,7 @@ Use this skill when the user asks to redefine a Flutter product's visual languag
 
 - The prototype must be runnable without a build tool when possible.
 - Use real Chinese copy and representative empty/error/loading states, not only decorative placeholder text.
-- Include the five product navigation entries: 导图、视图、日志、AI 地图、我的.
+- Include the five product navigation entries: 首页、公司、日志、AI地图、我的.
 - Show the primary task, secondary actions, responsive behavior, and at least one state transition.
 - Record the selected reference direction and the reasons for rejecting alternatives in a document under `mobile/docs/`.
 

@@ -34,18 +34,14 @@ openspec.cmd new change <change-id>
 
 用 `openspec.cmd list` 查看活动变更及记录中的进度，再读对应 proposal/specs/tasks。不要把目录名、已勾任务数或历史通过数当作当前完成度。按业务进入：
 
-| 主题 | 活动范围入口 |
+| 主题 | 活动与归档入口 |
 | --- | --- |
-| 产品与模块、契约 | `initial-product`、`architecture-modularization`、`api-contract-unification` |
-| 移动端页面与视觉 | `mobile-page-experience-refresh`、`tuantuan-ui-migration`、`mobile-live-record-display` |
-| 任务、日历、个人事项 | `calendar-task-drag-quick-create`、`home-company-daily-todos`；另见 [任务发布](task-lifecycle-release.md)、[月历发布](calendar-task-drag-release.md) |
-| 认证、组织与审核 | `member-b-week6-permissions`、`multi-founder-review`；产品规范见 [统一产品需求文档](../方案.md) |
-| AI | `ai-work-assistant`；另见 [API](ai-work-assistant-api.md)、[部署](ai-work-assistant-deployment.md)、[地图运维](ai-map-operations.md) |
+| 阶段归档（14 个） | `openspec/changes/archive/`（涵一期架构、数据基建、AI 记忆、任务派发幂等、任务置顶与工龄、路由与客户端弹性等完整开发里程碑） |
+| v4.0 冻结核心（10 个） | 见 [方案 v4.0 顶部索引](../方案.md)（管理端、客户工作区、会员与宴请、多创始人审核、商城原表、任务标签、员工档案、合同入职、双端组件） |
+| 持续演进能力（6 个） | `ai-work-assistant`、`android-essential-push`、`unified-oss-resource-storage`、`calendar-task-drag-quick-create`、`flutter-secure-local-state`、`annual-scenario-dataset` |
 
 旧的小改动 change 暂保留其有效验收和未完成任务，不作为新建先例；后续若并入大功能，必须迁移唯一要求、保留未完成状态、更新引用后再删除，不假称已完成归档。
 
-## 配置维护历史限制
+## 配置维护说明
 
-2026-10-11工作流初始化、2026-10-16 #18合并复查的CLI加载/严格校验证据属于当时版本；原`configure-project-workflow`配置型change已并入本指南、AGENTS和共享config，不作为产品能力保留。共享四种artifact指导仍应包含产品基线、模块边界、迁移及验收约束；配置维护不要求虚构delta规格。
-
-- [ ] 原配置任务2.2中的Sprint归属及非作者审阅证据尚未核实（原关联Issue #3）；不因目录合并标为完成。旧批次的暂不推送指令不作为当前交付规则。
+原 `configure-project-workflow` 配置型变更已并入本指南、[AGENTS.md](../AGENTS.md) 与 `openspec/config.yaml`。历史 26 个已合并或被 v4.0 替代的小粒度/成员周变更已移除以保持清单清晰，原文均留存于 Git 历史。

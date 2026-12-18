@@ -6,7 +6,7 @@
 
 产品基线见 [方案.md](方案.md)。仓库包含 Spring Boot、Flutter 客户端和独立 Web 工作台；实际接入范围、部署版本与验收结论须分别核对源码、目标环境及最新验证记录，不能将规划或历史通过结果当作当前交付状态。
 
-Web 端提供管理员简易后台（`/`：员工录入与账号开通、公司重要事项、修改记录、申请与审核）、商城经营与订单导入导出（`/commerce`）、专属 CRM 客户管理工作台（`/crm`）及人事档案与劳动合同（`/hr`）；组织权限管理兼容入口在 `/admin/accounts`，旧 AI 页面在 `/legacy`。运行与部署见 [Web 运行与部署配置](docs/remote-backend-connection.md)，功能规范见 [统一产品需求文档](方案.md)，实际验收范围见 [统一验证入口](docs/backend-validation.md)。
+Web 端为指定管理员专用工作台（客户经营 `/customer-operations` 含会员查询与 20 列商城原表导入、公司重要事项 `/items`、员工管理 `/employees` 含组织架构与劳动合同、以及操作记录 `/audit`），已移除旧版独立商城、线下活动、客户交接、Web 审批及 `/legacy` 入口。运行与部署见 [Web 运行与部署配置](docs/remote-backend-connection.md)，功能规范见 [统一产品需求文档](方案.md)，实际验收范围见 [统一验证入口](docs/backend-validation.md)。
 
 ## 当前状态
 
@@ -20,7 +20,7 @@ Web 端提供管理员简易后台（`/`：员工录入与账号开通、公司�
 ## 仓库结构
 
 `server/` Spring Boot 后端、Flyway 迁移和集成测试
-`web/` Vue 3 + TypeScript + Element Plus 管理端与工作台
+`web/` Vue 3 + TypeScript + Tailwind/shadcn-vue 管理员工作台
 `mobile/` Flutter Android 客户端（纯 OSS 静态素材 + 本地许可证）
 `infra/terraform/` 阿里云全量云资源 Terraform IaC（OSS / SWAS / ECS / VPC / DNS / RAM）
 `deploy/backend/` 后端 API、PostgreSQL、Redis 的 Compose 部署
@@ -34,7 +34,7 @@ Web 端提供管理员简易后台（`/`：员工录入与账号开通、公司�
 
 ## 文档入口
 
-日常开发先从 [统一文档索引](docs/README.md) 和 [移动端入口](mobile/README.md) 阅读。历史交付记录、旧截图及被替代原型已清理，必要时从 Git 历史查询；最近失败与验收限制见 [2026-10-30 联调记录](docs/frontend-backend-integration-validation-2026-10-30.md)。
+日常开发先从 [统一文档索引](docs/README.md) 和 [移动端入口](mobile/README.md) 阅读。历史交付记录、旧截图、旧方案与被替代原型已归档至私有 OSS（`workpanel/repo-archive/docs/`）并保留于 Git 历史，最新验证状态统一见 [docs/backend-validation.md](docs/backend-validation.md)。
 
 | 内容 | 文档 |
 | --- | --- |
@@ -93,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1
 
 ```powershell
 openspec.cmd list
-openspec.cmd status --change initial-product
+openspec.cmd status --change unified-oss-resource-storage
 openspec.cmd validate --all --strict
 ```
 
