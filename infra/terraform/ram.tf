@@ -20,21 +20,48 @@ locals {
 
 resource "alicloud_ram_policy" "workpanel_attachments" {
   policy_name = "WorkpanelAttachmentsOnly"
-  description = "Only private attachment objects for the Java backend"
+  description = "Least-privilege private OSS access for the Java backend and OSS tooling"
 
   policy_document = jsonencode({
     Version = "1"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "oss:PutObject",
-          "oss:GetObject",
-          "oss:DeleteObject",
-        ]
-        Resource = local.oss_policy_resources
-      }
-    ]
+    Statement = concat(
+      [
+        {
+          Effect = "Allow"
+          Action = [
+            "oss:PutObject",
+            "oss:GetObject",
+            "oss:DeleteObject",
+          ]
+          Resource = local.oss_policy_resources
+        },
+        {
+          # 业务和发布工具不得读写同桶的 Terraform 远程状态。
+          Effect   = "Deny"
+          Action   = ["oss:GetObject", "oss:PutObject", "oss:DeleteObject"]
+          Resource = ["acs:oss:*:${var.account_id}:${var.oss_bucket_name}/workpanel/terraform/*"]
+        }
+      ],
+      var.expand_oss_policy_to_workpanel_prefix ? [
+        {
+          Effect = "Allow"
+          Action = [
+            "oss:ListObjects",
+          ]
+          Resource = [
+            "acs:oss:*:${var.account_id}:${var.oss_bucket_name}",
+          ]
+          Condition = {
+            StringLike = {
+              "oss:Prefix" = [
+                "workpanel/*",
+                "attachments/*",
+              ]
+            }
+          }
+        }
+      ] : []
+    )
   })
 }
 

@@ -152,7 +152,7 @@ install -m 0644 "$build_dir/server/target/collaboration-server-1.0.0.jar" \
 
 ## 3. 本次场景账号简化：一次性配置
 
-只有需要初始化/升级21个虚构场景账号时才开启。真实管理员密码不修改；短账号清单见 [关联场景数据](local-scenario-data.md)。
+只有需要初始化/升级21个虚构场景账号时才开启。真实管理员密码不修改；历史短账号清单见 Git `8f69d2f:docs/local-scenario-data.md`。
 
 ```bash
 sudo install -m 0600 /dev/null /etc/collaboration-scenario.env

@@ -6,4 +6,4 @@ hangzhou_region                       = "cn-hangzhou"
 oss_bucket_name                       = "panduola-work"
 domain_name                           = "panduolawork.asia"
 www_record_ip                         = "39.96.84.51"
-expand_oss_policy_to_workpanel_prefix = false
+expand_oss_policy_to_workpanel_prefix = true
