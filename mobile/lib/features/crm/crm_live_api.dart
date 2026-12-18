@@ -50,7 +50,6 @@ class LiveCrmApi {
   LiveCrmApi(this._dio, [this._onDenied]);
   final Dio _dio;
   final VoidCallback? _onDenied;
-  static const _base = '/offline-deliveries';
 
   ApiFailure _fileFailure(DioException error) {
     final data = error.response?.data;
@@ -284,39 +283,6 @@ class LiveCrmApi {
   Future<CrmRow> updateCustomer(String id, CrmRow body) =>
       _request(_customer(id), body: body, method: 'PUT');
 
-  Future<CrmRow> saveMembership(String id, CrmRow body) =>
-      _request('${_customer(id)}/membership', body: body, method: 'PUT');
-
-  Future<CrmRow> createBenefit(String id, CrmRow body, String key) =>
-      _request('${_customer(id)}/benefits', body: body, key: key);
-
-  Future<CrmPage> memberHistory(String id, int cursor) async {
-    const limit = 10;
-    final rows = crmRows(
-      await _read<List<dynamic>>(
-        '/commerce/member-value/${Uri.encodeComponent(id)}/entries',
-        query: {'cursor': cursor, 'limit': limit},
-      ),
-    );
-    return (rows: rows, next: rows.length == limit ? cursor + limit : null);
-  }
-
-  Future<CrmRow> debitMemberValue(String id, CrmRow body, String key) =>
-      _request(
-        '/commerce/member-value/${Uri.encodeComponent(id)}/debits',
-        body: body,
-        key: key,
-      );
-
-  String _redemptions(String id, String benefitId) =>
-      '${_customer(id)}/benefits/${Uri.encodeComponent(benefitId)}/redemptions';
-
-  Future<List<CrmRow>> redemptions(String id, String benefitId) async =>
-      crmRows(await _read<List<dynamic>>(_redemptions(id, benefitId)));
-
-  Future<CrmRow> redeem(String id, String benefitId, CrmRow body, String key) =>
-      _request(_redemptions(id, benefitId), body: body, key: key);
-
   Future<CrmRow> addProgress(String id, CrmRow body, String key) =>
       _request('${_customer(id)}/progress', body: body, key: key);
 
@@ -356,9 +322,6 @@ class LiveCrmApi {
 
   Future<List<CrmRow>> allPeople() => _allStaff('/organization/people', {});
 
-  Future<List<CrmRow>> allEmployees({bool activeOnly = true}) =>
-      _allStaff('$_base/employees', {'activeOnly': activeOnly});
-
   Future<List<CrmRow>> _allStaff(String path, Map<String, Object> query) async {
     final staff = <String, CrmRow>{};
     var cursor = 0;
@@ -385,35 +348,6 @@ class LiveCrmApi {
     }
     throw const ApiFailure(FailureKind.server, '员工列表超过2000人，请联系管理员');
   }
-
-  Future<CrmPage> employees(
-    int cursor,
-    String search, {
-    required bool activeOnly,
-  }) => _page('$_base/employees', cursor, {
-    'search': search,
-    'activeOnly': activeOnly,
-  });
-
-  Future<CrmPage> records(
-    int cursor, {
-    required String id,
-    required bool pendingOnly,
-  }) => _page(_base, cursor, {'employeeId': id, 'pendingOnly': pendingOnly});
-
-  Future<CrmRow> detail(String id) =>
-      _request('$_base/${Uri.encodeComponent(id)}');
-
-  Future<CrmRow> submit(String id, CrmRow body, String key) => _request(
-    '$_base/${Uri.encodeComponent(id)}/changes',
-    body: body,
-    key: key,
-  );
-
-  Future<CrmRow> withdraw(String id) => _request(
-    '/reviews/${Uri.encodeComponent(id)}/withdraw-offline',
-    body: {},
-  );
 }
 
 List<CrmRow> crmRows(Object? value) =>

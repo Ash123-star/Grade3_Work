@@ -6,7 +6,6 @@ export 'package:pandora_mobile/shared/widgets/paper_layout.dart'
 export 'package:pandora_mobile/shared/widgets/page_states.dart';
 export 'package:pandora_mobile/shared/widgets/floating_feedback.dart' show NoticeTone;
 export 'package:pandora_mobile/shared/widgets/sunny_button.dart';
-import 'package:pandora_mobile/shared/widgets/page_states.dart';
 import 'package:pandora_mobile/shared/widgets/floating_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +15,6 @@ import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/shared/assets/generated_assets.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/core/state/providers.dart';
-import 'package:pandora_mobile/data/models/models.dart';
 
 String encode(String value) => Uri.encodeComponent(value);
 void openList(BuildContext context, String resource) =>
@@ -258,74 +256,6 @@ class DemoLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
-
-class RecordList extends ConsumerWidget {
-  const RecordList(
-    this.resource, {
-    super.key,
-    this.limit,
-    this.onTap,
-    this.dated = false,
-  });
-  final String resource;
-  final int? limit;
-  final bool dated;
-  final void Function(Record)? onTap;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final provider = dated
-        ? datedRecordsProvider(resource)
-        : recordsProvider(resource);
-    return ref
-        .watch(provider)
-        .when(
-          loading: () => const LoadingSkeleton(),
-          error: (e, s) =>
-              ErrorPanel(e.toString(), retry: () => ref.invalidate(provider)),
-          data: (page) => page.items.isEmpty
-              ? const EmptyIllustration()
-              : Column(
-                  children: page.items
-                      .take(limit ?? page.items.length)
-                      .map(
-                        (item) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: TuantuanRecordCard(
-                            icon: _resourceIcon(resource),
-                            accent: _resourceAccent(context, resource),
-                            title: item.title,
-                            subtitle: item.subtitle,
-                            onTap: () => onTap != null
-                                ? onTap!(item)
-                                : openItem(context, resource, item.id),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-        );
-  }
-}
-
-String _resourceIcon(String resource) => switch (resource) {
-  'tasks' => 'task',
-  'logs' || 'logs/subordinates' => 'log',
-  'notifications' => 'notification',
-  'reviews' => 'approval',
-  'organization' => 'members',
-  'dashboard/company' || 'dashboard/personal' => 'mindmap',
-  _ => 'report',
-};
-
-Color _resourceAccent(BuildContext context, String resource) =>
-    switch (resource) {
-      'tasks' => SunnyPalette.orange,
-      'logs' || 'logs/subordinates' => SunnyPalette.coral,
-      'notifications' => SunnyPalette.blue,
-      'reviews' => SunnyPalette.purple,
-      'organization' => SunnyPalette.primaryContainer,
-      _ => Theme.of(context).colorScheme.surface,
-    };
 
 class DateControls extends ConsumerWidget {
   const DateControls({

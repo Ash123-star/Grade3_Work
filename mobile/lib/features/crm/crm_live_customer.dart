@@ -1,11 +1,5 @@
 part of 'crm_live_workspace.dart';
 
-const _memberStates = {'ACTIVE': '有效', 'EXPIRED': '已到期', 'DISABLED': '已停用'};
-const _benefitKinds = {
-  'ANNUAL_CARD': '演出年卡',
-  'MALL_MEMBER': '会员权益',
-  'OTHER': '其他权益',
-};
 String _shown(CrmRow row, String key, [String fallback = '未填写']) {
   final value = crmValue(row, key);
   return value.isEmpty ? fallback : value;
@@ -258,26 +252,6 @@ class _CustomerContentState extends State<_CustomerContent> {
     if (!mounted || saved == null) return;
     widget.profileChanged();
     refresh();
-  }
-
-  Future<void> grant() async {
-    final saved = await widget.scope.open<bool>(
-      context,
-      _ValueForm(
-        title: '发放权益',
-        fields: const [
-          _ValueField('kind', '权益类别', 16, choices: _benefitKinds),
-          _ValueField('name', '权益名称', 200, required: true),
-          _ValueField('validFrom', '有效期开始', 10, required: true, date: true),
-          _ValueField('validTo', '有效期结束', 10, required: true, date: true),
-          _ValueField('maxUses', '可用次数（不填不限次）', 6, maximum: 100000),
-        ],
-        initial: const {'kind': 'ANNUAL_CARD'},
-        dateRange: ('validFrom', 'validTo'),
-        submit: (body, key) => widget.scope.api.createBenefit(id, body, key),
-      ),
-    );
-    if (mounted && saved == true) refresh();
   }
 
   Future<void> progress() async {
@@ -690,140 +664,42 @@ class _CustomerContentState extends State<_CustomerContent> {
     ],
   );
 
-  Future<void> debitMemberValue() async {
-    String? receipt;
-    final saved = await widget.scope.open<bool>(
-      context,
-      _ValueForm(
-        title: '登记权益消费',
-        submitLabel: '确认扣减',
-        reloadDraft: widget.refresh,
-        initial: {
-          'day': _businessDay(DateTime.now()),
-          'quantity': 1,
-          'type': 'SERVICE',
-        },
-        fields: const [
-          _ValueField('day', '业务日期', 10, date: true, required: true),
-          _ValueField(
-            'type',
-            '消费类型',
-            16,
-            choices: {
-              'SERVICE': '服务',
-              'ACTIVITY': '活动',
-              'GOODS': '实物',
-              'OTHER': '其他',
-            },
-          ),
-          _ValueField('content', '消费内容', 500, required: true),
-          _ValueField('quantity', '数量', 7, required: true, maximum: 1000000),
-          _ValueField('amount', '兑现价值（元）', 17, required: true),
-          _ValueField('reason', '扣减原因', 500, required: true),
-        ],
-        submit: (body, key) async {
-          if (!RegExp(
-                r'^[0-9]{1,14}(\.[0-9]{1,2})?$',
-              ).hasMatch(body['amount']) ||
-              !RegExp('[1-9]').hasMatch(body['amount']) ||
-              (body['quantity'] ?? 0) < 1) {
-            throw const ApiFailure(
-              FailureKind.validation,
-              '请输入正数金额（最多两位小数）和正整数数量',
-            );
-          }
-          final command = Map<String, dynamic>.from(body);
-          command['businessAt'] = '${command.remove('day')}T00:00:00+08:00';
-          final result = await widget.scope.api.debitMemberValue(
-            id,
-            command,
-            key,
-          );
-          receipt = crmValue(result, 'id');
-        },
-      ),
-    );
-    if (mounted && saved == true) {
-      await widget.refresh();
-      if (mounted) {
-        showAppNotice(context, '已登记消费，交易编号 $receipt', NoticeTone.success);
-      }
-    }
-  }
-
   Widget membership(CrmRow data, bool active) {
     final period = data['memberPeriod'] as CrmRow?;
     final value = data['memberValue'] as CrmRow?;
-    if (period != null || value != null) {
-      final end =
-          (value?['endsOn'] ?? value?['expiresOn'] ?? period?['endsOn'] ?? '')
-              .toString();
-      final expired =
-          end.isNotEmpty && end.compareTo(_businessDay(DateTime.now())) < 0;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          crmFields([
-            if (value?['memberNo'] != null)
-              ('会员编号', crmValue(value!, 'memberNo')),
-            ('有效期至', end.isEmpty ? '待补' : end),
-            if (expired) ('状态', '已到期'),
-            if (value != null) ...[
-              if (value['total'] != null) ('权益总额（元）', crmValue(value, 'total')),
-              if (value['used'] != null) ('累计已用（元）', crmValue(value, 'used')),
-              if (!expired && value['balance'] != null)
-                ('可用余额（元）', crmValue(value, 'balance')),
-            ],
-            if (!expired && period?['banquetUsed'] is bool)
-              ('宴请权益', period!['banquetUsed'] == true ? '已使用' : '剩余 1 次'),
-          ]),
-          if (active && !expired && value?['canDebit'] == true)
-            CrmButton('登记权益消费', debitMemberValue, primary: true),
-        ],
-      );
+    if (period == null && value == null) {
+      final legacy = data['membership'] as CrmRow?;
+      if (legacy != null) {
+        final memberId = crmValue(legacy, 'mallMemberId');
+        return crmFields([
+          if (memberId.isNotEmpty) ('会员编号', memberId),
+          ('说明', '历史会员只读记录，新期请由 Web 端导入确认'),
+        ]);
+      }
+      return crmHint('暂无会员信息');
     }
-    final writable =
-        active && (widget.scope.founder || widget.scope.administrator);
-    final member = data['membership'] as CrmRow?;
-    final benefits = crmRows(data['benefits']);
-    final expiry = member?['expiresAt'] as String?;
-    final status =
-        member?['status'] == 'ACTIVE' &&
-            expiry != null &&
-            expiry.compareTo(_businessDay(DateTime.now())) < 0
-        ? 'EXPIRED'
-        : member?['status'];
+    final end =
+        (value?['endsOn'] ?? value?['expiresOn'] ?? period?['endsOn'] ?? '')
+            .toString();
+    final expired =
+        end.isNotEmpty && end.compareTo(_businessDay(DateTime.now())) < 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        crmSection('商城会员'),
-        if (member == null)
-          crmHint('暂无绑定商城会员')
-        else
-          crmFields([
-            ('会员 ID', crmValue(member, 'mallMemberId')),
-            ('资格状态', _memberStates[status] ?? '未知'),
-            ('加入日期', _shown(member, 'joinedAt')),
-            ('到期日期', _shown(member, 'expiresAt', '未设置')),
-          ]),
-        crmSection(
-          '客户权益',
-          action: writable ? CrmButton('发放权益', grant, plain: true) : null,
-        ),
-        if (benefits.isEmpty) crmHint('暂无权益'),
-        for (final benefit in benefits)
-          _tile(
-            crmValue(benefit, 'name'),
-            '${_benefitKinds[benefit['kind']] ?? '权益'} · ${_benefitStatus(benefit)}\n'
-            '${crmValue(benefit, 'validFrom')} 至 ${crmValue(benefit, 'validTo')}',
-            () async {
-              await widget.scope.open<void>(
-                context,
-                _Benefit(widget.scope, id, benefit, writable),
-              );
-              if (mounted) refresh();
-            },
-          ),
+        crmFields([
+          if (value?['memberNo'] != null)
+            ('会员编号', crmValue(value!, 'memberNo')),
+          ('有效期至', end.isEmpty ? '待补' : end),
+          if (expired) ('状态', '已到期'),
+          if (value != null) ...[
+            if (value['total'] != null) ('权益总额（元）', crmValue(value, 'total')),
+            if (value['used'] != null) ('累计已用（元）', crmValue(value, 'used')),
+            if (!expired && value['balance'] != null)
+              ('可用余额（元）', crmValue(value, 'balance')),
+          ],
+          if (!expired && period?['banquetUsed'] is bool)
+            ('宴请权益', period!['banquetUsed'] == true ? '已使用' : '剩余 1 次'),
+        ]),
       ],
     );
   }
@@ -1214,14 +1090,6 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 }
 
-String _benefitStatus(CrmRow row) {
-  if (row['status'] != 'ACTIVE') return '已停用';
-  final today = _businessDay(DateTime.now());
-  if (crmValue(row, 'validFrom').compareTo(today) > 0) return '未生效';
-  if (crmValue(row, 'validTo').compareTo(today) < 0) return '已到期';
-  return '有效';
-}
-
 class _FollowupDetail extends StatelessWidget {
   const _FollowupDetail(this.stage, this.customer, this.refresh);
   final CrmRow stage;
@@ -1325,96 +1193,6 @@ class _FollowupDetail extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Benefit extends StatefulWidget {
-  const _Benefit(this.scope, this.customerId, this.benefit, this.active);
-  final _Scope scope;
-  final String customerId;
-  final CrmRow benefit;
-  final bool active;
-  @override
-  State<_Benefit> createState() => _BenefitState();
-}
-
-class _BenefitState extends State<_Benefit> {
-  String get benefitId => crmValue(widget.benefit, 'id');
-  Future<List<CrmRow>> load() =>
-      widget.scope.api.redemptions(widget.customerId, benefitId);
-  late Future<List<CrmRow>> history = load();
-  void refresh() => setState(() {
-    history = load();
-  });
-
-  Future<void> redeem() async {
-    final saved = await crmSheet<bool>(
-      context,
-      (_) => _ValueForm(
-        title: '确认核销一次',
-        submitLabel: '确认核销',
-        inSheet: true,
-        fields: const [_ValueField('note', '核销说明', 500, multiline: true)],
-        submit: (body, key) =>
-            widget.scope.api.redeem(widget.customerId, benefitId, body, key),
-      ),
-      dismissible: false,
-    );
-    if (mounted && saved == true) refresh();
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder(
-    key: ObjectKey(history),
-    future: history,
-    builder: (context, snapshot) {
-      final rows = snapshot.data;
-      final benefit = widget.benefit;
-      final max = benefit['maxUses'] as int?;
-      final remaining = max == null || rows == null
-          ? null
-          : (max - rows.length).clamp(0, max);
-      final status = _benefitStatus(benefit);
-      return CrmFrame(
-        title: rows == null ? '客户权益' : crmValue(benefit, 'name'),
-        subtitle: '使用记录',
-        back: () => Navigator.of(context).pop(),
-        dock: rows != null && widget.active && status == '有效' && remaining != 0
-            ? SizedBox(
-                width: double.infinity,
-                child: CrmButton('核销一次', redeem, primary: true),
-              )
-            : null,
-        body: snapshot.hasError
-            ? _failure(snapshot.error, refresh)
-            : rows == null
-            ? const LinearProgressIndicator()
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  crmFields([
-                    (
-                      '有效期',
-                      '${crmValue(benefit, 'validFrom')} 至 ${crmValue(benefit, 'validTo')}',
-                    ),
-                    ('状态', status),
-                    ('已核销', '${rows.length} 次'),
-                    ('剩余次数', remaining == null ? '不限次' : '$remaining 次'),
-                  ]),
-                  crmSection('核销历史'),
-                  if (rows.isEmpty) crmHint('暂无核销记录'),
-                  if (rows.isNotEmpty)
-                    crmTimeline([
-                      for (final row in rows)
-                        [
-                          _businessDay(row['redeemedAt']),
-                          _shown(row, 'note', '核销一次'),
-                        ],
-                    ]),
-                ],
-              ),
-      );
-    },
-  );
 }
 
 class _CustomerRequests extends StatefulWidget {

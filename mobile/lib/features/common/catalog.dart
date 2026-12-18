@@ -118,13 +118,6 @@ const screens = <String, ScreenSpec>{
     fields: ['名称', '上级部门'],
     admin: true,
   ),
-  'membership': ScreenSpec(
-    '确认员工归属',
-    'organization/admin',
-    fields: ['员工', '部门', '团队'],
-    action: 'membership',
-    admin: true,
-  ),
   'role': ScreenSpec(
     '角色与权限',
     'organization/admin',

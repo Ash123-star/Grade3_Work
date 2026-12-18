@@ -122,7 +122,6 @@ class HttpRepository implements Repository {
             final failure = ApiFailure.fromDio(error);
             final public = [
               '/auth/login',
-              '/auth/departments',
             ].contains(error.requestOptions.path);
             if (!public &&
                 failure.code != 'INVALID_CREDENTIALS' &&
@@ -380,7 +379,6 @@ class HttpRepository implements Repository {
     'organization/task-proposal-people' => '/organization/task-proposal-people',
     'audit' => '/organization/audit',
     'analytics' => '/analytics',
-    'ai-maps' => '/ai-maps',
     'organization/departments' => '/organization/departments',
     'organization/teams' => '/organization/teams',
     'reviews' => '/reviews',
@@ -779,12 +777,6 @@ class HttpRepository implements Repository {
         final summary = await detail('analytics', date, ownerId: 'week');
         return PageResult([summary], total: 1);
       }
-      if (resource == 'auth/departments') {
-        final response = await _getWithRetry<List<dynamic>>(
-          '/auth/departments',
-        );
-        return _page(response.data ?? <dynamic>[]);
-      }
       if (resource == 'reviews/reviewer-candidates') {
         // ownerId 承载审核申请 ID；仅创始人互审申请人可读取。
         final response = await _getWithRetry<Map<String, dynamic>>(
@@ -994,12 +986,11 @@ class HttpRepository implements Repository {
         'customer-tasks' => '/customers/${Uri.encodeComponent(ownerId ?? '')}/tasks/${Uri.encodeComponent(id)}',
         'logs' || 'logs/subordinates' => '/logs/${Uri.encodeComponent(id)}',
         'reviews' => '/reviews/${Uri.encodeComponent(id)}',
-        'ai-maps' => '/ai-maps',
         'private-notes' => '/private-notes',
         _ => throw ApiFailure(FailureKind.unavailable, '详情接口尚未登记：$resource'),
       };
       final response = await _getWithRetry<dynamic>(path);
-      if (resource == 'private-notes' || resource == 'ai-maps') {
+      if (resource == 'private-notes') {
         final page = _page(response.data);
         return page.items.firstWhere(
           (item) => noteTarget == null

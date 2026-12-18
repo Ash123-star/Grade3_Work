@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { ArrowRight, Eye, EyeOff, LockKeyhole, ShieldCheck, UserRound } from 'lucide-vue-next';
+import { useOssAsset } from '../shared/ossAssets';
+import pandoraLocal from '../assets/pandora.png';
+import collaborationLocal from '../assets/collaboration.webp';
+
+const pandoraSrc = useOssAsset('web/src/assets/pandora.png', pandoraLocal);
+const collaborationSrc = useOssAsset('web/src/assets/collaboration.webp', collaborationLocal);
 
 const props = defineProps<{ changing: boolean; busy: boolean; message: string }>();
 const emit = defineEmits<{ submit: []; logout: [] }>();
@@ -29,8 +35,8 @@ function submit() {
 
 <template>
   <main>
-    <div class="art" aria-hidden="true"></div>
-    <div class="mark"><img src="./pandora.png" alt="" />潘多拉工作台</div>
+    <div class="art" aria-hidden="true" :style="{ backgroundImage: `linear-gradient(#ffffff5c, transparent 36%), url('${collaborationSrc}')` }"></div>
+    <div class="mark"><img :src="pandoraSrc" alt="" />潘多拉工作台</div>
     <section>
       <form novalidate @submit.prevent="submit" :aria-busy="busy">
         <div class="entry"><ShieldCheck :size="17" />管理员入口</div>
@@ -84,7 +90,7 @@ main {
 .art {
   min-height: 560px;
   border-radius: 24px;
-  background: linear-gradient(#ffffff5c, transparent 36%), url('./collaboration.webp') center bottom / contain no-repeat #fdf9ed;
+  background: #fdf9ed center bottom / contain no-repeat;
 }
 .mark {
   z-index: 1;

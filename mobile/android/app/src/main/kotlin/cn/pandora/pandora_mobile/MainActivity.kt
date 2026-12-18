@@ -26,7 +26,7 @@ class MainActivity : FlutterActivity() {
                 "channels" -> {
                     if (Build.VERSION.SDK_INT >= 26) {
                         val manager = getSystemService(NotificationManager::class.java)
-                        for ((key, name) in mapOf("tasks" to "任务动态", "deadlines" to "截止提醒", "reviews" to "审批与入职结果")) {
+                        for ((key, name) in mapOf("tasks" to "任务动态", "deadlines" to "截止提醒", "reviews" to "审批与通知结果")) {
                             val c = NotificationChannel("pandora_$key", name, NotificationManager.IMPORTANCE_DEFAULT)
                             c.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                             manager.createNotificationChannel(c)

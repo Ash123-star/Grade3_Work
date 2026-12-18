@@ -169,14 +169,20 @@ void main() {
       expect(adapter.requests[1].headers['Last-Event-ID'], '7');
     });
 
-    test('ai job stream ends on result event', () async {
+    test('work stream preserves change cursor and access loss', () async {
       final adapter = FakeAdapter([
         (o) => _sse(
-          'event:chunk\ndata:partial\n\nevent:result\ndata:done\n\nevent:extra\ndata:ignored\n\n',
+          ':connected\n\nid:9\nevent:change\ndata:{"version":2}\n\n'
+          'event:access-lost\ndata:{"status":403}\n\n',
         ),
       ]);
-      final events = await client(adapter).aiJob('job1').toList();
-      expect(events.map((e) => e.event), ['chunk', 'result']);
+      final events = await client(adapter)
+          .connect('/ai/work-items/example/stream', lastEventId: '8')
+          .toList();
+      expect(adapter.requests.single.headers['Last-Event-ID'], '8');
+      expect(events.map((e) => e.event), ['change', 'access-lost']);
+      expect(events.first.id, '9');
+      expect(events.last.id, isNull);
     });
   });
 }

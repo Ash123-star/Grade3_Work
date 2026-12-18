@@ -69,24 +69,3 @@ class SectionHeader extends StatelessWidget {
     ),
   );
 }
-
-class StatusPill extends StatelessWidget {
-  const StatusPill(this.text, {super.key, this.color = CuteTokens.blue});
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 12, color: CuteTokens.ink),
-      ),
-    ),
-  );
-}

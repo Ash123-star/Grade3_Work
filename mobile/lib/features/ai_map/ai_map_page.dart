@@ -11,7 +11,6 @@ import 'package:pandora_mobile/shared/widgets.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
-import 'server_ai_page.dart';
 import 'workbench_page.dart';
 
 class AiActionDraft {
@@ -230,11 +229,7 @@ class _AiPageState extends ConsumerState<LegacyDirectionPage> {
   Widget build(BuildContext context) {
     if (!AppConfig.mock) {
       final session = ref.watch(sessionProvider);
-      return ServerAiPage(
-        key: ValueKey(
-          '${session.id}:${Object.hash(session.token, session.expiresAt)}',
-        ),
-      );
+      return WorkbenchPage(key: ValueKey('${session.id}:${session.token}'));
     }
     final user = ref.watch(sessionProvider),
         scenario = ref.watch(scenarioProvider);

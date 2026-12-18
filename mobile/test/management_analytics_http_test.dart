@@ -461,24 +461,11 @@ void main() {
     },
   );
   testWidgets(
-    'membership uses actual organization IDs and keeps pending current config after candidate',
+    'retired membership management route is closed and cannot activate pending accounts',
     (t) async {
       await launch(t, '/form/membership?id=staff');
-      await submit(t);
-      expect(find.text('请填写变更理由'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '提交候选修改'), findsNothing);
       expect(adapter.requests.where((o) => o.method == 'POST'), isEmpty);
-      await fillReason(t);
-      await submit(t);
-      final body =
-          adapter.requests.lastWhere((o) => o.method == 'POST').data as Map;
-      expect(body, {
-        'departmentId': 'dept',
-        'teamId': 'team',
-        'status': 'ACTIVE',
-        'version': 7,
-        'reason': '保留组织调整理由',
-      });
-      expect(find.text('候选已提交'), findsOneWidget);
       expect(adapter.profile['status'], 'PENDING');
       await close(t);
     },

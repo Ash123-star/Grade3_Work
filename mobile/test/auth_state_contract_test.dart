@@ -271,24 +271,30 @@ void main() {
     (t) async {
       final c = await launch(t);
       await login(t);
-      expect(find.text('你的员工申请已登记。管理员确认部门后，才能查看公司内部内容。'), findsOneWidget);
-      expect(find.text('申请部门：技术部'), findsOneWidget);
+      expect(
+        find.text('当前历史待确认账号已隔离，请由指定管理员在 Web 端归档签署合同后统一开通。'),
+        findsOneWidget,
+      );
+      expect(find.text('状态：历史待确认账号（受限隔离）'), findsOneWidget);
       expect(c.read(sessionProvider).token, 'token-1');
       c.read(routerProvider).go('/item/tasks/protected');
       await settle(t);
-      expect(find.text('你的员工申请已登记。管理员确认部门后，才能查看公司内部内容。'), findsOneWidget);
+      expect(
+        find.text('当前历史待确认账号已隔离，请由指定管理员在 Web 端归档签署合同后统一开通。'),
+        findsOneWidget,
+      );
       expect(
         adapter.requests.every((r) => r.path.startsWith('/auth/')),
         isTrue,
       );
       adapter.meStatus = 503;
-      await t.tap(find.text('刷新申请状态'));
+      await t.tap(find.text('刷新账号状态'));
       await settle(t);
       expect(find.text('无法连接企业服务，请确认后端已启动及连接地址正确'), findsOneWidget);
       expect(c.read(sessionProvider).status, 'PENDING');
       adapter.meStatus = 200;
       adapter.user['status'] = 'ACTIVE';
-      await t.tap(find.text('刷新申请状态'));
+      await t.tap(find.text('刷新账号状态'));
       await settle(t);
       expect(c.read(sessionProvider).canReadBusiness, isTrue);
       expect(
@@ -567,7 +573,10 @@ void main() {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await settle(t);
-      expect(find.text('你的员工申请已登记。管理员确认部门后，才能查看公司内部内容。'), findsOneWidget);
+      expect(
+        find.text('当前历史待确认账号已隔离，请由指定管理员在 Web 端归档签署合同后统一开通。'),
+        findsOneWidget,
+      );
       expect(find.byType(NavigationBar), findsNothing);
       c.read(sessionProvider.notifier).state = active;
       c.read(routerProvider).go('/dashboard');

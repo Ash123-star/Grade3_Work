@@ -14,7 +14,7 @@ import {
   Eye as View,
   EyeOff as Hide,
 } from 'lucide-vue-next';
-import { request, RequestError, commandKey, type Row } from '../crm/api';
+import { request, RequestError, commandKey, type Row } from '../shared/api';
 import { requestKey } from '../shared/requestKey';
 import { ageFromIdCard, nameError, phoneError } from '../console/employee-input';
 const props = defineProps<{ token: string; departments: Row[]; teams: Row[]; managers: Row[] }>();

@@ -12,7 +12,7 @@ class ServerEvent {
 }
 
 /// SSE 客户端：用 Dio 的 stream 响应解析 text/event-stream，产出统一事件流。
-/// 复用现有 Bearer 认证；通知流支持 Last-Event-ID 重放，AI 作业流收到 result 结束。
+/// 复用现有 Bearer 认证；通知流支持 Last-Event-ID 重放。
 class SseClient {
   SseClient(String baseUrl, String? token)
     : dio = Dio(
@@ -102,14 +102,4 @@ class SseClient {
     }
   }
 
-  /// AI 作业流：收到 event:result 视为完成并正常结束，不做无限重连。
-  Stream<ServerEvent> aiJob(String id, {CancelToken? cancel}) async* {
-    await for (final event in connect(
-      '/ai/jobs/${Uri.encodeComponent(id)}/stream',
-      cancel: cancel,
-    )) {
-      yield event;
-      if (event.event == 'result') return;
-    }
-  }
 }

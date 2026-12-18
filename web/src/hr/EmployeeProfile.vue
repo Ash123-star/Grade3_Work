@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
-import { request, RequestError, type Row } from '../crm/api';
+import { request, RequestError, type Row } from '../shared/api';
 import RecordPane from '../shell/ui/RecordPane.vue';
 import { Card } from '../shell/ui/card';
 import { Button } from '../shell/ui/button';

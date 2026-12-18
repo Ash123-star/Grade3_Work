@@ -534,12 +534,12 @@ void main() {
       await t.pumpWidget(widget);
       await settleLocalIo(t);
       await t.pumpAndSettle();
-      expect(find.text('你的员工申请已登记。管理员确认部门后，才能查看公司内部内容。'), findsWidgets);
+      expect(
+        find.text('当前历史待确认账号已隔离，请由指定管理员在 Web 端归档签署合同后统一开通。'),
+        findsWidgets,
+      );
       expect(find.byType(NavigationBar), findsNothing);
-      expect(adapter.requests.map((r) => r.path), [
-        '/auth/me',
-        '/auth/departments',
-      ]);
+      expect(adapter.requests.map((r) => r.path), ['/auth/me']);
       expect(adapter.requests.first.headers['Authorization'], 'Bearer token-1');
       await t.pumpWidget(const SizedBox.shrink());
       await t.pump(const Duration(milliseconds: 300));

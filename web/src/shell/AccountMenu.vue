@@ -5,7 +5,7 @@ import WorkDialog from '../shell/ui/WorkDialog.vue';
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { User, Clock, LogOut as SwitchButton, ChevronUp as ArrowUp } from 'lucide-vue-next';
-import { request, RequestError, type Row } from '../crm/api';
+import { request, RequestError, type Row } from '../shared/api';
 
 const props = defineProps<{ user: Row; token: string }>(),
   emit = defineEmits<{ logout: []; denied: [string] }>();

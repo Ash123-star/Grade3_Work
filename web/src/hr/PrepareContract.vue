@@ -4,7 +4,7 @@ import WorkDialog from '../shell/ui/WorkDialog.vue';
 import { Button } from '../shell/ui/button';
 import { Input } from '../shell/ui/input';
 import { Textarea } from '../shell/ui/textarea';
-import { request, RequestError, type Row } from '../crm/api';
+import { request, RequestError, type Row } from '../shared/api';
 import { contractLabels, downloadBlob } from './employee-documents';
 import PdfPages from './PdfPages.vue';
 const props = defineProps<{ token: string; draft?: Row }>(),

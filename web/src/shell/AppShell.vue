@@ -3,7 +3,9 @@ import LoginPage from './LoginPage.vue';
 
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { request, RequestError, type Identity, type Row } from '../crm/api';
+import { request, RequestError, type Identity, type Row } from '../shared/api';
+import { useOssAsset } from '../shared/ossAssets';
+import pandoraLocal from '../assets/pandora.png';
 import AccountMenu from './AccountMenu.vue';
 import {
   ChartNoAxesCombined,
@@ -39,6 +41,7 @@ const ctrl = new AbortController();
 onBeforeUnmount(() => ctrl.abort());
 const admin = computed(() => user.value?.role === 'ADMIN'),
   path = computed(() => route.path.replace(/\/$/, '') || '/');
+const pandoraSrc = useOssAsset('web/src/assets/pandora.png', pandoraLocal);
 const collapsed = ref(innerWidth <= 1100),
   revision = ref(0);
 const panel = ref<{ create: () => void; busy: boolean }>();
@@ -203,7 +206,7 @@ async function logout() {
   <div v-else class="pd" :class="{ compact: collapsed }">
     <aside class="rail">
       <div class="wordmark">
-        <img src="./pandora.png" width="40" height="40" alt="潘多拉" />
+        <img :src="pandoraSrc" width="40" height="40" alt="潘多拉" />
         <span>潘多拉工作台</span>
       </div>
       <nav aria-label="工作台导航">
@@ -270,7 +273,6 @@ async function logout() {
             ref="panel"
             :section="path === '/items' ? 'priorities' : 'employees'"
             :hr-enabled="hr?.admin === true"
-            :user="user"
             :token="token"
             @denied="denied"
           />

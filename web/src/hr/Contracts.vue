@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onBeforeUnmount, onMounted } from 'vue';
-import { request, RequestError, type Row } from '../crm/api';
+import { request, RequestError, type Row } from '../shared/api';
 import WorkDialog from '../shell/ui/WorkDialog.vue';
 import { Input } from '../shell/ui/input';
 import { Button } from '../shell/ui/button';
