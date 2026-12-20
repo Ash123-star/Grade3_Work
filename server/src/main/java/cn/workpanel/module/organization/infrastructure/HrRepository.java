@@ -27,6 +27,7 @@ public class HrRepository {
         return db.rows("""
             SELECT u.id,u.name,u.department_id,dep.name department_name,u.team_id,tm.name team_name,u.business_position,u.status,
               u.id=? AS is_admin,COALESCE(d.duties,'') duties,COALESCE(d.version,0) duties_version,
+              COALESCE(es.monthly_salary::text,'') salary,COALESCE(es.version,0) salary_version,
               draft.version AS contract_draft_version,draft.status AS contract_draft_status,
               draft.title AS contract_draft_title,draft.starts_on AS contract_draft_starts_on,
               draft.ends_on AS contract_draft_ends_on,draft.contract_id AS contract_draft_contract_id,
@@ -35,6 +36,7 @@ public class HrRepository {
             LEFT JOIN departments dep ON dep.id=u.department_id AND dep.company_id=u.company_id
             LEFT JOIN teams tm ON tm.id=u.team_id AND tm.company_id=u.company_id
             LEFT JOIN employee_duties d ON d.company_id=u.company_id AND d.employee_id=u.id
+            LEFT JOIN employee_salaries es ON es.company_id=u.company_id AND es.employee_id=u.id
             LEFT JOIN employee_contract_drafts draft ON draft.company_id=u.company_id AND draft.employee_id=u.id
             WHERE u.company_id=? ORDER BY u.name,u.id LIMIT ? OFFSET ?
             """, actor.id(), actor.id(), actor.company(), limit, cursor);
@@ -48,6 +50,30 @@ public class HrRepository {
                 duties, company, employee, version);
     }
 
+    /** 手工更新员工月薪；version=0 时首次建档，旧版本返回空由应用层转换为冲突。 */
+    public Map<String,Object> saveSalary(String company, String employee, String monthlySalary, int version, String actor) {
+        var row = version == 0
+            ? db.rows("""
+                INSERT INTO employee_salaries(company_id,employee_id,monthly_salary,version,updated_by,updated_at)
+                VALUES (?,?,?::numeric,1,?,now())
+                ON CONFLICT (company_id,employee_id) DO NOTHING
+                RETURNING version,monthly_salary::text AS salary
+                """, company, employee, monthlySalary, actor)
+            : db.rows("""
+                UPDATE employee_salaries SET monthly_salary=?::numeric,version=version+1,updated_by=?,updated_at=now()
+                WHERE company_id=? AND employee_id=? AND version=?
+                RETURNING version,monthly_salary::text AS salary
+                """, monthlySalary, actor, company, employee, version);
+        if (row.isEmpty()) return Map.of();
+        int next = ((Number) row.getFirst().get("version")).intValue();
+        db.update("""
+            INSERT INTO employee_salary_versions(company_id,employee_id,version,monthly_salary,changed_by,reason)
+            VALUES (?,?,?,?::numeric,?,?)
+            ON CONFLICT (company_id,employee_id,version) DO NOTHING
+            """, company, employee, next, monthlySalary, actor, version == 0 ? "员工个人资料录入" : "员工个人资料更新");
+        return Map.of("monthlySalary", row.getFirst().get("salary").toString(), "version", next);
+    }
+
     public Map<String, Object> contract(Actor actor, String id, boolean lock) {
         return db.one("SELECT * FROM employee_contracts WHERE company_id=? AND id=?" + (lock ? " FOR UPDATE" : ""),
             actor.company(), id);
@@ -56,7 +82,7 @@ public class HrRepository {
     public Map<String,Object> contracts(Actor actor,String employee,String search,String filter,int cursor,int limit,LocalDate today){
         String condition=switch(filter){
             case "ACTIVE" -> " AND c.status='SIGNED' AND d.day BETWEEN c.starts_on AND c.ends_on";
-            case "EXPIRING" -> " AND c.status='SIGNED' AND c.ends_on BETWEEN d.day AND d.day+30";
+            case "EXPIRING" -> " AND c.status='SIGNED' AND c.ends_on BETWEEN d.day AND d.day+60";
             case "EXPIRED" -> " AND c.status='SIGNED' AND c.ends_on<d.day";
             case "TERMINATED" -> " AND c.status='TERMINATED'";
             case "HISTORY" -> """
@@ -75,18 +101,28 @@ public class HrRepository {
              WHERE c.company_id=? AND (?='' OR c.employee_id=?)
              AND (strpos(lower(u.name),lower(?))>0 OR strpos(lower(c.title),lower(?))>0)
             """+condition;
-        var items=db.rows("SELECT c.*,u.name employee_name"+from+" ORDER BY c.created_at DESC,c.id LIMIT ? OFFSET ?",
+        var items=db.rows("""
+            SELECT c.*,u.name employee_name,c.monthly_salary::text AS "monthlySalary",
+              (c.ends_on-d.day) AS "remainingDays",
+              CASE WHEN c.status='TERMINATED' THEN 'TERMINATED'
+                   WHEN c.status<>'SIGNED' THEN 'PENDING'
+                   WHEN c.starts_on>d.day THEN 'NOT_STARTED'
+                   WHEN c.ends_on<d.day THEN 'EXPIRED'
+                   WHEN c.ends_on<=d.day+30 THEN 'URGENT'
+                   WHEN c.ends_on<=d.day+60 THEN 'SOON'
+                   ELSE 'ACTIVE' END AS "expiryLevel"
+            """+from+" ORDER BY c.created_at DESC,c.id LIMIT ? OFFSET ?",
             today,actor.company(),employee,employee,search,search,limit,cursor);
         return Map.of("items",items,"total",db.count("SELECT count(*)"+from,today,actor.company(),employee,employee,search,search));
     }
 
     public void createSignedContract(Actor actor, String id, String employee, String title, LocalDate start,
-                                     LocalDate end, String attachment, LocalDate signedOn) {
+                                     LocalDate end, String attachment, LocalDate signedOn, String monthlySalary) {
         db.update("""
-            INSERT INTO employee_contracts(id,company_id,employee_id,title,starts_on,ends_on,attachment_id,created_by,status,signed_on,proof_type)
-            SELECT ?,?,?,?,?,?,?,?,'SIGNED',?,CASE WHEN role='FOUNDER' THEN 'FOUNDER_APPOINTMENT' ELSE 'EMPLOYMENT_CONTRACT' END
+            INSERT INTO employee_contracts(id,company_id,employee_id,title,starts_on,ends_on,attachment_id,created_by,status,signed_on,monthly_salary,proof_type)
+            SELECT ?,?,?,?,?,?,?,?,'SIGNED',?,?::numeric,CASE WHEN role='FOUNDER' THEN 'FOUNDER_APPOINTMENT' ELSE 'EMPLOYMENT_CONTRACT' END
             FROM users WHERE company_id=? AND id=?
-            """, id, actor.company(), employee, title, start, end, attachment, actor.id(), signedOn,actor.company(),employee);
+            """, id, actor.company(), employee, title, start, end, attachment, actor.id(), signedOn,monthlySalary,actor.company(),employee);
     }
 
     public void lockRelatedDraft(Actor actor,String id){
@@ -107,11 +143,32 @@ public class HrRepository {
     }
 
     public int updateContract(Actor actor, String id, String employee, String title, LocalDate start,
-                              LocalDate end, int version, String attachment, LocalDate signedOn) {
+                              LocalDate end, int version, String attachment, LocalDate signedOn, String monthlySalary) {
         return db.update("""
-            UPDATE employee_contracts SET title=?,starts_on=?,ends_on=?,attachment_id=?,signed_on=?,version=version+1
+            UPDATE employee_contracts SET title=?,starts_on=?,ends_on=?,attachment_id=?,signed_on=?,monthly_salary=?::numeric,version=version+1
             WHERE company_id=? AND id=? AND employee_id=? AND version=? AND status='SIGNED'
-            """,title,start,end,attachment,signedOn,actor.company(),id,employee,version);
+            """,title,start,end,attachment,signedOn,monthlySalary,actor.company(),id,employee,version);
+    }
+
+    /** 合同归档/修订同步当前薪资；金额未变化时不产生新版本。 */
+    public boolean syncSalary(Actor actor,String employee,String monthlySalary,String reason){
+        var saved=db.rows("""
+            INSERT INTO employee_salaries(company_id,employee_id,monthly_salary,version,updated_by,updated_at)
+            VALUES (?,?,?::numeric,1,?,now())
+            ON CONFLICT (company_id,employee_id) DO UPDATE
+              SET monthly_salary=excluded.monthly_salary,version=employee_salaries.version+1,
+                  updated_by=excluded.updated_by,updated_at=now()
+              WHERE employee_salaries.monthly_salary IS DISTINCT FROM excluded.monthly_salary
+            RETURNING version
+            """,actor.company(),employee,monthlySalary,actor.id());
+        if(saved.isEmpty())return false;
+        int version=((Number)saved.getFirst().get("version")).intValue();
+        db.update("""
+            INSERT INTO employee_salary_versions(company_id,employee_id,version,monthly_salary,changed_by,reason)
+            VALUES (?,?,?,?::numeric,?,?)
+            """,actor.company(),employee,version,monthlySalary,actor.id(),reason);
+        db.audit(actor,"EMPLOYEE_SALARY_SYNCED",employee,null,Map.of("monthlySalary",monthlySalary,"version",version,"source","CONTRACT"),reason);
+        return true;
     }
 
     public List<String> recipients(String contract) {
@@ -173,17 +230,53 @@ public class HrRepository {
         String hash=Db.required(file,"file_hash");
         // Serialize different uploads of identical bytes, including two concurrent batch submissions.
         db.one("SELECT pg_advisory_xact_lock(hashtextextended(?,0)) IS NULL AS locked",actor.company()+":"+hash);
-        if(hash.equals("b5de5d4940fed33a1d3816ced0a40a5452e5e436830fbc34b0a817a23e280c58") ||
-            db.count("SELECT count(*) FROM unsigned_contract_hashes WHERE company_id=? AND file_hash=?",actor.company(),hash)>0 ||
-            db.count("""
-            SELECT count(*) FROM attachments f
-            WHERE f.company_id=? AND f.file_hash=? AND (
-                EXISTS(SELECT 1 FROM employee_contract_versions v WHERE v.original_id=f.id OR v.pdf_id=f.id)
-                OR EXISTS(SELECT 1 FROM employee_contracts c WHERE c.attachment_id=f.id)
-                OR EXISTS(SELECT 1 FROM employee_contract_drafts d WHERE f.id IN (d.docx_attachment_id,d.pdf_attachment_id,d.signed_attachment_id)))
-            """,actor.company(),hash)>0)
-            throw ApiError.bad("DUPLICATE_ORIGINAL","不能重复使用已归档文件或待签稿，请上传新签署件");
+        assertFreshOriginal(actor.company(),hash);
         return file;
+    }
+
+    /** 合同入职提交前先核验原件，避免已创建员工或资料后才因重复文件回滚。 */
+    public void assertAvailableOriginal(Actor actor,String attachment) {
+        var file=db.one("""
+            SELECT * FROM attachments WHERE id=? AND company_id=? AND owner_id=?
+              AND storage_state='READY' AND contract_intake AND task_id IS NULL AND expires_at IS NULL FOR UPDATE
+            """,attachment,actor.company(),actor.id());
+        String hash=Db.required(file,"file_hash");
+        db.one("SELECT pg_advisory_xact_lock(hashtextextended(?,0)) IS NULL AS locked",actor.company()+":"+hash);
+        assertFreshOriginal(actor.company(),hash);
+    }
+
+    private void assertFreshOriginal(String company,String hash) {
+        if(hash.equals("b5de5d4940fed33a1d3816ced0a40a5452e5e436830fbc34b0a817a23e280c58"))
+            throw ApiError.bad("DUPLICATE_ORIGINAL","该文件是系统生成的未签署合同模板，请上传双方签署后的正式合同");
+        if(db.count("SELECT count(*) FROM unsigned_contract_hashes WHERE company_id=? AND file_hash=?",company,hash)>0)
+            throw ApiError.bad("DUPLICATE_ORIGINAL","该文件仍是未签署的合同稿，请上传双方签署后的正式合同");
+        var archived=db.rows("""
+            SELECT * FROM (
+                SELECT CASE WHEN u.name IS NULL OR u.name='' THEN '该员工' ELSE '员工“'||u.name||'”' END AS who,c.title
+                FROM employee_contracts c
+                JOIN attachments f ON f.company_id=c.company_id AND f.id=c.attachment_id
+                LEFT JOIN users u ON u.company_id=c.company_id AND u.id=c.employee_id
+                WHERE c.company_id=? AND f.file_hash=?
+                UNION ALL
+                SELECT CASE WHEN u.name IS NULL OR u.name='' THEN '该员工' ELSE '员工“'||u.name||'”' END AS who,c.title
+                FROM employee_contract_versions v
+                JOIN employee_contracts c ON c.id=v.contract_id AND c.company_id=?
+                JOIN attachments f ON f.company_id=c.company_id AND f.id IN (v.original_id,v.pdf_id)
+                LEFT JOIN users u ON u.company_id=c.company_id AND u.id=c.employee_id
+                WHERE c.company_id=? AND f.file_hash=?
+            ) x LIMIT 1
+            """,company,hash,company,company,hash);
+        if(!archived.isEmpty())
+            throw ApiError.bad("DUPLICATE_ORIGINAL","该文件已归档为"+archived.getFirst().get("who")+"的合同，不能重复导入；如需更新请发起合同修订并上传新的签署件");
+        var draft=db.rows("""
+            SELECT CASE WHEN u.name IS NULL OR u.name='' THEN '该员工' ELSE '员工“'||u.name||'”' END AS who
+            FROM employee_contract_drafts d
+            JOIN attachments f ON f.company_id=d.company_id AND f.id IN (d.docx_attachment_id,d.pdf_attachment_id,d.signed_attachment_id)
+            LEFT JOIN users u ON u.company_id=d.company_id AND u.id=d.employee_id
+            WHERE d.company_id=? AND f.file_hash=? LIMIT 1
+            """,company,hash);
+        if(!draft.isEmpty())
+            throw ApiError.bad("DUPLICATE_ORIGINAL","该文件是"+draft.getFirst().get("who")+"的待签合同稿，请上传双方签署后的正式合同");
     }
 
     public boolean isContractAttachment(String id) {
@@ -227,9 +320,15 @@ public class HrRepository {
 
     public List<Map<String, Object>> reminders(Actor actor) {
         return db.rows("""
-            SELECT n.id,n.object_id,c.title,c.ends_on,n.created_at FROM notifications n
+            SELECT n.id,n.object_id,c.title,c.ends_on,n.created_at,
+              (n.body->>'days')::int AS days,
+              greatest(0,(c.ends_on-(now() AT TIME ZONE 'Asia/Shanghai')::date)) AS "remainingDays",
+              CASE WHEN c.ends_on<(now() AT TIME ZONE 'Asia/Shanghai')::date THEN 'EXPIRED'
+                   WHEN (c.ends_on-(now() AT TIME ZONE 'Asia/Shanghai')::date)<=30 THEN 'URGENT' ELSE 'SOON' END AS level
+            FROM notifications n
             JOIN employee_contracts c ON c.company_id=n.company_id AND c.id=n.object_id
             WHERE n.company_id=? AND n.recipient_id=? AND n.type='CONTRACT_EXPIRY' AND c.status='SIGNED' AND n.body->>'version'=c.version::text
+              AND n.body->>'days' IN ('60','30')
             ORDER BY n.sequence DESC LIMIT 100
             """, actor.company(), actor.id());
     }
@@ -241,11 +340,12 @@ public class HrRepository {
             """, day, company, company);
     }
 
-    public int queueReminder(String company, String user, String contract, int version, String key) {
+    public int queueReminder(String company, String user, String contract, int version, int days, String key) {
         return db.update("""
             INSERT INTO outbox_events(id,company_id,recipient_id,type,object_id,body,dedup_key)
-            VALUES (?,?,?,'CONTRACT_EXPIRY',?,jsonb_build_object('version',?::int),?) ON CONFLICT(dedup_key) DO NOTHING
-            """, Db.id(), company, user, contract, version, key);
+            VALUES (?,?,?,'CONTRACT_EXPIRY',?,jsonb_build_object('version',?::int,'days',?::int,
+                'level',CASE WHEN ?<=30 THEN 'URGENT' ELSE 'SOON' END),?) ON CONFLICT(dedup_key) DO NOTHING
+            """, Db.id(), company, user, contract, version, days, days, key);
     }
 
     public void audit(Actor actor, String type, String id, Map<String, Object> metadata, String reason) {

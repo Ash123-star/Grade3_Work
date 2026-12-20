@@ -29,6 +29,14 @@ type Member = Wallet & {
   endsOn: string;
   banquetUsedAt: string | null;
 };
+type Redemption = {
+  id: string;
+  periodId: string;
+  memberNo: string;
+  redeemedOn: string;
+  amount: string | null;
+  orderNo: string;
+};
 const members = props.path.endsWith('/members'),
   imports = props.path.endsWith('/imports');
 const deny = (m: string) => emit('denied', m);
@@ -36,12 +44,22 @@ const periods = useDeskRead<{ items: (Member & { banquetUsed: boolean })[]; tota
   props.token,
   deny,
 );
-const periodStart = ref(0);
+const redemptions = useDeskRead<{ items: Redemption[]; total: number }>(props.token, deny);
+const periodStart = ref(0),
+  redemptionStart = ref(0);
 function loadPeriods(n = 0) {
   if (!detail.value?.id) return;
   periodStart.value = n;
   void periods.load(
     `/customer-operations/members/${encodeURIComponent(detail.value.id)}/periods?offset=${n}&limit=5`,
+    (v) => Array.isArray(v.items) && Number.isFinite(v.total),
+  );
+}
+function loadRedemptions(n = 0) {
+  if (!detail.value?.id) return;
+  redemptionStart.value = n;
+  void redemptions.load(
+    `/customer-operations/members/${encodeURIComponent(detail.value.id)}/redemptions?offset=${n}&limit=5`,
     (v) => Array.isArray(v.items) && Number.isFinite(v.total),
   );
 }
@@ -95,6 +113,7 @@ function selectMember(r: Member) {
   detail.value = r;
   copyLabel.value = '复制编号';
   loadPeriods();
+  loadRedemptions();
 }
 const redeemed = computed(() => {
   const m = detail.value;
@@ -259,6 +278,48 @@ read();
               variant="outline"
               :disabled="periodStart + 5 >= periods.data.value.total"
               @click="loadPeriods(periodStart + 5)"
+              >下一页</Button
+            >
+          </div>
+        </template>
+      </template>
+      <template v-if="detail.id">
+        <h3><History />历史兑现记录</h3>
+        <p v-if="redemptions.error.value" role="alert">
+          {{ redemptions.error.value }} <button @click="loadRedemptions(redemptionStart)">重试</button>
+        </p>
+        <p v-else-if="redemptions.loading.value" role="status">正在读取兑现记录…</p>
+        <template v-else-if="redemptions.data.value">
+          <div class="period-grid redemption-grid" v-if="redemptions.data.value.items.length">
+            <table>
+              <thead>
+                <tr>
+                  <th>兑现日期</th>
+                  <th>兑现金额</th>
+                  <th>订单号</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="x in redemptions.data.value.items" :key="x.id">
+                  <td>{{ x.redeemedOn }}</td>
+                  <td>{{ amount(x.amount) }}</td>
+                  <td>{{ x.orderNo }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else>暂无兑现记录</p>
+          <div class="hr-actions" v-if="redemptions.data.value.total > 5">
+            <Button
+              variant="outline"
+              :disabled="!redemptionStart"
+              @click="loadRedemptions(redemptionStart - 5)"
+              >上一页</Button
+            >
+            <Button
+              variant="outline"
+              :disabled="redemptionStart + 5 >= redemptions.data.value.total"
+              @click="loadRedemptions(redemptionStart + 5)"
               >下一页</Button
             >
           </div>

@@ -8,7 +8,7 @@ export function profileDocument(profile:Record<string,any>,person:Record<string,
  const states:Record<string,string>={ACTIVE:'已启用',DISABLED:'已停用',PENDING:'待确认'};
  const positions:Record<string,string>={GENERAL_MANAGER:'总经理',DEPUTY_GENERAL_MANAGER:'分管副总'};
  return {title:'员工档案',subtitle:'当前资料快照',sections:sections([
- ['姓名',profile.name],['部门',profile.department?.name||person.department_name],['团队',profile.team?.name],['岗位',positions[person.business_position]],['账号状态',states[profile.status]],['性别',profile.gender],['年龄',profile.age],['手机号',profile.phone],['邮箱',profile.email],['入职日期',profile.employmentStartDate],['工作职责',person.duties]
+ ['姓名',profile.name],['部门',profile.department?.name||person.department_name],['团队',profile.team?.name],['岗位',positions[person.business_position]],['账号状态',states[profile.status]],['性别',profile.gender],['年龄',profile.age],['手机号',profile.phone],['邮箱',profile.email],['入职日期',profile.employmentStartDate],['月薪（元）',profile.salary??person.salary],['工作职责',person.duties]
  ])};
 }
 // Simplified from the user-supplied 劳动合同（通用） P020210610345840579453.doc.

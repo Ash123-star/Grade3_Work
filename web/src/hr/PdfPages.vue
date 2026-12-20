@@ -124,7 +124,14 @@ onMounted(async () => {
     const data = await response.arrayBuffer();
     ctrl.signal.throwIfAborted();
     pdf.GlobalWorkerOptions.workerSrc = worker.default;
-    job = pdf.getDocument({ data, isEvalSupported: false, stopAtErrors: true });
+    job = pdf.getDocument({
+      data,
+      isEvalSupported: false,
+      stopAtErrors: true,
+      cMapUrl: `${import.meta.env.BASE_URL}pdfjs/cmaps/`,
+      cMapPacked: true,
+      standardFontDataUrl: `${import.meta.env.BASE_URL}pdfjs/standard_fonts/`,
+    });
     const file = await job.promise;
     const first = (await file.getPage(1)).getViewport({ scale: 1 });
     ctrl.signal.throwIfAborted();

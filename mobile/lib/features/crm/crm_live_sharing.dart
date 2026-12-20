@@ -30,13 +30,17 @@ const _shareFields = {
 };
 
 const _shareCollections = {
-  'collection:followup': '允许跟进',
   'collection:tasks': '关联任务（只读）',
   'collection:entries': '全部补充资料',
   'collection:progress': '全部跟进记录',
   'collection:memberSummary': '会员金额摘要',
   'collection:memberHistory': '会员流水明细',
 };
+
+const _legacyShareLabels = {'collection:followup': '历史跟进授权'};
+
+String _shareLabel(String key, Map<String, String> resources) =>
+    resources[key] ?? _legacyShareLabels[key] ?? '历史条目';
 
 DateTime _shanghaiWall(DateTime instant) =>
     instant.toUtc().add(const Duration(hours: 8));
@@ -94,7 +98,10 @@ const _linkFields = [
   'field:wechat',
   'field:address',
 ];
-List<PaperNode> _fieldTree(Map<String, String> options) {
+List<PaperNode> _fieldTree(
+  Map<String, String> options, {
+  Set<String> visible = const {},
+}) {
   final groups = {
     '基础身份信息': _basicFields,
     '联系方式与地址': _linkFields,
@@ -121,7 +128,7 @@ List<PaperNode> _fieldTree(Map<String, String> options) {
       'collection:progress',
       ...options.keys.where((k) => k.startsWith('progress:')),
     ],
-    '跟进与任务': ['collection:followup', 'collection:tasks'],
+    '关联任务': ['collection:tasks'],
   };
   return [
     for (final g in groups.entries)
@@ -135,13 +142,8 @@ List<PaperNode> _fieldTree(Map<String, String> options) {
                 PaperNode(
                   k,
                   options[k]!,
-                  note: switch (k) {
-                    'collection:followup' => '成为对接人，可提交跟进记录',
-                    'collection:progress' ||
-                    'collection:entries' ||
-                    'field:contacts' => '含后续新增条目',
-                    _ => '',
-                  },
+                  note: visible.contains(k) ? '已可见' : '',
+                  disabled: visible.contains(k),
                 ),
           ],
         ),
@@ -171,6 +173,7 @@ class _SharePageState extends State<_SharePage> {
   final keys = <String, String>{};
   late CrmRow detail = widget.detail;
   bool loading = true, busy = false, review = false, blocked = false;
+  bool includeFuture = false;
   Timer? debounce;
   String? error;
   int version = 0;
@@ -333,6 +336,7 @@ class _SharePageState extends State<_SharePage> {
           'reason': reason.text.trim(),
           'startsAt': _shanghaiInstant(starts),
           'endsAt': ends == null ? null : _shanghaiInstant(ends!),
+          'includeFuture': includeFuture,
         };
         final result = await widget.scope.api.share(
           widget.customerId,
@@ -444,7 +448,7 @@ class _SharePageState extends State<_SharePage> {
         [
           ..._basicFields,
           if (i > 0) ..._linkFields,
-          if (i == 2) ...['collection:progress', 'collection:followup'],
+          if (i == 2) ...['collection:progress'],
         ].where(resources.containsKey),
       );
   });
@@ -506,7 +510,7 @@ class _SharePageState extends State<_SharePage> {
   Widget build(BuildContext context) {
     final nodes = step == 0 ? staffNodes() : _fieldTree(resources);
     final choices = step == 0 ? recipients : selected;
-    final title = ['选择成员', '设置权限', '核对授权'][step];
+    final title = ['选择成员', '可见内容', '核对授权'][step];
     final ready =
         loaded &&
         !busy &&
@@ -618,7 +622,7 @@ class _SharePageState extends State<_SharePage> {
                 spacing: 10,
                 runSpacing: 6,
                 children: [
-                  for (final (i, label) in ['选择成员', '设置权限', '核对授权'].indexed)
+                  for (final (i, label) in ['选择成员', '可见内容', '核对授权'].indexed)
                     PaperBrush(
                       '${i + 1} $label',
                       selected: step == i,
@@ -655,15 +659,52 @@ class _SharePageState extends State<_SharePage> {
               ],
               if (step == 1) ...[
                 PaperOptions(
-                  const ['基础查看', '客户联络', '客户跟进', '自定义'],
+                  const ['基础查看', '客户联络', '跟进记录', '自定义'],
                   preset,
                   busy ? null : usePreset,
                   hints: const [
                     '仅含基础身份信息',
                     '基础信息和联系方式',
-                    '含联络信息、全部跟进历史和跟进权，不含任务',
-                    '逐项勾选资料或操作权限',
+                    '含联络信息与跟进记录',
+                    '逐项勾选可见字段与记录',
                   ],
+                ),
+                const SizedBox(height: 12),
+                PaperTap(
+                  onTap: busy
+                      ? null
+                      : () => setState(() => includeFuture = !includeFuture),
+                  selected: includeFuture,
+                  fill: includeFuture ? const Color(0xFFFFF6CC) : Colors.white,
+                  border: PaperTokens.edge,
+                  radius: 16,
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      PaperCheckMark(includeFuture),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '允许查看后续新增内容',
+                              style: PaperTokens.text(14, true),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '开启后，后续新增的条目、跟进、关联任务和会员流水同步可见',
+                              style: PaperTokens.text(
+                                12,
+                                false,
+                                PaperTokens.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 crmGap,
               ],
@@ -672,7 +713,7 @@ class _SharePageState extends State<_SharePage> {
                   children: [
                     Expanded(
                       child: PaperLabel(
-                        step == 0 ? '分享成员' : '可见字段与操作',
+                        step == 0 ? '分享成员' : '可见字段与记录',
                         requiredField: true,
                       ),
                     ),
@@ -715,7 +756,7 @@ class _SharePageState extends State<_SharePage> {
                   PaperFold(
                     crmValue(people[user] ?? {}, 'name'),
                     crmSmall(
-                      '历史授权：${existing(user).map((r) => resources[r] ?? '历史条目').join('、')}',
+                      '历史授权：${existing(user).map((r) => _shareLabel(r, resources)).join('、')}',
                     ),
                   ),
                 for (final w in windows)
@@ -725,8 +766,11 @@ class _SharePageState extends State<_SharePage> {
                       children: [
                         crmSmall(
                           (w['resources'] as List)
-                              .map((k) => resources[k] ?? '历史条目')
+                              .map((k) => _shareLabel('$k', resources))
                               .join('、'),
+                        ),
+                        crmSmall(
+                          '后续新增：${w['includeFuture'] == true ? '自动可见' : '仅分享时已有记录'}',
                         ),
                         crmSmall(
                           '${_followupTime(_shanghaiWall(DateTime.parse(w['startsAt'])))} 至 ${w['endsAt'] == null ? '长期' : _followupTime(_shanghaiWall(DateTime.parse(w['endsAt'])))}',
@@ -782,10 +826,10 @@ class _SharePageState extends State<_SharePage> {
                   ('授权范围', selected.map((k) => resources[k]).join('、')),
                   ('开始', _followupTime(starts)),
                   ('结束', ends == null ? '长期' : _followupTime(ends!)),
+                  ('后续新增内容', includeFuture ? '自动可见' : '仅本次已有记录'),
                   ('共享原因', reason.text.trim()),
                 ]),
-                if (selected.contains('collection:followup'))
-                  crmHint('所选成员将成为对接人，可提交跟进记录。'),
+                crmSmall('授权生效后，所选成员自动加入对接员工。'),
                 if (recipients.isEmpty || selected.isEmpty)
                   crmHint('请返回重新选择成员和权限。'),
               ],
@@ -806,149 +850,6 @@ class _FollowupUpload {
   String? error;
   CancelToken? token;
 }
-
-Widget followupFileView(CrmRow file, {required VoidCallback onUnavailable}) =>
-    _FollowupFileView(file, onUnavailable: onUnavailable);
-
-class _FollowupFileView extends ConsumerStatefulWidget {
-  const _FollowupFileView(this.file, {required this.onUnavailable});
-  final CrmRow file;
-  final VoidCallback onUnavailable;
-  @override
-  ConsumerState<_FollowupFileView> createState() => _FollowupFileViewState();
-}
-
-class _FollowupFileViewState extends ConsumerState<_FollowupFileView> {
-  bool busy = false;
-  String? message;
-  CancelToken? token;
-  final thumbnailToken = CancelToken();
-  bool get image => _isFollowupImage(crmValue(widget.file, 'filename'));
-  late final thumbnail = ref
-      .read(repositoryProvider)
-      .downloadAttachment(
-        crmValue(widget.file, 'id'),
-        cancelToken: thumbnailToken,
-      );
-  @override
-  void dispose() {
-    token?.cancel();
-    thumbnailToken.cancel();
-    super.dispose();
-  }
-
-  Future<void> download() async {
-    if (busy) return;
-    final epoch = ref.read(sessionEpochProvider);
-    final cancellation = CancelToken();
-    token = cancellation;
-    setState(() {
-      busy = true;
-      message = null;
-    });
-    try {
-      final file = await ref
-          .read(repositoryProvider)
-          .downloadAttachment(
-            crmValue(widget.file, 'id'),
-            cancelToken: cancellation,
-          );
-      if (!mounted ||
-          cancellation.isCancelled ||
-          epoch != ref.read(sessionEpochProvider)) {
-        return;
-      }
-      if (image) {
-        await showDialog<void>(
-          context: context,
-          useRootNavigator: false,
-          useSafeArea: true,
-          builder: (context) => Dialog.fullscreen(
-            child: Scaffold(
-              appBar: AppBar(
-                leading: CloseButton(onPressed: () => Navigator.pop(context)),
-                title: Text(file.name),
-              ),
-              body: Center(
-                child: InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 5,
-                  child: Image.memory(
-                    file.bytes,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const Text('无法预览此图片'),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        return;
-      }
-      final saved = await ref.read(attachmentSaverProvider)(
-        file.name,
-        file.bytes,
-      );
-      if (mounted && epoch == ref.read(sessionEpochProvider)) {
-        setState(() => message = saved == null ? '已取消保存' : '附件已保存');
-      }
-    } catch (e) {
-      if (!mounted || cancellation.isCancelled) return;
-      if (e is ApiFailure &&
-          [
-            FailureKind.notFound,
-            FailureKind.forbidden,
-            FailureKind.unauthorized,
-          ].contains(e.kind)) {
-        showAppNotice(context, '附件已不可访问，正在刷新。', NoticeTone.warning);
-        widget.onUnavailable();
-      } else {
-        setState(() => message = _error(e));
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: PaperAttachment(
-          crmValue(widget.file, 'filename'),
-          busy: busy,
-          open: image ? download : null,
-          download: image ? null : download,
-          status: busy ? '正在读取…' : null,
-          preview: image
-              ? SizedBox(
-                  width: 46,
-                  height: 46,
-                  child: FutureBuilder(
-                    future: thumbnail,
-                    builder: (_, snapshot) => snapshot.hasData
-                        ? Image.memory(
-                            snapshot.requireData.bytes,
-                            fit: BoxFit.cover,
-                            cacheWidth: 128,
-                            errorBuilder: (_, _, _) =>
-                                const Icon(Icons.image_outlined),
-                          )
-                        : const Icon(Icons.image_outlined),
-                  ),
-                )
-              : null,
-        ),
-      ),
-      if (message != null) crmHint(message!),
-    ],
-  );
-}
-
-bool _isFollowupImage(String name) =>
-    RegExp(r'\.(png|jpe?g|webp|gif)$', caseSensitive: false).hasMatch(name);
 
 String _followupTime(DateTime date) =>
     date.toIso8601String().replaceFirst('T', ' ').substring(0, 16);

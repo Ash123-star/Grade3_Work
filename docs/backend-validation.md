@@ -2,6 +2,18 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 客户历史兑现、薪资与合同导入边界（2026-12-20）
+
+2026-12-20，Windows、JDK 21，隔离 PostgreSQL/Redis/Neo4j；Flyway 新增 V78（客户兑现流水、员工薪资及版本、合同月薪）、V79（分享后续可见性、对接员工派生和统一修改申请视图）与 V80（旧授权并入对接员工、会员历史快照提升至微秒）。客户历史兑现样例只写入本地场景库 `output/local-docker/seed-v79/seed-business.sql`（8 位客户、11 个会员期、24 条兑现流水），不进入生产迁移。本地数据已核对待兑现金额不再统一为 10000，并生成 `zhao` 30 天 `URGENT`、`zhou` 60 天 `SOON` 两级合同提醒。
+
+- 后端：提交前最终复跑 `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests "ContractEvidenceTest,ContractIntakeIntegrationTest,HrContractIntegrationTest,AttachmentPreviewServiceTest,MemberValueServiceTest,CustomerDraftTest,CustomerIntegrationTest,CustomerV4IntegrationTest,CustomerSharingTest,BackendIntegrationTest"`，10 个测试类共 104 项通过、0 失败、0 错误、0 跳过，退出码 0（`output/backend-precommit.log`）；覆盖客户兑现与权限边界、后续可见性、旧授权并入对接员工、表单校验、合同导入边界、薪资同步和附件预览。
+- 接口契约：`BackendIntegrationTest` 17 项通过；重新生成 `docs/openapi.json`，包含 `/api/hr/employees/{id}/salary`、`/api/customer-operations/members/{customerId}/redemptions`、`/api/attachments/{id}/preview` 三条新路径及更新后的客户、合同说明。
+- 本地服务：`output/local-docker/local.ps1 -Action RebuildApi/RebuildWeb` 重建成功，API `/api/health` 与 Web 首页 200；运行库 Flyway 已到 V80，核对到 24 条兑现流水、8 位客户、23 条员工薪资和 30/60 天两级合同提醒。API 复核提醒重跑 `queued=0`、通知仍为 2 条；林晚晴兑现记录 `total=6`；苏景行 `ownerName` 使用“ / ”分隔；员工 `zhou` 仅见 5 位已分配客户，未分配客户详情 404、名称发现 0、`ownerId` 筛选 403。真实浏览器通过本地 Web 验收兑现历史、两级提醒颜色、薪资编辑与还原、合同录入入口；截图见 `output/local-docker/acceptance-v80-*.png`。
+- Web：`npm.cmd --prefix web run build` 通过；`npm.cmd --prefix web run test:e2e` 28 项通过、2 项真实服务测试跳过（含合同导入封面签署日期只读与员工归属切换），退出码 0（`output/web-e2e-final.log`）；本地真实服务浏览器验收见上条。
+- 移动端：`scripts/test-flutter.ps1 -Flutter "D:\flutter\bin\flutter.bat"` 退出码 0（`output/flutter-final.log`、`output/flutter-regression/exit-codes.json`），HTTP 模式 127 项通过，Mock 模式 471 项通过、4 项跳过；`flutter analyze --no-pub lib/features/crm` 退出码 0、无问题（`output/flutter-analyze-crm-final.log`）。覆盖客户档案位于会员权益之前、对接员工限高折叠、跟进附件内嵌展示与应用内预览、已分配范围筛选和字段权限申请。
+- `openspec validate --all --strict`：21 项通过、1 项失败。失败项为仓库既有的 `flutter-backend-contract-gaps` 没有任何 delta，与本批无关，未修改。
+- 未验证：真实 OCR/OSS 上传、真实签署件及签章鉴定、实体设备与 TalkBack、生产数据库迁移和部署。组件、HTTP 替身和隔离服务结果不能替代这些验收。
+
 ## OSS 归档、生成文件和旧入口清理（#79、#116、#120）
 
 2026-12-18，Windows、JDK 21、隔离 PostgreSQL 16/Redis/Neo4j、对象存储替身，Flyway 仅新增 V77。部署配置及回滚见 [OSS 资源部署与验收](oss-storage.md)。

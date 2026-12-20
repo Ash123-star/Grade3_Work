@@ -42,4 +42,9 @@ public class CustomerOperationsService {
         if(search.length()>100||search.indexOf(0)>=0)throw ApiError.bad("INVALID_FILTER","搜索内容无效");
         return operations.members(a,search.strip(),offset,limit);
     }
+    public Map<String,Object> redemptions(Actor request,String customer,int offset,int limit){
+        var a=admin(request);
+        Business.page(offset,limit);
+        return operations.redemptions(a,customer,offset,limit);
+    }
 }

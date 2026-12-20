@@ -31,6 +31,7 @@ part 'crm_live_access.dart';
 part 'crm_live_forms.dart';
 part 'crm_live_sharing.dart';
 part 'crm_live_transfer.dart';
+part 'crm_live_attachments.dart';
 
 class LiveCrmWorkspace extends ConsumerWidget {
   const LiveCrmWorkspace({super.key});
@@ -368,18 +369,20 @@ class _DirectoryState extends State<_Directory> {
                 ),
                 crmGap,
               ],
-              crmSmall('未跟进天数'),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final days in ['', '7', '15', '30', '60'])
-                    PaperChip(
-                      days.isEmpty ? '全部' : '$days天',
-                      (values['silentDays'] ?? '') == days,
-                      () => update(() => values['silentDays'] = days),
-                    ),
-                ],
-              ),
+              if (widget.scope.founder) ...[
+                crmSmall('未跟进天数'),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final days in ['', '7', '15', '30', '60'])
+                      PaperChip(
+                        days.isEmpty ? '全部' : '$days天',
+                        (values['silentDays'] ?? '') == days,
+                        () => update(() => values['silentDays'] = days),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
           actions: crmActions(
@@ -422,7 +425,11 @@ class _DirectoryState extends State<_Directory> {
   final quick = <int>{};
   void toggle(int i) => setState(() {
     if (!quick.remove(i)) {
-      if (i < 2) quick.remove(1 - i);
+      if (i < 2) {
+        quick.remove(1 - i);
+      } else if (!widget.scope.founder && i <= 3) {
+        quick.remove(5 - i);
+      }
       quick.add(i);
     }
   });
@@ -435,6 +442,10 @@ class _DirectoryState extends State<_Directory> {
         args = {...filters},
         q = search,
         kind = ['', 'INDIVIDUAL', 'ENTERPRISE'][type];
+    if (!scope.founder) {
+      if (flags.contains(2)) args['silentDays'] = '7';
+      if (flags.contains(3)) args['silentDays'] = '30';
+    }
     Map<String, CrmRow> plans;
     bool plansUnavailable = false;
     try {
@@ -474,23 +485,13 @@ class _DirectoryState extends State<_Directory> {
             late = plan?['overdue'] == true;
         if (flags.contains(0) && due != today ||
             flags.contains(1) && !late ||
-            flags.contains(2) && raw['member'] != true ||
+            flags.contains(2) &&
+                scope.founder &&
+                raw['member'] != true ||
             flags.contains(3) &&
                 scope.founder &&
                 raw['createdBy'] != scope.actorId) {
           continue;
-        }
-        if (flags.contains(3) && !scope.founder) {
-          // A plan is not an assignment. Read the server capability only when
-          // the directory projection omits the current list of owners.
-          final owners = raw['ownerIds'];
-          if (owners is List) {
-            if (!owners.contains(scope.actorId)) continue;
-          } else {
-            if (!mounted || ticket != queryEpoch) break;
-            final detail = await scope.api.customer(crmValue(raw, 'id'));
-            if (detail['canAppendProgress'] != true) continue;
-          }
         }
         rows.add({
           ...raw,
@@ -567,9 +568,14 @@ class _DirectoryState extends State<_Directory> {
   }
 
   Future<void> openTransfer() async {
-    if (quick.isNotEmpty && !widget.scope.founder) {
-      paperNotice(context, '导出不支持快捷筛选，请先取消快捷筛选。');
-      return;
+    final exportFilters = {...filters};
+    if (!widget.scope.founder) {
+      if (quick.contains(0) || quick.contains(1)) {
+        paperNotice(context, '导出不支持跟进日程筛选，请先取消今日跟进或已逾期。');
+        return;
+      }
+      if (quick.contains(2)) exportFilters['silentDays'] = '7';
+      if (quick.contains(3)) exportFilters['silentDays'] = '30';
     }
     await widget.scope.open<bool>(
       context,
@@ -577,8 +583,8 @@ class _DirectoryState extends State<_Directory> {
         widget.scope,
         search,
         ['', 'INDIVIDUAL', 'ENTERPRISE'][type],
-        filters,
-        allowExport: quick.isEmpty,
+        exportFilters,
+        allowExport: widget.scope.founder ? quick.isEmpty : true,
       ),
     );
     if (mounted) setState(() => revision++);
@@ -592,6 +598,9 @@ class _DirectoryState extends State<_Directory> {
         quick.isNotEmpty ||
         filters.isNotEmpty ||
         type != 0;
+    final quickLabels = scope.founder
+        ? const ['今日跟进', '已逾期', '会员', '我创建的']
+        : const ['今日跟进', '已逾期', '7 天未跟进', '30 天未跟进'];
     return CrmFrame(
       title: '客户目录',
       subtitle: '',
@@ -603,10 +612,7 @@ class _DirectoryState extends State<_Directory> {
       },
       dock: _DirectoryDock(
         founder: scope.founder,
-        onTransfer: openTransfer,
-        onPrimary: scope.founder
-            ? addCustomer
-            : () => scope.open<void>(context, _Discovery(scope)),
+        onPrimary: scope.founder ? addCustomer : openTransfer,
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -644,12 +650,7 @@ class _DirectoryState extends State<_Directory> {
               ],
             ),
             PaperRail([
-              for (final (i, label) in [
-                '今日跟进',
-                '已逾期',
-                if (scope.founder) '会员',
-                if (scope.founder) '我创建的' else '我负责的',
-              ].indexed)
+              for (final (i, label) in quickLabels.indexed)
                 PaperFilter(
                   multiple: true,
                   label: Wrap(
@@ -660,8 +661,8 @@ class _DirectoryState extends State<_Directory> {
                         Text('${i == 0 ? counts!.$1 : counts!.$2}'),
                     ],
                   ),
-                  selected: quick.contains(!scope.founder && i == 2 ? 3 : i),
-                  onSelected: (_) => toggle(!scope.founder && i == 2 ? 3 : i),
+                  selected: quick.contains(i),
+                  onSelected: (_) => toggle(i),
                 ),
             ]),
             if (filters.isNotEmpty) ...[
@@ -720,7 +721,7 @@ class _DirectoryState extends State<_Directory> {
             ),
             revision: revision,
             load: directory,
-            empty: scope.founder ? '暂无匹配客户' : '暂无已分享的客户资料，可联系创始人分享',
+            empty: scope.founder ? '暂无匹配客户' : '暂无已分享的客户资料',
             emptyWidget: _DirectoryEmpty(
               founder: scope.founder,
               hasCriteria: hasActiveSearchOrFilter,
@@ -980,8 +981,7 @@ class _DirectoryEmpty extends StatelessWidget {
       dockGuide = '点击底部「新增客户」快速建档';
     } else {
       title = '暂无已分享的客户资料';
-      message = '暂无已分享的客户资料，可联系创始人分享';
-      dockGuide = '点击底部「申请访问客户」即可发起读取申请';
+      message = '当前没有已分享给你的客户资料。';
     }
 
     return Container(
@@ -1068,11 +1068,10 @@ class _DirectoryEmpty extends StatelessWidget {
 class _DirectoryDock extends StatelessWidget {
   const _DirectoryDock({
     required this.founder,
-    required this.onTransfer,
     required this.onPrimary,
   });
   final bool founder;
-  final VoidCallback onTransfer, onPrimary;
+  final VoidCallback onPrimary;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -1088,17 +1087,8 @@ class _DirectoryDock extends StatelessWidget {
       ),
       Expanded(
         flex: 2,
-        child: PaperButton(founder ? '新增客户' : '申请访问客户', onPrimary),
+        child: PaperButton(founder ? '新增客户' : '导出可见客户', onPrimary),
       ),
-      if (!founder)
-        PaperTap(
-          label: '导出可见客户',
-          onTap: onTransfer,
-          child: const Center(
-            widthFactor: 1,
-            child: Icon(Icons.import_export_rounded, size: 22),
-          ),
-        ),
     ],
   );
 }

@@ -37,9 +37,12 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     private static final Queue<String> sources=new ConcurrentLinkedQueue<>();
     private static final AtomicInteger active=new AtomicInteger(),peak=new AtomicInteger();
     private static final AtomicIntegerArray attempts=new AtomicIntegerArray(18);
+    private static final AtomicInteger PHONE_SEQUENCE=new AtomicInteger((int)(System.nanoTime()>>>1));
+    private static final AtomicInteger ID_SEQUENCE=new AtomicInteger((int)((System.nanoTime()>>>1)&~1));
+    private static volatile String matchedPhone="";
     private static HttpServer stub;
     private static String text(String name){
-        return "劳动合同 甲方：示例公司 乙方："+name+" 合同期限一年 工作岗位：工程师 部门：本部门 本团队 工作职责：研发";
+        return "劳动合同 甲方：示例公司 乙方："+name+" 合同期限一年 签署日期：2026-01-01 月薪：8500元 工作岗位：工程师 部门：本部门 本团队 工作职责：研发";
     }
     @DynamicPropertySource static void endpoints(DynamicPropertyRegistry props)throws IOException{
         QueueTestSchema.register(props);
@@ -58,7 +61,10 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
                     if(w==17&&count==1)return;
                 }
                 if(w==14){x.sendResponseHeaders(503,-1);return;}
-                String s=switch(w){case 11->text(NAMES[0]);case 12->text(NAMES[1]);case 13->"小票";default->text(NAMES[2]);};
+                String s=switch(w){case 11->text(NAMES[0]);case 12->text(NAMES[1]);case 13->"小票";
+                    case 18->text(NAMES[2])+" 手机号："+matchedPhone;
+                    case 19->"劳动合同 甲方：示例公司 乙方："+NAMES[2]+" 合同期限一年 月薪：8500元 工作岗位：工程师 部门：本部门 本团队 工作职责：研发";
+                    default->text(NAMES[2]);};
                 byte[] data=JSON.writeValueAsBytes(Map.of("parts",List.of(Map.of("text",s,"confidence",.99))));
                 x.sendResponseHeaders(200,data.length);x.getResponseBody().write(data);
             }finally{active.decrementAndGet();}
@@ -68,8 +74,16 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
                 String s=JSON.readTree(x.getRequestBody()).at("/messages/1/content").asText();
                 sources.add(s);
                 String name=Arrays.stream(NAMES).filter(s::contains).findFirst().orElse("");
+                var fields=new LinkedHashMap<String,Object>();
+                fields.put("name",Map.of("value",name,"evidence",name,"confidence",.98));
+                if(s.contains("签署日期：2026-01-01"))
+                    fields.put("signedOn",Map.of("value","2026-01-01","evidence","签署日期：2026-01-01","confidence",.98));
+                if(s.contains("月薪：8500元"))
+                    fields.put("monthlySalary",Map.of("value","8500.00","evidence","月薪：8500元","confidence",.98));
+                if(!matchedPhone.isBlank()&&s.contains("手机号："+matchedPhone))
+                    fields.put("phone",Map.of("value",matchedPhone,"evidence","手机号："+matchedPhone,"confidence",.98));
                 String result=JSON.writeValueAsString(Map.of("isValidEmploymentContract",true,"documentCategory","EMPLOYMENT_CONTRACT",
-                    "fields",Map.of("name",Map.of("value",name,"evidence",name,"confidence",.98))));
+                    "fields",fields));
                 byte[] data=JSON.writeValueAsBytes(Map.of("choices",List.of(Map.of("message",Map.of("content",result)))));
                 x.sendResponseHeaders(200,data.length);x.getResponseBody().write(data);
             }
@@ -140,7 +154,7 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
     private Map<String,Object> input(JsonNode item){
         return new LinkedHashMap<>(Map.of("itemId",item.path("itemId").asText(),"version",item.path("version").asInt(),
             "matchAction",item.path("matchAction").asText(),"contractTitle","人工核对后合同",
-            "startsOn","2026-01-01","endsOn","2027-12-31","signedOn","2026-01-01","signedConfirmed",true));
+            "startsOn","2026-01-01","endsOn","2027-12-31","signedConfirmed",true));
     }
     @org.springframework.beans.factory.annotation.Autowired StorageTestConfiguration.MemoryStorage storage;
     @Test void preEmploymentPreparationDoesNotCreateUserOrAcceptUnsignedBytes()throws Exception{
@@ -279,9 +293,10 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         var events=http.send(req(path+"/events",admin).GET().build(),HttpResponse.BodyHandlers.ofString());
         assertTrue(events.body().contains("batch_done"),events.body());
         var old=input(report.at("/validItems/0"));var fresh=input(report.at("/validItems/1"));
-        old.put("employeeId",employee);old.put("employeeVersion",1);
-        var user=new LinkedHashMap<String,Object>(Map.of("account","intake.test","phone","13901239987","name",NAMES[1],
-            "gender","女","idCardNumber","11010519491231002X","password","Fixture-Only-2026",
+        old.put("matchAction","ATTACH_EXISTING");old.put("employeeId",employee);old.put("employeeVersion",1);
+        old.put("manualReason","同名员工已对照原件确认身份");old.put("identityConfirmed",true);
+        var user=new LinkedHashMap<String,Object>(Map.of("account","intake.test","phone",uniquePhone(),"name",NAMES[1],
+            "gender","女","idCardNumber",uniqueFemaleIdCard(),"password","Fixture-Only-2026",
             "managerId",leader,"departmentId",department,"teamId",team));
         fresh.put("employee",user);fresh.put("duties","负责研发");fresh.put("dutiesVersion",0);
         var body=Map.of("items",List.of(old,fresh));
@@ -295,9 +310,14 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         var result=send(200,command);assertEquals(result,send(200,command));
         assertTrue(call(200,"GET",ROOT,admin,null).isEmpty());
         assertEquals(2,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
+        var oldContract=call(200,"GET","/hr/contracts/"+result.at("/items/0/contractId").asText(),admin,null);
+        assertEquals("2026-01-01",oldContract.path("signed_on").asText());
+        assertEquals("8500.00",oldContract.path("monthlySalary").asText());
         String id=result.at("/items/1/employeeId").asText();
         var archive=call(200,"GET","/admin/console/employees/"+id+"/archive",admin,null);
         assertEquals("负责研发",archive.path("duties").asText());
+        assertEquals("8500.00",archive.path("salary").asText());
+        assertEquals(1,archive.path("salaryVersion").asInt());
         assertFalse(archive.toString().contains("11010519491231002X"));
         var rendered=http.send(req("/hr/contracts/"+result.at("/items/1/contractId").asText()+"/versions/1/pdf",admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(200,rendered.statusCode());
@@ -309,10 +329,10 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         call(404,"GET","/admin/console/employees/"+foreign+"/archive",admin,null);
     }
     @Test void manualFounderRequiresIdentityAndNoManager() throws Exception {
-        var original=image(14);
+        var original=image(11);
         String path=ROOT+"/"+upload(202,admin,Map.of("appointment.png",original)).path("batchId").asText();
-        var failed=done(path).at("/failedItems/0");
-        var item=input(failed);
+        var valid=done(path).at("/validItems/0");
+        var item=input(valid);
         var download=path+"/items/"+item.get("itemId")+"/original";
         assertArrayEquals(original,http.send(req(download,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray()).body());
         call(403,"GET",download,employee,null);
@@ -333,6 +353,22 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         assertEquals("FOUNDER",db.one("SELECT role FROM users WHERE id=?",person).get("role"));
         assertEquals(0,db.count("SELECT count(*) FROM reporting_relations WHERE employee_id=?",person));
         assertEquals(1,db.count("SELECT count(*) FROM employee_contracts WHERE employee_id=? AND proof_type='FOUNDER_APPOINTMENT'",person));
+    }
+    @Test void failedExtractionCannotUseManualSignedDate()throws Exception{
+        var path=ROOT+"/"+upload(202,admin,Map.of("unreadable.png",image(14))).path("batchId").asText();
+        var item=input(done(path).at("/failedItems/0"));
+        item.put("matchAction","CREATE_NEW");
+        item.put("employee",newEmployee("failed.cover",uniquePhone(),uniqueFemaleIdCard(),NAMES[2]));
+        item.put("proofType","EMPLOYMENT_CONTRACT");
+        item.put("manualReason","原件清晰但自动识别失败");
+        item.put("identityConfirmed",true);
+        var noDate=postCommit(400,path,item,"failed-no-cover-date");
+        assertEquals("SIGNED_DATE_NOT_FOUND",noDate.path("code").asText(),noDate.toString());
+        item.put("signedOn","2026-01-01");
+        var manualDate=postCommit(400,path,item,"failed-manual-cover-date");
+        assertEquals("SIGNED_DATE_AUTO_ONLY",manualDate.path("code").asText(),manualDate.toString());
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='failed.cover'"));
+        assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
     }
     @Test void serializesExtractionAndRetriesOnlyTransientOcrFailures()throws Exception{
         var started=upload(202,admin,Map.of("busy.png",image(15),"invalid.png",image(16),"reset.png",image(17)));
@@ -368,5 +404,151 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         assertTrue(end.at("/failedItems/0/rejectReason").asText().contains("不可用"));
         assertEquals(2,attempts.get(14));
         assertTrue(sources.isEmpty());
+    }
+    private Map<String,Object> newEmployee(String account,String phone,String idCard,String name){
+        return new LinkedHashMap<>(Map.of("account",account,"phone",phone,"name",name,"gender","女",
+            "idCardNumber",idCard,"password","Fixture-Only-2026","managerId",leader,
+            "departmentId",department,"teamId",team));
+    }
+    private static String uniquePhone(){
+        return "139"+String.format("%08d",Math.floorMod(PHONE_SEQUENCE.getAndIncrement(),90_000_000)+10_000_000);
+    }
+    private static String uniqueFemaleIdCard(){
+        int sequence=Math.floorMod(ID_SEQUENCE.getAndAdd(2),1000);
+        String base="11010519900101"+String.format("%03d",sequence);
+        int[] weights={7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2};
+        int sum=0;
+        for(int i=0;i<17;i++)sum+=(base.charAt(i)-'0')*weights[i];
+        return base+"10X98765432".charAt(sum%11);
+    }
+    private JsonNode postCommit(int expected,String path,Map<String,Object> item,String key)throws Exception{
+        var request=req(path+"/commit",admin).header("Content-Type","application/json")
+            .header("Idempotency-Key",key)
+            .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("items",List.of(item)))))
+            .build();
+        return send(expected,request);
+    }
+    @Test void reimportedArchivedOriginalIsRejectedBeforeCreatingEmployeeOrContract()throws Exception{
+        var firstPath=ROOT+"/"+upload(202,admin,Map.of("archived.png",image(11))).path("batchId").asText();
+        var firstItem=input(done(firstPath).at("/validItems/0"));
+        firstItem.put("employee",newEmployee("archive.first",uniquePhone(),uniqueFemaleIdCard(),NAMES[0]));
+        firstItem.put("identityConfirmed",true);
+        var first=postCommit(200,firstPath,firstItem,"archive-first");
+        String employeeId=first.at("/items/0/employeeId").asText(),contractId=first.at("/items/0/contractId").asText();
+        String attachment=call(200,"GET","/admin/console/employees/"+employeeId+"/archive",admin,null)
+            .at("/files/1/attachmentId").asText();
+        byte[] archived=http.send(req("/attachments/"+attachment,admin).GET().build(),HttpResponse.BodyHandlers.ofByteArray()).body();
+        long users=db.count("SELECT count(*) FROM users WHERE company_id=?",company);
+        long contracts=db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company);
+        var secondPath=ROOT+"/"+upload(202,admin,Map.of("downloaded-again.png",archived)).path("batchId").asText();
+        var secondItem=input(done(secondPath).at("/validItems/0"));
+        secondItem.put("employee",newEmployee("archive.duplicate",uniquePhone(),uniqueFemaleIdCard(),NAMES[0]));
+        secondItem.put("identityConfirmed",true);
+        var conflict=postCommit(400,secondPath,secondItem,"archive-duplicate");
+        assertEquals("DUPLICATE_ORIGINAL",conflict.path("code").asText(),conflict.toString());
+        assertEquals(secondItem.get("itemId"),conflict.path("itemId").asText());
+        assertTrue(conflict.path("message").asText().contains("员工“合同甲”"),conflict.toString());
+        assertEquals(users,db.count("SELECT count(*) FROM users WHERE company_id=?",company));
+        assertEquals(contracts,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
+        assertEquals(contractId,db.one("SELECT id FROM employee_contracts WHERE employee_id=?",employeeId).get("id"));
+        assertEquals("REVIEW_READY",call(200,"GET",secondPath,admin,null).path("status").asText());
+    }
+    @Test void createNewRejectsMatchedIdentityAndAccountAndRequiresSameNameConfirmation()throws Exception{
+        String existingPhone=uniquePhone(),existingCard=uniqueFemaleIdCard();
+        db.update("UPDATE users SET phone=?,id_card_number=?,name=? WHERE id=?",existingPhone,existingCard,NAMES[0],employee);
+        var path=ROOT+"/"+upload(202,admin,Map.of("conflict.png",image(11))).path("batchId").asText();
+        var report=done(path);
+        assertTrue(report.at("/validItems/0/fields/sameNameOnly").asBoolean());
+        assertTrue(report.at("/validItems/0/matchedEmployeeId").isNull());
+        var item=input(report.at("/validItems/0"));
+        item.put("identityConfirmed",true);
+        item.put("employee",newEmployee("phone.conflict",existingPhone,uniqueFemaleIdCard(),NAMES[0]));
+        assertEquals("PHONE_MATCHED",postCommit(409,path,item,"phone-conflict").path("code").asText());
+        item.put("employee",newEmployee("card.conflict",uniquePhone(),existingCard,NAMES[0]));
+        assertEquals("ID_CARD_MATCHED",postCommit(409,path,item,"card-conflict").path("code").asText());
+        item.put("employee",newEmployee("intake-admin",uniquePhone(),uniqueFemaleIdCard(),NAMES[0]));
+        assertEquals("ACCOUNT_TAKEN",postCommit(409,path,item,"account-conflict").path("code").asText());
+        db.update("UPDATE users SET status='DISABLED' WHERE id=?",employee);
+        item.put("employee",newEmployee("inactive.manual",existingPhone,uniqueFemaleIdCard(),NAMES[0]));
+        assertEquals("EMPLOYEE_INACTIVE",postCommit(409,path,item,"inactive-manual").path("code").asText());
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='inactive.manual'"));
+        db.update("UPDATE users SET status='ACTIVE' WHERE id=?",employee);
+        var sameName=newEmployee("same.name",uniquePhone(),uniqueFemaleIdCard(),NAMES[0]);
+        item.put("employee",sameName);
+        item.remove("identityConfirmed");
+        assertEquals("SAME_NAME_ONLY",postCommit(409,path,item,"same-name-confirm").path("code").asText());
+        long before=db.count("SELECT count(*) FROM users WHERE company_id=?",company);
+        item.put("identityConfirmed",true);
+        var result=postCommit(200,path,item,"same-name-confirmed");
+        assertEquals(before+1,db.count("SELECT count(*) FROM users WHERE company_id=?",company));
+        assertEquals(NAMES[0],db.one("SELECT name FROM users WHERE id=?",result.at("/items/0/employeeId").asText()).get("name"));
+    }
+    @Test void extractedCoverDateAndSalaryCreateProfileWithoutManualInput()throws Exception{
+        var path=ROOT+"/"+upload(202,admin,Map.of("cover.png",image(12))).path("batchId").asText();
+        var item=input(done(path).at("/validItems/0"));
+        item.put("employee",newEmployee("cover.extracted",uniquePhone(),uniqueFemaleIdCard(),NAMES[1]));
+        assertEquals("2026-01-01",call(200,"GET",path,admin,null).at("/validItems/0/fields/signedOn").asText());
+        assertEquals("8500.00",call(200,"GET",path,admin,null).at("/validItems/0/fields/monthlySalary").asText());
+        item.put("monthlySalary","not-a-number");
+        var invalidSalary=postCommit(400,path,item,"bad-salary");
+        assertEquals("INVALID_SALARY",invalidSalary.path("code").asText());
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='cover.extracted'"));
+        item.remove("monthlySalary");
+        var result=postCommit(200,path,item,"cover-ok");
+        String contractId=result.at("/items/0/contractId").asText(),employeeId=result.at("/items/0/employeeId").asText();
+        var contract=call(200,"GET","/hr/contracts/"+contractId,admin,null);
+        assertEquals("2026-01-01",contract.path("signed_on").asText());
+        assertEquals("8500.00",contract.path("monthlySalary").asText());
+        var archive=call(200,"GET","/admin/console/employees/"+employeeId+"/archive",admin,null);
+        assertEquals("8500.00",archive.path("salary").asText());
+        assertEquals(1,archive.path("salaryVersion").asInt());
+    }
+    @Test void missingExtractedCoverDateBlocksIntakeCommit()throws Exception{
+        var path=ROOT+"/"+upload(202,admin,Map.of("no-date.png",image(19))).path("batchId").asText();
+        var report=done(path);
+        var item=input(report.at("/validItems/0"));
+        item.put("employee",newEmployee("no.cover.date",uniquePhone(),uniqueFemaleIdCard(),NAMES[2]));
+        var error=postCommit(400,path,item,"no-cover-date");
+        assertEquals("SIGNED_DATE_NOT_FOUND",error.path("code").asText(),error.toString());
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='no.cover.date'"));
+        assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
+    }
+    @Test void extractedPhoneMatchBlocksNewEmployeeAndAllowsMatchedExistingAttach()throws Exception{
+        matchedPhone=uniquePhone();
+        db.update("UPDATE users SET phone=? WHERE id=?",matchedPhone,employee);
+        var path=ROOT+"/"+upload(202,admin,Map.of("matched.png",image(18))).path("batchId").asText();
+        var report=done(path);
+        assertEquals(employee,report.at("/validItems/0/matchedEmployeeId").asText());
+        var item=input(report.at("/validItems/0"));
+        db.update("UPDATE users SET status='DISABLED' WHERE id=?",employee);
+        item.put("matchAction","CREATE_NEW");
+        item.put("identityConfirmed",true);
+        item.put("employee",newEmployee("matched.new",uniquePhone(),uniqueFemaleIdCard(),NAMES[2]));
+        assertEquals("EMPLOYEE_INACTIVE",postCommit(409,path,item,"matched-inactive").path("code").asText());
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='matched.new'"));
+        db.update("UPDATE users SET status='ACTIVE' WHERE id=?",employee);
+        assertEquals("PHONE_MATCHED",postCommit(409,path,item,"matched-new").path("code").asText());
+        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='matched.new'"));
+        item.remove("employee");item.remove("identityConfirmed");
+        item.put("matchAction","ATTACH_EXISTING");item.put("employeeId",employee);item.put("employeeVersion",1);
+        var attached=postCommit(200,path,item,"matched-attach");
+        assertEquals(employee,attached.at("/items/0/employeeId").asText());
+        assertEquals(employee,db.one("SELECT employee_id FROM employee_contracts WHERE id=?",attached.at("/items/0/contractId").asText()).get("employee_id"));
+    }
+    @Test void attachExistingRejectsInactiveEmployeeAndProofRoleMismatchWithoutSideEffects()throws Exception{
+        matchedPhone=uniquePhone();
+        db.update("UPDATE users SET phone=? WHERE id=?",matchedPhone,employee);
+        var path=ROOT+"/"+upload(202,admin,Map.of("boundary.png",image(18))).path("batchId").asText();
+        var item=input(done(path).at("/validItems/0"));
+        item.put("matchAction","ATTACH_EXISTING");
+        item.put("employeeId",employee);
+        item.put("employeeVersion",1);
+        db.update("UPDATE users SET status='DISABLED' WHERE id=?",employee);
+        assertEquals("EMPLOYEE_INACTIVE",postCommit(409,path,item,"inactive-employee").path("code").asText());
+        db.update("UPDATE users SET status='ACTIVE' WHERE id=?",employee);
+        item.put("proofType","FOUNDER_APPOINTMENT");
+        item.put("identityConfirmed",true);
+        assertEquals("PROOF_ROLE_MISMATCH",postCommit(409,path,item,"proof-role").path("code").asText());
+        assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
     }
 }

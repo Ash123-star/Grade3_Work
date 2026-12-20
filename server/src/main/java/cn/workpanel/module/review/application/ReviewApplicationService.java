@@ -143,20 +143,18 @@ public class ReviewApplicationService {
                         k.toString().startsWith("contact:")&&grants.contains("field:contacts") ||
                         k.toString().startsWith("entry:")&&grants.contains("collection:entries"));
                 if(!covered){
-                    result.put("reason",null);
                     steps.forEach(s->s.put("reason",null));
-                    result.put("before_value",Map.of());result.put("candidate",Map.of());
                 }
-                if(covered)for(String snapshot:List.of("before_value","candidate")){
-                    var value=repository.json(result.get(snapshot));var fields=repository.json(value.get("changes"));
-                    if(fields.get("contacts") instanceof List<?> contacts&&!grants.contains("field:contacts")){
-                        var visible=contacts.stream().filter(c->c instanceof Map<?,?> m&&grants.contains("contact:"+m.get("id"))).toList();
-                        if(visible.isEmpty())fields.remove("contacts");else fields.put("contacts",visible);
-                    }
-                    fields.keySet().removeIf(k->switch(Db.str(value,"changeType")){
-                        case "PROFILE"->!k.equals("contacts")&&!grants.contains("field:"+k);case "ENTRY_UPDATE"->!grants.contains("entry:"+value.get("entryId"))&&!grants.contains("collection:entries");default->grants.isEmpty();});
-                    value.put("changes",fields);result.put(snapshot,value);
+                var prior=repository.json(result.get("before_value"));var fields=repository.json(prior.get("changes"));
+                if(fields.get("contacts") instanceof List<?> contacts&&!grants.contains("field:contacts")){
+                    var visible=contacts.stream().filter(c->c instanceof Map<?,?> m&&grants.contains("contact:"+m.get("id"))).toList();
+                    if(visible.isEmpty())fields.remove("contacts");else fields.put("contacts",visible);
                 }
+                fields.keySet().removeIf(k->switch(Db.str(prior,"changeType")){
+                    case "PROFILE"->!k.equals("contacts")&&!grants.contains("field:"+(k.equals("sourceOther")?"source":k));
+                    case "ENTRY_UPDATE"->!grants.contains("entry:"+prior.get("entryId"))&&!grants.contains("collection:entries");
+                    default->grants.isEmpty();});
+                prior.put("changes",fields);result.put("before_value",prior);
             }
             CustomerReviewDiff.minimizeContacts(repository.json(result.get("before_value")),
                 repository.json(result.get("candidate")),result);

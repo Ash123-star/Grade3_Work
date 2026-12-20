@@ -758,3 +758,18 @@
     margin-bottom: 16px;
   }
 }
+.pane-inner .period-grid.redemption-grid :is(th, td):nth-child(2) {
+  text-align: right;
+  white-space: nowrap;
+}
+.pane-inner .period-grid.redemption-grid :is(th, td):last-child {
+  text-align: left;
+  white-space: nowrap;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .pane-inner .period-grid.redemption-grid :is(th, td):last-child {
+    font-size: 11px;
+  }
+}

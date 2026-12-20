@@ -30,6 +30,7 @@ public class CustomerAccessRevision implements ReviewedRevisionApplication {
                 ||!"ACTIVE".equals(applicant.status())||applicant.mustChange())throw ApiError.forbidden();
         var customer=sharing.lock(applicant,customerId);
         if(!"ACTIVE".equals(customer.get("status"))||!Integer.valueOf(version).equals(customer.get("version")))throw ApiError.conflict();
+        if(!sharing.assigned(applicant,customerId))throw ApiError.notFound();
         var resources=CustomerSharing.requestable(candidate.get("reviewResources"));
         var end=candidate.get("endsAt")==null?null:CustomerSharingService.instant(candidate,"endsAt");
         sharing.approveAccess(approver,customerId,applicant.id(),Db.required(candidate,"sourceRequest"),reason,resources,end);

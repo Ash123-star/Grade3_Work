@@ -54,7 +54,8 @@ public final class CustomerProfileFields {
         return result;
     }
     static String phone(String s) {
-        if(!s.isEmpty()&&!s.matches("(?:\\+?86[- ]?)?1[3-9]\\d{9}|0\\d{2,3}[- ]?\\d{7,8}(?:-\\d{1,6})?|\\+[1-9][0-9 -]{6,30}"))throw invalid("phone");
+        if(!s.isEmpty()&&!s.matches("(?:\\+?86[- ]?)?1[3-9]\\d{9}|0\\d{2,3}[- ]?\\d{7,8}(?:-\\d{1,6})?|\\+[1-9][0-9 -]{6,30}"))
+            throw ApiError.bad("INVALID_CUSTOMER_FIELD","联系电话格式无效，仅支持数字及 + - 空格");
         return s;
     }
     private static ApiError invalid(String key){return ApiError.bad("INVALID_CUSTOMER_FIELD","客户字段无效: "+key);}

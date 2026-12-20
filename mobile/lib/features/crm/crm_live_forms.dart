@@ -112,12 +112,37 @@ const _contactFields = [
   _ValueField('note', '联系人备注', 500, multiline: true),
 ];
 
+final _phonePattern = RegExp(
+  r'^(?:(?:\+?86[- ]?)?1[3-9]\d{9}|0\d{2,3}[- ]?\d{7,8}(?:-\d{1,6})?|\+[1-9][0-9 -]{6,30})$',
+);
+final _digitPattern = RegExp(r'\d');
+
 String? _checkValue(_ValueField field, String text) {
   final value = text.trim();
   if (value.isEmpty) return field.required ? '请填写${field.label}' : null;
+  if (field.key == 'name' && _digitPattern.hasMatch(value)) {
+    return '${field.label}不能包含数字';
+  }
+  if (field.key == 'phone' && !_phonePattern.hasMatch(value)) {
+    return '请输入有效的联系电话';
+  }
   if (field.key == 'email' &&
       !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value)) {
     return '请填写有效邮箱';
+  }
+  if (field.key == 'wechat' && RegExp(r'\s').hasMatch(value)) {
+    return '微信号不能包含空格';
+  }
+  if (field.key == 'creditCode' && !RegExp(r'^[0-9A-Z]{18}$').hasMatch(value)) {
+    return '信用代码应为 18 位数字或大写字母';
+  }
+  if (field.key == 'website') {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        !{'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty) {
+      return '网址需以 http:// 或 https:// 开头';
+    }
   }
   if (field.date) {
     final date = DateTime.tryParse(value);
@@ -445,7 +470,7 @@ String _ownerNames(List<CrmRow> owners, {bool positions = false}) =>
             (o) =>
                 '${_shown(o, 'name', '未知员工')}${positions && o['positionLabel'] != null ? '（${o['positionLabel']}）' : ''}',
           )
-          .join('、');
+          .join(' / ');
 
 List<String> _ownerIds(List<CrmRow> owners) =>
     owners.map((o) => crmValue(o, 'id')).toList();
@@ -812,7 +837,7 @@ class _ProfileFormState extends State<_ProfileForm> {
               else
                 _field(field, text[field.key]!, !busy),
             ],
-            crmSmall('对接员工由分享授权中的「允许跟进」确定。'),
+            crmSmall('对接员工由分享授权自动更新。'),
             if (kind == 'ENTERPRISE') ...[
               crmSection(
                 '企业联系人',
@@ -891,8 +916,7 @@ class _ValueFormState extends State<_ValueForm> {
   }
 
   CrmRow payload() => {
-    for (final field in widget.fields)
-      field.key: text[field.key]!.text.trim(),
+    for (final field in widget.fields) field.key: text[field.key]!.text.trim(),
   };
 
   Future<void> close() async {

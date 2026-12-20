@@ -403,6 +403,25 @@ class _CustomerContentState extends State<_CustomerContent> {
     }
   }
 
+  Future<void> requestFields() async {
+    final row = widget.data['customer'] as CrmRow;
+    final visible = <String>{
+      for (final key in _shareFields.keys)
+        if (row.containsKey(key)) key,
+    };
+    final receipt = await widget.scope.open<CrmRow>(
+      context,
+      _AccessApplication(
+        widget.scope,
+        id,
+        _shown(row, 'name', '已分享客户资料'),
+        visible,
+      ),
+    );
+    if (!mounted || receipt == null) return;
+    showAppNotice(context, '查看申请已提交', NoticeTone.success);
+  }
+
   Future<void> requests() async {
     await widget.scope.open<void>(context, _CustomerRequests(widget.scope, id));
     if (mounted) refresh();
@@ -475,10 +494,93 @@ class _CustomerContentState extends State<_CustomerContent> {
     }
   }
 
-  Widget archive(CrmRow row, CrmRow data) => Column(
+  Widget? _archiveActions(CrmRow row, CrmRow data) {
+    if (widget.scope.founder) {
+      return data['canEditProfile'] != false
+          ? CrmButton('编辑档案', () => edit(row), plain: true)
+          : null;
+    }
+    if (row['status'] == 'ARCHIVED') return null;
+    final editable = (data['editableFields'] as List? ?? []).any(
+      (k) => _profileFields.any((f) => f.key == k),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (editable) ...[
+          CrmButton(
+            '申请修改资料',
+            () => requestChange(data, 'PROFILE'),
+            plain: true,
+            height: 38,
+            size: 13,
+          ),
+          const SizedBox(width: 4),
+        ],
+        CrmButton('申请更多字段', requestFields, plain: true, height: 38, size: 13),
+      ],
+    );
+  }
+
+  Widget archive(CrmRow row, CrmRow data, {Widget? member}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (row['kind'] != 'INDIVIDUAL' && row.containsKey('contacts'))
+      crmSection('客户档案', action: _archiveActions(row, data)),
+
+      PaperFold(
+        '基本信息',
+        crmFields([
+          for (final f in _profileFields)
+            if (!{
+                  'phone',
+                  'email',
+                  'note',
+                  'externalId',
+                  'preferences',
+                  'cooperation',
+                }.contains(f.key) &&
+                _formText(row[f.key]).isNotEmpty)
+              (f.label, f.choices[row[f.key]] ?? _formText(row[f.key])),
+          if (!row.containsKey('name') && row.containsKey('kind'))
+            ('类型', row['kind'] == 'ENTERPRISE' ? '企业' : '个人'),
+        ]),
+        open: true,
+      ),
+      if ([
+        'preferences',
+        'cooperation',
+      ].any((k) => crmValue(row, k).isNotEmpty)) ...[
+        const SizedBox(height: 16),
+        PaperFold(
+          '偏好与需求',
+          crmFields([
+            if (crmValue(row, 'preferences').isNotEmpty)
+              ('偏好', crmValue(row, 'preferences')),
+            if (crmValue(row, 'cooperation').isNotEmpty)
+              ('合作需求', crmValue(row, 'cooperation')),
+          ]),
+        ),
+      ],
+      if (['phone', 'email', 'externalId', 'note'].any(row.containsKey)) ...[
+        const SizedBox(height: 16),
+        PaperFold(
+          '联系方式',
+          crmFields([
+            for (final f in _profileFields)
+              if ({'phone', 'email', 'externalId', 'note'}.contains(f.key) &&
+                  row.containsKey(f.key))
+                (f.label, _shown(row, f.key)),
+          ]),
+          count: [
+            'phone',
+            'email',
+            'externalId',
+            'note',
+          ].where(row.containsKey).length,
+        ),
+      ],
+      if (row['kind'] != 'INDIVIDUAL' && row.containsKey('contacts')) ...[
+        const SizedBox(height: 16),
         PaperFold(
           '企业联系人',
           Column(
@@ -544,81 +646,17 @@ class _CustomerContentState extends State<_CustomerContent> {
           open: true,
           count: crmRows(row['contacts']).length,
         ),
-      crmSection(
-        '客户档案',
-        action: widget.scope.founder && data['canEditProfile'] != false
-            ? CrmButton('编辑档案', () => edit(row), plain: true)
-            : row['status'] != 'ARCHIVED' &&
-                  (data['editableFields'] as List? ?? []).any(
-                    (k) => _profileFields.any((f) => f.key == k),
-                  )
-            ? CrmButton(
-                '申请修改资料',
-                () => requestChange(data, 'PROFILE'),
-                plain: true,
-              )
-            : null,
-      ),
-
-      PaperFold(
-        '基本信息',
-        crmFields([
-          for (final f in _profileFields)
-            if (!{
-                  'phone',
-                  'email',
-                  'note',
-                  'externalId',
-                  'preferences',
-                  'cooperation',
-                }.contains(f.key) &&
-                _formText(row[f.key]).isNotEmpty)
-              (f.label, f.choices[row[f.key]] ?? _formText(row[f.key])),
-          if (!row.containsKey('name') && row.containsKey('kind'))
-            ('类型', row['kind'] == 'ENTERPRISE' ? '企业' : '个人'),
-        ]),
-        open: true,
-      ),
-      if ([
-        'preferences',
-        'cooperation',
-      ].any((k) => crmValue(row, k).isNotEmpty)) ...[
+      ],
+      if (_owners(row).isNotEmpty) ...[
         const SizedBox(height: 16),
         PaperFold(
-          '偏好与需求',
-          crmFields([
-            if (crmValue(row, 'preferences').isNotEmpty)
-              ('偏好', crmValue(row, 'preferences')),
-            if (crmValue(row, 'cooperation').isNotEmpty)
-              ('合作需求', crmValue(row, 'cooperation')),
-          ]),
+          '对接员工',
+          _OwnerRoster(_owners(row)),
+          open: true,
+          count: _owners(row).length,
         ),
       ],
-      if (['phone', 'email', 'externalId', 'note'].any(row.containsKey)) ...[
-        const SizedBox(height: 16),
-        PaperFold(
-          '联系方式',
-          crmFields([
-            for (final f in _profileFields)
-              if ({'phone', 'email', 'externalId', 'note'}.contains(f.key) &&
-                  row.containsKey(f.key))
-                (f.label, _shown(row, f.key)),
-          ]),
-          count: [
-            'phone',
-            'email',
-            'externalId',
-            'note',
-          ].where(row.containsKey).length,
-        ),
-      ],
-      if (row.containsKey('ownerName')) ...[
-        const SizedBox(height: 16),
-        PaperFold(
-          '对接与审核',
-          crmFields([('对接员工', _ownerNames(_owners(row), positions: true))]),
-        ),
-      ],
+      if (member != null) ...[const SizedBox(height: 16), member],
       crmSection(
         '补充资料',
         action: widget.scope.founder
@@ -837,62 +875,98 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 
   Widget _summary(CrmRow stage) {
-    final count = crmRows(stage['attachments']).length;
+    final files = crmRows(stage['attachments']);
+    final count = files.length;
     final method = _FollowupFormState.methods[stage['followUpType']];
     final meta = [
       _actor(stage),
       ?method,
       _crmTime(stage['createdAt']),
     ].join(' · ');
-    return PaperTap(
-      onTap: () => widget.scope.open<void>(
-        context,
-        _FollowupDetail(
-          stage,
-          _shown(widget.data['customer'] as CrmRow, 'name', '已分享客户资料'),
-          refresh,
-        ),
+    void openDetail() => widget.scope.open<void>(
+      context,
+      _FollowupDetail(
+        stage,
+        _shown(widget.data['customer'] as CrmRow, 'name', '已分享客户资料'),
+        refresh,
+        widget.scope,
       ),
-      fill: Colors.white,
-      border: PaperTokens.edge,
-      padding: const EdgeInsets.all(14),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PaperTokens.edge),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            crmValue(stage, 'stage'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: PaperTokens.text(16, true),
-          ),
-          Text(
-            meta,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: PaperTokens.text(13, false, PaperTokens.muted),
-          ),
-          if (crmValue(stage, 'note').isNotEmpty)
-            Text(
-              crmValue(stage, 'note'),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: PaperTokens.text(14),
-            ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  count == 0 ? '' : '附件 $count 份',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PaperTokens.text(13, false, PaperTokens.muted),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: openDetail,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 6,
+                  children: [
+                    Text(
+                      crmValue(stage, 'stage'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PaperTokens.text(16, true),
+                    ),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PaperTokens.text(13, false, PaperTokens.muted),
+                    ),
+                    if (crmValue(stage, 'note').isNotEmpty)
+                      Text(
+                        crmValue(stage, 'note'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: PaperTokens.text(14),
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            count == 0 ? '' : '附件 $count 份',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: PaperTokens.text(
+                              13,
+                              false,
+                              PaperTokens.muted,
+                            ),
+                          ),
+                        ),
+                        Text('查看详情', style: PaperTokens.text(13, true)),
+                        const PaperIcon(PaperGlyph.arrow, size: 16),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              Text('查看详情', style: PaperTokens.text(13, true)),
-              const PaperIcon(PaperGlyph.arrow, size: 16),
-            ],
+            ),
           ),
+          if (files.isNotEmpty) ...[
+            const Divider(height: 1, color: PaperTokens.edge),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: _FollowupAttachmentSection(
+                files: files,
+                scope: widget.scope,
+                onUnavailable: () {
+                  refresh();
+                },
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1022,11 +1096,13 @@ class _CustomerContentState extends State<_CustomerContent> {
         children: [
           crmGap,
           if (tab == 0) ...[
-            if (member) ...[
-              PaperFold('会员权益', membership(data, active), open: true),
-              const SizedBox(height: 16),
-            ],
-            archive(profile, data),
+            archive(
+              profile,
+              data,
+              member: member
+                  ? PaperFold('会员权益', membership(data, active), open: true)
+                  : null,
+            ),
             if (active &&
                 widget.scope.founder &&
                 profile['createdBy'] == widget.scope.actorId)
@@ -1090,11 +1166,86 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 }
 
+class _OwnerRoster extends StatefulWidget {
+  const _OwnerRoster(this.owners);
+  final List<CrmRow> owners;
+
+  @override
+  State<_OwnerRoster> createState() => _OwnerRosterState();
+}
+
+class _OwnerRosterState extends State<_OwnerRoster> {
+  bool expanded = false;
+  static const _collapsedCount = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final owners = widget.owners;
+    final hidden = owners.length > _collapsedCount;
+    final shown = expanded || !hidden
+        ? owners
+        : owners.take(_collapsedCount).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, owner) in shown.indexed) ...[
+          if (i > 0) const Divider(height: 1, color: PaperTokens.edge),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Row(
+              spacing: 10,
+              children: [
+                PaperAvatar(
+                  _shown(owner, 'name', '员工'),
+                  size: 34,
+                  tint: PaperTokens.lemon,
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _shown(owner, 'name', '未知员工'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PaperTokens.text(14, true),
+                      ),
+                      if (crmValue(owner, 'positionLabel').isNotEmpty)
+                        Text(
+                          crmValue(owner, 'positionLabel'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PaperTokens.text(12, false, PaperTokens.muted),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (hidden)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: CrmButton(
+              expanded ? '收起' : '展开全部 ${owners.length} 人',
+              () => setState(() => expanded = !expanded),
+              plain: true,
+              height: 40,
+              size: 13,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _FollowupDetail extends StatelessWidget {
-  const _FollowupDetail(this.stage, this.customer, this.refresh);
+  const _FollowupDetail(this.stage, this.customer, this.refresh, this.scope);
   final CrmRow stage;
   final String customer;
   final VoidCallback refresh;
+  final _Scope scope;
   @override
   Widget build(BuildContext context) {
     final files = crmRows(stage['attachments']);
@@ -1176,17 +1327,12 @@ class _FollowupDetail extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 PaperLabel('附件 · ${files.length} 份'),
-                for (final file in files)
-                  _FollowupFileView(
-                    file,
-                    onUnavailable: () {
-                      if (context.mounted &&
-                          ModalRoute.of(context)?.isCurrent == true) {
-                        Navigator.pop(context);
-                      }
-                      refresh();
-                    },
-                  ),
+                const SizedBox(height: 8),
+                _FollowupAttachmentSection(
+                  files: files,
+                  scope: scope,
+                  onUnavailable: refresh,
+                ),
               ],
             ),
         ],

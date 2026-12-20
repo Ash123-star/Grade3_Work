@@ -145,7 +145,7 @@ public class ReviewRepository {
         return rows.isEmpty()?"客户 #"+id:Db.str(rows.getFirst(),"name");
     }
     public java.util.Set<String> customerGrants(Actor a,String id){
-        return db.rows("SELECT resource FROM effective_customer_grants WHERE company_id=? AND customer_id=? AND recipient_id=?",a.company(),id,a.id())
+        return db.rows("SELECT resource FROM customer_read_grants WHERE company_id=? AND customer_id=? AND recipient_id=?",a.company(),id,a.id())
             .stream().map(r->Db.str(r,"resource")).collect(java.util.stream.Collectors.toSet());
     }
     public void customerApproved(Actor approver,Map<String,Object> row){

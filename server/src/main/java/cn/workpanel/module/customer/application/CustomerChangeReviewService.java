@@ -28,7 +28,10 @@ public class CustomerChangeReviewService{
         if(reason.length()>500)throw ApiError.bad("INVALID_FIELD","申请原因最多500字");
         var end=body.get("endsAt")==null?null:CustomerSharingService.instant(body,"endsAt");
         var customer=sharing.lock(applicant,id);
-        if(!"ACTIVE".equals(customer.get("status")))throw ApiError.notFound();
+        if(!"ACTIVE".equals(customer.get("status"))||!sharing.assigned(applicant,id))throw ApiError.notFound();
+        var visible=sharing.readable(applicant,id);
+        if(resources.stream().anyMatch(visible::contains))
+            throw ApiError.bad("ALREADY_AUTHORIZED","所选字段当前已可查看，无需重复申请");
         return keys.execute(applicant,"CUSTOMER_ACCESS_REQUEST",key,Map.of("customerId",id,"body",body),()->{
             if(end!=null&&!sharing.future(end))throw ApiError.bad("INVALID_SHARE_PERIOD","申请期限已结束");
             if(sharing.accessPending(applicant,id))throw new ApiError(409,"ACCESS_PENDING","已有待审读取申请");
@@ -43,7 +46,7 @@ public class CustomerChangeReviewService{
     @Transactional public Map<String,Object> submit(Actor request,String id,Map<String,Object> body,String key){
         Actor a=actors.fresh(request);
         if(CustomerSharing.founder(a))throw ApiError.bad("DIRECT_UPDATE_REQUIRED","创始人请直接编辑客户");
-        sharing.lock(a,id);if(sharing.grants(a,id).isEmpty())throw ApiError.notFound();
+        sharing.lock(a,id);if(!sharing.assigned(a,id)&&sharing.grants(a,id).isEmpty())throw ApiError.notFound();
         Db.fields(body,"changeType","entryId","expectedVersion","reason","changes");
         return keys.execute(a,"CUSTOMER_CHANGE_REQUEST",key,Map.of("customerId",id,"body",body),()->{
             int version=ReviewPolicy.expectedVersion(body);String reason=Db.required(body,"reason");
@@ -56,7 +59,7 @@ public class CustomerChangeReviewService{
     }
     @Transactional(readOnly=true) public List<Map<String,Object>> list(Actor request,String id){
         Actor a=actors.fresh(request);boolean founder=CustomerSharing.founder(a);
-        if(!founder&&sharing.grants(a,id).isEmpty())throw ApiError.notFound();
+        if(!founder&&!sharing.assigned(a,id)&&sharing.grants(a,id).isEmpty())throw ApiError.notFound();
         return history.history(a,id,founder).stream().map(r->reviews.get(a,r)).toList();
     }
 }

@@ -1082,3 +1082,141 @@
 .pd .import-desk .commerce-upload label {
   min-width: 0;
 }
+.status-badge {
+  font-weight: 600;
+}
+.status-badge.is-active {
+  color: #147d68;
+  background: #e8f5f1;
+  border-color: #c4e5dc;
+}
+.status-badge.is-soon {
+  color: #946000;
+  background: #fff6e0;
+  border-color: #efd79d;
+}
+.status-badge.is-urgent {
+  color: #b42318;
+  background: #fff0ec;
+  border-color: #f1c5bc;
+}
+.status-badge.is-expired {
+  color: #7a2f2a;
+  background: #f4e9e7;
+  border-color: #e0c4c0;
+}
+.status-badge.is-pending,
+.status-badge.is-muted {
+  color: #596273;
+  background: #f0f2f5;
+  border-color: #dce2ea;
+}
+.reminder-list {
+  display: grid;
+  gap: 10px;
+}
+.reminder-item[data-slot='button'] {
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid #e8ebf0;
+  background: #fff;
+  color: #202530;
+  font-weight: 500;
+  white-space: normal;
+  text-align: left;
+}
+.reminder-item[data-slot='button']:hover {
+  background: #fbfcfd;
+  border-color: #d6dee8;
+}
+.reminder-item .reminder-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.reminder-item .reminder-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.reminder-item .reminder-copy small {
+  color: #647182;
+  font-size: 12px;
+}
+.reminder-left {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.reminder-left.is-soon {
+  color: #946000;
+}
+.reminder-left.is-urgent,
+.reminder-left.is-expired {
+  color: #b42318;
+}
+.reminder-empty {
+  margin: 0;
+  color: #647182;
+}
+.salary-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px solid #e8ebf0;
+  border-radius: 12px;
+  background: #f8fafb;
+  margin: 10px 0 18px;
+}
+.salary-panel span {
+  display: block;
+  color: #647182;
+  font-size: 13px;
+}
+.salary-panel strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 22px;
+  letter-spacing: -0.3px;
+}
+.salary-form {
+  display: grid;
+  gap: 10px;
+}
+.salary-form label {
+  margin: 0;
+}
+.salary-form .form-actions {
+  margin-top: 8px;
+}
+.salary-form [role='alert'] {
+  margin: 0;
+  color: #b42318;
+  font-size: 13px;
+}
+.work-dialog .readonly-input {
+  background: #f5f7fa;
+  color: #475467;
+  cursor: default;
+}
+@media (max-width: 560px) {
+  .salary-panel {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .reminder-item[data-slot='button'] {
+    flex-wrap: wrap;
+  }
+  .reminder-left {
+    margin-left: 0;
+  }
+}

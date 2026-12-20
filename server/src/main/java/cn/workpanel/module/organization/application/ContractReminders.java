@@ -37,13 +37,13 @@ public class ContractReminders {
     @Transactional
     public int scan(LocalDate today, String companyScope) {
         int count = 0;
-        for (int days : new int[]{30, 7, 0}) {
+        for (int days : new int[]{60, 30}) {
             for (var contract : repo.lockExpiring(today.plusDays(days), companyScope)) {
                 String id = Db.str(contract, "id");
                 String company = Db.str(contract, "company_id");
                 for (String user : administrator.inCompany(company)) {
                     String key = "contract:" + id + ":" + contract.get("version") + ":" + days + ":" + user;
-                    count += repo.queueReminder(company, user, id, ((Number)contract.get("version")).intValue(), key);
+                    count += repo.queueReminder(company, user, id, ((Number)contract.get("version")).intValue(), days, key);
                 }
             }
         }

@@ -19,7 +19,17 @@ const root = '/hr/contracts/' + encodeURIComponent(props.contractId),
   error = ref(''),
   loading = ref(false),
   downloading = ref(false);
-const info = computed(() => selected.value?.snapshot ?? {});
+const info = computed(() => {
+  const raw = selected.value?.snapshot ?? {};
+  return {
+    ...raw,
+    attachment_id: raw.attachment_id ?? raw.attachmentId,
+    pdfId: raw.pdfId ?? raw.pdf_id,
+    signed_on: raw.signed_on ?? raw.signedOn,
+    starts_on: raw.starts_on ?? raw.startsOn,
+    ends_on: raw.ends_on ?? raw.endsOn,
+  };
+});
 const sameFile = computed(() => !!info.value.attachment_id && info.value.attachment_id === info.value.pdfId);
 let operation = new AbortController();
 function clear() {

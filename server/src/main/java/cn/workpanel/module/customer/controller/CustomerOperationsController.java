@@ -32,4 +32,11 @@ public class CustomerOperationsController {
             @RequestParam(defaultValue="0") int offset,@RequestParam(defaultValue="10") int limit){
         return service.periods(Actor.current(r),customerId,offset,limit);
     }
+    /** 指定 Web 管理员只读客户兑现流水（兑现日期、金额、订单号、所属会员期），按日期倒序分页。只读无版本或幂等键，400 分页、403 失权、404 客户不存在或跨公司。 */
+    @Operation(operationId="customerMemberRedemptions",summary="查看客户历史兑现明细")
+    @GetMapping("/members/{customerId}/redemptions")
+    public Map<String,Object> redemptions(HttpServletRequest r,@PathVariable String customerId,
+            @RequestParam(defaultValue="0") int offset,@RequestParam(defaultValue="10") int limit){
+        return service.redemptions(Actor.current(r),customerId,offset,limit);
+    }
 }

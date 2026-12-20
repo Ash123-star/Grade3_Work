@@ -83,7 +83,7 @@ public class ContractIntakeController {
                 ContentDisposition.attachment().filename(Db.str(file,"filename"),java.nio.charset.StandardCharsets.UTF_8).build().toString())
             .body((byte[])file.get("data"));
     }
-    /** 按batchId、items[].itemId/version/signedOn/signedConfirmed=true 及编辑字段原子开户或关联、归档，返回员工和合同ID。必传Idempotency-Key；400字段、409版本/重复字段冲突。 */
+    /** 按batchId、items[].itemId/version 及编辑字段原子开户或关联、归档，返回员工和合同ID；签署日期仅取封面识别结果，items[].signedOn 不可提交（400 SIGNED_DATE_AUTO_ONLY）。必传Idempotency-Key；400字段、409版本/重复字段冲突。 */
     @PostMapping(BASE+"/{batchId}/commit")
     public Map<String,Object> commit(HttpServletRequest r,@PathVariable String batchId,@RequestBody Map<String,Object> body,
         @RequestHeader("Idempotency-Key") String key){

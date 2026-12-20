@@ -129,6 +129,7 @@ function openDraft(p: Row, archive: boolean) {
       endsOn: draft.ends_on,
       version: draft.version,
       signedOn: '',
+      monthlySalary: '',
       signedConfirmed: false,
       attachmentId: '',
     };
@@ -142,12 +143,35 @@ const filters: Record<string, string> = {
   HISTORY: '含历史版本',
 };
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
-function state(c: Row) {
-  if (c.status === 'TERMINATED') return '已终止';
-  if (c.status !== 'SIGNED') return '待核实';
-  if (c.starts_on > today) return '未生效';
-  const days = (Date.parse(c.ends_on) - Date.parse(today)) / 86400000;
-  return days < 0 ? '已到期' : days <= 30 ? '即将到期' : '生效中';
+function contractStatus(c: Row) {
+  const level = c.expiryLevel as string | undefined;
+  if (level) {
+    if (level === 'TERMINATED') return { label: '已终止', tone: 'muted' };
+    if (level === 'PENDING') return { label: '待核实', tone: 'pending' };
+    if (level === 'NOT_STARTED') return { label: '未生效', tone: 'muted' };
+    if (level === 'EXPIRED') return { label: '已到期', tone: 'expired' };
+    if (level === 'URGENT' || level === 'SOON') {
+      const days = Math.max(0, Number(c.remainingDays) || 0);
+      return { label: `即将到期 · ${days} 天`, tone: level === 'URGENT' ? 'urgent' : 'soon' };
+    }
+    return { label: '生效中', tone: 'active' };
+  }
+  if (c.status === 'TERMINATED') return { label: '已终止', tone: 'muted' };
+  if (c.status !== 'SIGNED') return { label: '待核实', tone: 'pending' };
+  if (c.starts_on > today) return { label: '未生效', tone: 'muted' };
+  const days = Math.round((Date.parse(c.ends_on) - Date.parse(today)) / 86400000);
+  if (days < 0) return { label: '已到期', tone: 'expired' };
+  if (days <= 30) return { label: `即将到期 · ${days} 天`, tone: 'urgent' };
+  if (days <= 60) return { label: `即将到期 · ${days} 天`, tone: 'soon' };
+  return { label: '生效中', tone: 'active' };
+}
+function reminderTone(r: Row) {
+  if (r.level === 'EXPIRED') return 'expired';
+  return r.level === 'URGENT' || Number(r.days) <= 30 ? 'urgent' : 'soon';
+}
+function reminderDays(r: Row) {
+  const value = Number(r.remainingDays);
+  return Number.isFinite(value) ? Math.max(0, value) : null;
 }
 const api = <T = Row,>(path: string, body?: unknown, method?: string) =>
   request<T>(path, props.token, life.signal, body, method);
@@ -207,6 +231,7 @@ async function edit(c: Row, terminate = false) {
       startsOn: c?.starts_on || '',
       endsOn: c?.ends_on || '',
       signedOn: '',
+      monthlySalary: c?.monthlySalary ? String(c.monthlySalary) : '',
       signedConfirmed: false,
       version: c?.version ?? 0,
       effectiveOn: today,
@@ -231,6 +256,7 @@ function save() {
         reason: f.reason.trim(),
       });
     } else {
+      const salary = String(f.monthlySalary ?? '').trim();
       if (
         !file.value ||
         !f.signedConfirmed ||
@@ -241,6 +267,8 @@ function save() {
         f.signedOn > f.endsOn
       )
         throw Error('请核对签署件、签署日期与合同期限');
+      if (salary && !/^\d{1,9}(\.\d{1,2})?$/.test(salary))
+        throw Error('请输入 0 至 999999999.99 元，最多保留两位小数');
       if (file.value.size > 10485760) throw Error('签署件不能超过 10 MiB');
       if (!f.attachmentId) {
         const body = new FormData();
@@ -255,7 +283,17 @@ function save() {
       if (f.id) {
         await api(
           path,
-          { employeeId, title, startsOn, endsOn, signedOn, signedConfirmed, attachmentId, version },
+          {
+            employeeId,
+            title,
+            startsOn,
+            endsOn,
+            signedOn,
+            signedConfirmed,
+            attachmentId,
+            version,
+            ...(salary ? { monthlySalary: salary } : {}),
+          },
           'PUT',
         );
       } else {
@@ -414,7 +452,12 @@ onBeforeUnmount(() => {
               ><TableCell>{{ c.ends_on }}</TableCell
               ><TableCell>v{{ c.version }}</TableCell
               ><TableCell
-                ><Badge variant="outline">{{ state(c) }}</Badge></TableCell
+                ><Badge
+                  variant="outline"
+                  class="status-badge"
+                  :class="'is-' + contractStatus(c).tone"
+                  >{{ contractStatus(c).label }}</Badge
+                ></TableCell
               ><TableCell
                 ><Button variant="ghost" @click="reader = c.id">查看详情</Button
                 ><template v-if="c.status !== 'TERMINATED'"
@@ -458,9 +501,24 @@ onBeforeUnmount(() => {
             >检查到期提醒</Button
           >
         </div>
-        <Button v-for="r in reminders" variant="ghost" @click="reader = r.object_id"
-          ><FileText />{{ r.title }} · {{ r.ends_on }}</Button
-        ></Card
+        <div v-if="reminders.length" class="reminder-list">
+          <Button
+            v-for="r in reminders"
+            :key="r.id || r.object_id"
+            variant="outline"
+            class="reminder-item"
+            @click="reader = r.object_id"
+            ><Badge variant="outline" class="status-badge" :class="'is-' + reminderTone(r)"
+              >{{ r.days }} 天提醒</Badge
+            ><span class="reminder-copy"
+              ><strong>{{ r.title }}</strong
+              ><small>合同截止 {{ r.ends_on }}</small></span
+            ><span class="reminder-left" :class="'is-' + reminderTone(r)"
+              >剩余 {{ reminderDays(r) ?? '—' }} 天</span
+            ></Button
+          >
+        </div>
+        <p v-else class="reminder-empty">暂无到期提醒</p></Card
       >
     </template>
     <PrepareContract
@@ -519,6 +577,11 @@ onBeforeUnmount(() => {
               </template>
               <label
                 >签署日期（必填）<Input type="date" v-model="form.signedOn" :max="today" required /></label
+              ><label
+                >月薪（元，选填）<Input
+                  v-model.trim="form.monthlySalary"
+                  inputmode="decimal"
+                  maxlength="12" /></label
               ><label
                 >已签原件（必填）<Input
                   type="file"

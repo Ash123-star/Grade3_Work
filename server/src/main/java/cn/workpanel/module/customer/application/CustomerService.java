@@ -56,7 +56,7 @@ public class CustomerService {
         repo.lockProfileWrites(a);
         if(checkDuplicate&&!confirmed&&repo.hasSimilarActiveProfile(a,draft))
             throw new ApiError(409,"CUSTOMER_POSSIBLE_DUPLICATE","已有同名或联系方式相同的客户");
-        if(draft.ownerProvided())throw ApiError.bad("INVALID_OWNER","请通过允许跟进授权设置对接人");
+        if(draft.ownerProvided())throw ApiError.bad("INVALID_OWNER","请通过分享授权设置对接员工");
         try {
             var created=repo.create(a,draft,draft.contacts()==null?List.of():contactIds(draft.contacts(),Set.of()));
             repo.audit(a,"CUSTOMER_CREATED",Db.str(created,"id"),null,created,confirmed?"已确认疑似重复":"");
@@ -78,7 +78,7 @@ public class CustomerService {
         if(!Objects.equals(before.get("version"),draft.version())) throw ApiError.conflict();
         if(!draft.status().equals(before.get("status")) && !a.id().equals(before.get("createdBy")))throw ApiError.forbidden();
         if(!draft.kind().equals(before.get("kind")))throw ApiError.bad("INVALID_KIND","建档后不可更改客户类型");
-        if(draft.ownerProvided())throw ApiError.bad("INVALID_OWNER","请通过允许跟进授权设置对接人");
+        if(draft.ownerProvided())throw ApiError.bad("INVALID_OWNER","请通过分享授权设置对接员工");
         var priorContacts=before.get("contacts") instanceof List<?> prior?prior:List.of();
         var contacts=draft.contacts();
         if(contacts==null&&draft.kind().equals("INDIVIDUAL")&&!priorContacts.isEmpty())

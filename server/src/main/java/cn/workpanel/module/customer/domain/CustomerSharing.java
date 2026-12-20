@@ -9,10 +9,14 @@ import java.util.*;
 /** 纯字段授权规则；未知字段永不默认公开。 */
 public final class CustomerSharing {
     public static final Set<String> FIELDS;
+    public static final Set<String> EDITABLE_FIELDS;
     static {
         var fields=new HashSet<>(CustomerProfileFields.COLUMNS.keySet());
         fields.addAll(List.of("kind","name","phone","email","externalId","note","status","ownerId","ownerName","contacts","lastFollowUpAt"));
         FIELDS=Set.copyOf(fields);
+        var editable=new HashSet<>(CustomerProfileFields.COLUMNS.keySet());
+        editable.addAll(List.of("name","phone","email","note","contacts"));
+        EDITABLE_FIELDS=Set.copyOf(editable);
     }
     private CustomerSharing() {}
     public static boolean founder(Actor a) { return "FOUNDER".equals(a.role()); }
@@ -57,9 +61,8 @@ public final class CustomerSharing {
     /** Discovery must never reveal whether a guessed individual contact or entry exists. */
     public static Set<String> requestable(Object raw) {
         var items=resources(raw);
-        if(items.isEmpty()||items.stream().anyMatch(k->!(k.startsWith("field:")&&FIELDS.contains(k.substring(6)))
-                &&!Set.of("collection:entries","collection:progress","collection:memberSummary","collection:memberHistory","collection:followup","collection:tasks").contains(k)))
-            throw ApiError.bad("INVALID_RESOURCES","请选择可申请的资料类别");
+        if(items.isEmpty()||items.stream().anyMatch(k->!(k.startsWith("field:")&&FIELDS.contains(k.substring(6)))))
+            throw ApiError.bad("INVALID_RESOURCES","请选择要申请的客户字段");
         return items;
     }
 }

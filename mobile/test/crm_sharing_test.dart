@@ -74,6 +74,7 @@ class _Fixture {
   final receipts = <String, int>{};
   final shareKeys = <String>[];
   bool loseReceipt = false, expired = false, canAppend = true;
+  final directoryQueries = <Map<String, String>>[];
   int? lifetimeSeconds;
   Map<String, dynamic>? accessRequest;
   Map<String, dynamic>? savedProfile;
@@ -112,10 +113,16 @@ class _Fixture {
         ]);
       case ('GET', '/customers/c/tasks/linked-task'):
         ok({
-          'id': 'linked-task', 'title':'核对报价', 'issuer_id':'founder',
-          'phase':'ACCEPTED', 'readOnly':true,
-          'participants':[{'id':'employee','name':'小王'}],
-          'fields':{'content':'核对客户报价与交付边界'},'events':[],
+          'id': 'linked-task',
+          'title': '核对报价',
+          'issuer_id': 'founder',
+          'phase': 'ACCEPTED',
+          'readOnly': true,
+          'participants': [
+            {'id': 'employee', 'name': '小王'},
+          ],
+          'fields': {'content': '核对客户报价与交付边界'},
+          'events': [],
         });
       case ('GET', '/customers/c/tasks'):
         ok({
@@ -123,7 +130,9 @@ class _Fixture {
             {
               'title': '核对报价',
               'id': 'linked-task',
-              'participants': [{'id':'employee','name':'小王'}],
+              'participants': [
+                {'id': 'employee', 'name': '小王'},
+              ],
               'phase': 'ACCEPTED',
               'deadline': '2026-12-19T00:00:00Z',
             },
@@ -131,6 +140,13 @@ class _Fixture {
           'total': 1,
         });
       case ('GET', '/customers'):
+        directoryQueries.add({
+          for (final e in r.queryParameters.entries) e.key: '${e.value}',
+        });
+        if (r.queryParameters['silentDays'] == '30') {
+          ok({'items': <Map<String, dynamic>>[], 'total': 0});
+          return;
+        }
         ok({
           'items': [
             profile,
@@ -165,6 +181,9 @@ class _Fixture {
       case ('POST', '/customers/unshared/access-requests'):
         accessRequest = Map<String, dynamic>.from(r.data as Map);
         ok({'reviewId': 'read-review', 'reviewerConfigured': false}, 202);
+      case ('POST', '/customers/c/access-requests'):
+        accessRequest = Map<String, dynamic>.from(r.data as Map);
+        ok({'reviewId': 'read-review', 'reviewerConfigured': true}, 202);
       case ('PUT', '/customers/c'):
         if (r.data['version'] != version) {
           fail(409, 'VERSION_CONFLICT');
@@ -429,6 +448,17 @@ class _Fixture {
             }),
           ),
         );
+      case ('GET', '/attachments/file/preview'):
+        ok({
+          'id': 'file',
+          'filename': 'proof.txt',
+          'contentType': 'text/plain',
+          'sizeBytes': 5,
+          'previewAvailable': true,
+          'kind': 'TEXT',
+          'text': 'proof',
+          'truncated': false,
+        });
       default:
         fail(500, 'UNEXPECTED');
     }
@@ -638,14 +668,18 @@ void main() {
     await tap(t, '写跟进');
     expect(find.text('保存一份草稿'), findsNothing);
   });
-  testWidgets('我负责的按当前跟进权限判断，不把历史计划当授权', (t) async {
+  testWidgets('员工快捷筛选使用服务端未跟进天数，清除后恢复目录', (t) async {
     final fixture = _Fixture()..canAppend = false;
     await _mount(t, fixture, width: 390);
-    await tap(t, '我负责的');
+    expect(find.text('我负责的'), findsNothing);
+    await tap(t, '30 天未跟进');
+    expect(fixture.directoryQueries.last['silentDays'], '30');
     expect(find.text('山海客户'), findsNothing);
+    expect(find.text('没有找到匹配客户'), findsOneWidget);
     await tap(t, '清除筛选');
-    fixture.canAppend = true;
-    await tap(t, '我负责的');
+    expect(find.text('山海客户'), findsOneWidget);
+    await tap(t, '7 天未跟进');
+    expect(fixture.directoryQueries.last['silentDays'], '7');
     expect(find.text('山海客户'), findsOneWidget);
   });
 
@@ -704,25 +738,45 @@ void main() {
     await tester.tap(find.bySemanticsLabel('全选技术部').first);
     await tester.pumpAndSettle();
     await tap(tester, '下一步');
-    await tap(tester, '客户跟进');
+    await tap(tester, '跟进记录');
     await tester.ensureVisible(find.text('基础查看'));
     await tester.pumpAndSettle();
+    expect(find.text('允许查看后续新增内容'), findsOneWidget);
     await capture(tester, 'preset');
     await fill(tester, '共享原因', '跟进客户');
     await tap(tester, '核对授权');
     await tap(tester, '分享给1位同事');
     final w = fixture.grantWrites.single;
     expect(w['recipientId'], 'p2');
-    expect(w['resources'], contains('collection:followup'));
+    expect(w['resources'], contains('collection:progress'));
+    expect(w['resources'], isNot(contains('collection:followup')));
     expect(w['resources'], isNot(contains('collection:tasks')));
     expect(w['resources'], isNot(contains('collection:memberSummary')));
+    expect(w['includeFuture'], isFalse);
+  });
+  testWidgets('分享后续新增内容由独立开关控制', (tester) async {
+    final fixture = _Fixture(founder: true);
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '分享授权');
+    await tester.tap(find.bySemanticsLabel('全选技术部').first);
+    await tester.pumpAndSettle();
+    await tap(tester, '下一步');
+    await tap(tester, '基础查看');
+    await tap(tester, '允许查看后续新增内容');
+    await fill(tester, '共享原因', '持续跟进');
+    await tap(tester, '核对授权');
+    await tap(tester, '分享给1位同事');
+    final w = fixture.grantWrites.single;
+    expect(w['includeFuture'], isTrue);
+    expect(w['resources'], isNot(contains('collection:followup')));
   });
   testWidgets('从表单末尾提交旧版本时自动显示冲突并可核对负责人', (tester) async {
     final fixture = _Fixture(founder: true);
     await _mount(tester, fixture);
     await tap(tester, '山海客户');
     await tap(tester, '编辑档案');
-    await tester.ensureVisible(find.text('对接员工由分享授权中的「允许跟进」确定。'));
+    await tester.ensureVisible(find.text('对接员工由分享授权自动更新。'));
     await tester.pumpAndSettle();
     fixture.version++;
     fixture.profile['owners'] = [
@@ -733,6 +787,62 @@ void main() {
     await tap(tester, '读取新版');
     expect(find.textContaining('新版：王同事'), findsOneWidget);
     expect(fixture.savedProfile, isNull);
+  });
+
+  testWidgets('客户档案位于会员权益之前，对接员工按列表展示并可展开', (tester) async {
+    final fixture = _Fixture()
+      ..memberValue = {
+        'memberNo': 'M-999',
+        'endsOn': '2099-01-31',
+        'balance': '800.00',
+      }
+      ..profile.addAll({
+        'owners': [
+          for (final (i, name) in ['陈晨', '李然', '周舟', '吴桐', '方圆'].indexed)
+            {'id': 'p$i', 'name': name, 'positionLabel': '顾问'},
+        ],
+      });
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    expect(
+      tester.getTopLeft(find.text('客户档案')).dy,
+      lessThan(tester.getTopLeft(find.text('会员权益')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('会员权益')).dy,
+      lessThan(tester.getTopLeft(find.text('补充资料')).dy),
+    );
+    expect(find.text('陈晨'), findsOneWidget);
+    expect(find.text('吴桐'), findsOneWidget);
+    expect(find.text('方圆'), findsNothing);
+    await tap(tester, '展开全部 5 人');
+    expect(find.text('方圆'), findsOneWidget);
+    await tap(tester, '收起');
+    expect(find.text('方圆'), findsNothing);
+  });
+
+  testWidgets('跟进附件内嵌展示区区分文件类型并提供预览入口', (tester) async {
+    final fixture = _Fixture();
+    fixture.progress.add({
+      'id': 'prg1',
+      'stage': '首次沟通',
+      'note': '发送资料',
+      'actorName': '本人',
+      'createdAt': '2026-12-01T00:00:00Z',
+      'approvedByName': '王经理',
+      'attachments': [
+        {'id': 'pdf1', 'filename': '合同.pdf', 'size': 10},
+        {'id': 'doc1', 'filename': '方案.docx', 'size': 10},
+      ],
+    });
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    await tap(tester, '跟进记录');
+    expect(find.text('合同.pdf'), findsOneWidget);
+    expect(find.text('PDF'), findsNWidgets(2));
+    expect(find.text('方案.docx'), findsOneWidget);
+    expect(find.text('W'), findsOneWidget);
+    expect(find.bySemanticsLabel('预览附件 合同.pdf'), findsOneWidget);
   });
 
   testWidgets('员工只读已分享字段，跟进上传失败可重试、提交保留幂等键，附件直接下载', (tester) async {
@@ -776,12 +886,17 @@ void main() {
         .onRefresh();
     await tester.pumpAndSettle();
     await refresh;
-    expect(find.text('proof.txt'), findsNothing);
+    expect(find.text('proof.txt'), findsOneWidget);
     await tap(tester, '查看详情');
     expect(find.text('跟进详情'), findsOneWidget);
     expect(find.text('审核人：王经理'), findsOneWidget);
     await tap(tester, 'proof.txt');
-    expect(find.text('附件已保存'), findsOneWidget);
+    expect(find.text('附件预览'), findsOneWidget);
+    expect(find.text('proof'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tap(tester, '下载到本地');
+    expect(find.text('附件已保存'), findsWidgets);
     container.read(sessionProvider.notifier).state = const Session(
       id: 'another',
       token: 'other',
@@ -1054,21 +1169,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('名称目录独立申请只读，不附带写权限或委派权限', (tester) async {
-    final fixture = _Fixture()..canAppend = false;
+  testWidgets('员工只在已分配客户内申请更多字段，不暴露未分享客户', (tester) async {
+    final fixture = _Fixture();
     await _mount(tester, fixture);
+    expect(find.text('申请访问客户'), findsNothing);
     expect(find.text('未分享客户'), findsNothing);
-    await tap(tester, '申请访问客户');
-    expect(find.text('未分享客户'), findsNothing);
-    await tester.enterText(find.byType(TextField).last, '未分享');
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pumpAndSettle();
-    await tap(tester, '未分享客户');
+    await tap(tester, '山海客户');
+    expect(find.text('申请访问客户'), findsNothing);
+    await tap(tester, '申请更多字段');
+    expect(find.text('客户字段模板'), findsOneWidget);
+    expect(find.textContaining('可申请'), findsOneWidget);
+    await tap(tester, '基础身份信息');
+    expect(find.text('已可见'), findsOneWidget);
     await tap(tester, '联系方式与地址');
-    expect(find.textContaining('13800000000'), findsNothing);
     await tap(tester, '联系电话');
     await fill(tester, '申请原因', '联系客户');
-    await tap(tester, '提交读取申请');
+    await tap(tester, '提交查看申请');
     expect(fixture.accessRequest, {
       'resources': ['field:phone'],
       'reason': '联系客户',
@@ -1076,25 +1192,46 @@ void main() {
     });
     expect(tester.takeException(), isNull);
   });
-  testWidgets('读取申请未选范围或未填原因不能提交，只勾微信按文本提交', (tester) async {
+  testWidgets('字段申请未选范围或未填原因不能提交，只勾微信按文本提交', (tester) async {
     final fixture = _Fixture();
     await _mount(tester, fixture);
-    await tap(tester, '申请访问客户');
-    expect(find.text('未分享客户'), findsNothing);
-    await tester.enterText(find.byType(TextField).last, '未分享');
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pumpAndSettle();
-    await tap(tester, '未分享客户');
-    await tap(tester, '提交读取申请');
+    await tap(tester, '山海客户');
+    await tap(tester, '申请更多字段');
+    await tap(tester, '提交查看申请');
     expect(fixture.accessRequest, isNull);
     await tap(tester, '联系方式与地址');
     await tap(tester, '微信号');
-    await tap(tester, '提交读取申请');
+    await tap(tester, '提交查看申请');
     expect(fixture.accessRequest, isNull);
     await fill(tester, '申请原因', '测试联系资料核对');
-    await tap(tester, '提交读取申请');
+    await tap(tester, '提交查看申请');
     expect(fixture.accessRequest?['resources'], ['field:wechat']);
     expect(fixture.accessRequest?['reason'], '测试联系资料核对');
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('申请修改资料时校验客户名称数字与联系电话格式', (tester) async {
+    final fixture = _Fixture(editable: true)
+      ..editableOverride = ['name', 'phone', 'wechat'];
+    await _mount(tester, fixture);
+    await tap(tester, '山海客户');
+    expect(find.text('申请修改资料'), findsOneWidget);
+    expect(find.text('申请更多字段'), findsOneWidget);
+    expect(
+      (tester.getCenter(find.text('申请修改资料')).dy -
+              tester.getCenter(find.text('申请更多字段')).dy)
+          .abs(),
+      lessThan(1),
+    );
+    await tap(tester, '申请修改资料');
+    await tester.enterText(find.widgetWithText(TextFormField, '客户名称'), '山海客户2');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '联系电话'),
+      '13800138001aaa',
+    );
+    await tap(tester, '提交审核');
+    expect(find.text('客户名称不能包含数字'), findsOneWidget);
+    expect(find.text('请输入有效的联系电话'), findsOneWidget);
+    expect(fixture.changeRequest, isNull);
     expect(tester.takeException(), isNull);
   });
 }

@@ -286,6 +286,10 @@ class LiveCrmApi {
   Future<CrmRow> addProgress(String id, CrmRow body, String key) =>
       _request('${_customer(id)}/progress', body: body, key: key);
 
+  Future<CrmRow> previewAttachment(String id) => _read<CrmRow>(
+    '/attachments/${Uri.encodeComponent(id)}/preview',
+  );
+
   Future<CrmRow> saveEntry(
     String id,
     CrmRow body, {

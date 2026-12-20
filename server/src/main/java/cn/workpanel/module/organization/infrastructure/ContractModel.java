@@ -20,6 +20,7 @@ public class ContractModel {
         {"isValidEmploymentContract":true,"documentCategory":"EMPLOYMENT_CONTRACT","rejectReason":null,
         "fields":{"name":{"value":"原文值","evidence":"包含值的连续原文","confidence":0.99}}}
         不得猜测、推算、补全；未明确出现的字段返回 null。不得抽取甲方、代理人资料。
+        signedOn 必须取自合同封面/签署页的签署日期（不要用今天或文件生成日期）；monthlySalary 只取合同明确约定的税前月薪数值（元），写成如 8500.00，不带单位，未写明固定月薪则返回 null。
         每个非空字段须给出原文证据和置信度，日期保留原文。字段：
         """+String.join(",",ContractEvidence.KEYS);
     private static final DefaultRedisScript<Long> RESERVE=new DefaultRedisScript<>("""

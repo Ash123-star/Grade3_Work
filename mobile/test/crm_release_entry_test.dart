@@ -62,7 +62,7 @@ void main() {
     routeToDirectory(const Session(token: 'fixture-token'));
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, '/crm/customers');
-    expect(find.text('暂无已分享的客户资料，可联系创始人分享'), findsOneWidget);
+    expect(find.text('暂无已分享的客户资料'), findsOneWidget);
     expect(find.text('＋ 新增客户'), findsNothing);
     expect(find.text('林小满'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -271,19 +271,14 @@ void main() {
     expect(find.text('部分授权'), findsOneWidget);
     expect(find.text('仅显示已分享的内容'), findsOneWidget);
     expect(find.bySemanticsLabel('导出可见客户'), findsOneWidget);
-    expect(find.text('申请访问客户'), findsOneWidget);
+    expect(find.text('申请访问客户'), findsNothing);
 
-    await tester.tap(find.text('筛选'));
+    await tester.ensureVisible(find.text('30 天未跟进'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('30天'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('30天'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('应用筛选'));
+    await tester.tap(find.text('30 天未跟进'));
     await tester.pumpAndSettle();
 
     expect(queries.last['silentDays'], '30');
-    expect(find.text('未跟进 ≥ 30天'), findsOneWidget);
     expect(find.text('没有找到匹配客户'), findsOneWidget);
 
     await tester.tap(find.text('清除筛选').first);

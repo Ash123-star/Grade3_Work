@@ -416,3 +416,117 @@ test('缺少 toHex 时合同可连续阅读，缩放和切换专注模式保留�
   await nav.getByLabel('下一页').click();
   await expect(nav).toContainText('2 / 9');
 });
+
+test('合同导入只读封面签署日期，匹配员工可切换新建或关联', async ({ page }) => {
+  await session(page);
+  let submitted: any;
+  const batch = {
+    batchId: 'b1',
+    status: 'PARSING',
+    totalFiles: 1,
+    processedFiles: 0,
+    validCount: 0,
+    ignoredCount: 0,
+    failedCount: 0,
+    files: [{ itemId: 'i1', seqNo: 1, filename: '陈宁-劳动合同.pdf', status: 'PARSING', version: 1 }],
+  };
+  const report = {
+    ...batch,
+    status: 'REVIEW_READY',
+    processedFiles: 1,
+    validCount: 1,
+    files: [{ itemId: 'i1', seqNo: 1, filename: '陈宁-劳动合同.pdf', status: 'VALID', version: 1 }],
+    validItems: [
+      {
+        itemId: 'i1',
+        seqNo: 1,
+        filename: '陈宁-劳动合同.pdf',
+        status: 'VALID',
+        version: 1,
+        rejectReason: null,
+        ocrExcerpt: '劳动合同 乙方 陈宁 签署日期 2026-12-01',
+        evidences: ['签署日期：2026-12-01'],
+        warnings: [],
+        matchAction: 'ATTACH_EXISTING',
+        matchedEmployeeId: 'e1',
+        avgConfidence: 0.98,
+        fields: {
+          matchedName: '陈宁',
+          matchedAccount: 'chen',
+          employeeVersion: 1,
+          dutiesVersion: 0,
+          sameNameOnly: true,
+          name: '陈宁',
+          phone: '13800000000',
+          idCardNumber: '110105199001011234',
+          gender: '女',
+          departmentId: 'dept',
+          teamId: 'team',
+          managerId: 'admin',
+          account: 'chen',
+          password: 'fixture-password',
+          proofType: 'EMPLOYMENT_CONTRACT',
+          contractTitle: '劳动合同',
+          startsOn: '2026-12-01',
+          endsOn: '2028-11-30',
+          signedOn: '2026-12-01',
+          monthlySalary: '12000',
+        },
+      },
+    ],
+    ignoredItems: [],
+    failedItems: [],
+  };
+  await page.route('**/api/admin/console/contracts/intake', (r) =>
+    r.request().method() === 'POST'
+      ? r.fulfill({ json: batch })
+      : r.fulfill({ json: [] }),
+  );
+  await page.route('**/api/admin/console/contracts/intake/b1/events', (r) =>
+    r.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }),
+  );
+  await page.route('**/api/admin/console/contracts/intake/b1', (r) =>
+    r.fulfill({ json: report }),
+  );
+  await page.route('**/api/admin/console/contracts/intake/b1/commit', (r) => {
+    submitted = r.request().postDataJSON();
+    return r.fulfill({ json: { batchId: 'b1', status: 'COMMITTED', items: [{}] } });
+  });
+  await page.goto('/employees');
+  await page.getByRole('button', { name: '员工入职' }).click();
+  await expect(page.getByRole('dialog', { name: '录入合同' })).toBeVisible();
+  await page
+    .locator('.studio input[type=file]')
+    .setInputFiles({
+      name: '陈宁-劳动合同.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-fixture'),
+    });
+  await expect(page.getByRole('heading', { name: '待审核 · 1 份' })).toBeVisible({ timeout: 10000 });
+  const signedOn = page.locator('label', { hasText: '签署日期（封面识别）' }).locator('input');
+  await expect(signedOn).toHaveValue('2026-12-01');
+  await expect(signedOn).not.toBeEditable();
+  const owner = page.locator('label', { hasText: '员工归属' }).locator('select');
+  await expect(owner).toHaveValue('ATTACH_EXISTING');
+  await owner.selectOption('CREATE_NEW');
+  await expect(page.locator('label', { hasText: '姓名（必填）' })).toBeVisible();
+  await expect(
+    page.locator('label', { hasText: '已确认不是匹配到的已有员工（必填）' }),
+  ).toBeVisible();
+  await owner.selectOption('ATTACH_EXISTING');
+  await expect(page.locator('label', { hasText: '姓名（必填）' })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: '勾选 陈宁-劳动合同.pdf' }).click();
+  await page
+    .locator('label', { hasText: '已核对原件与签署信息（必填）' })
+    .locator('[data-slot="checkbox"]')
+    .click();
+  await page.getByRole('button', { name: '确认录入（1）' }).click();
+  await expect(page.getByText('已录入 1 份合同')).toBeVisible();
+  expect(submitted.items[0]).toMatchObject({
+    matchAction: 'ATTACH_EXISTING',
+    employeeId: 'e1',
+    contractTitle: '劳动合同',
+  });
+  expect(submitted.items[0]).not.toHaveProperty('signedOn');
+  await capture(page, 'contract-intake');
+});

@@ -100,7 +100,7 @@ public class ContractIntakeRepository {
         var team=department.isEmpty()?"":organization(c,Db.str(f,"team"),department);
         f.put("departmentId",department);f.put("teamId",team);
         if(team.isEmpty())evidence.warnings().add("请核对部门和组");
-        var card=f.containsKey("age")?Db.str(f,"idCardNumber"):"";
+        var card=Db.str(f,"idCardNumber");
         String phone=Db.str(f,"phone"),name=Db.str(f,"name");
         var hits=db.rows("""
             SELECT u.id,u.name,u.account,u.version,coalesce(d.version,0) AS dv,
@@ -109,15 +109,21 @@ public class ContractIntakeRepository {
             WHERE u.company_id=? AND (u.id_card_number=nullif(?,'') OR u.phone=nullif(?,'') OR u.name=nullif(?,''))
             ORDER BY priority,u.id LIMIT 2
             """,card,phone,c,card,phone,name);
-        if(!hits.isEmpty()&&(hits.size()==1||!hits.getFirst().get("priority").equals(hits.getLast().get("priority")))){
+        if(!hits.isEmpty()&&!Integer.valueOf(3).equals(hits.getFirst().get("priority"))){
             var user=hits.getFirst();
             f.put("matchedName",user.get("name"));f.put("matchedAccount",user.get("account"));
             f.put("employeeVersion",user.get("version"));f.put("dutiesVersion",user.get("dv"));
-            if(hits.size()>1||!name.equals(user.get("name"))||Integer.valueOf(3).equals(user.get("priority")))
-                evidence.warnings().add("请核对已有员工身份，避免同名误关联");
+            f.put("matchField",Integer.valueOf(1).equals(user.get("priority"))?"idCardNumber":"phone");
+            if(hits.size()>1&&!user.get("priority").equals(hits.getLast().get("priority")))
+                evidence.warnings().add("身份证号与手机号分别匹配到不同员工，请人工核对归属");
+            else if(!name.equals(user.get("name")))
+                evidence.warnings().add("合同姓名与匹配员工的姓名不同，请核对已有员工身份");
             return Db.str(user,"id");
         }
-        if(!hits.isEmpty())evidence.warnings().add("存在同名员工，请核实身份");
+        if(!hits.isEmpty()){
+            f.put("sameNameOnly",true);
+            evidence.warnings().add("存在同名员工，请核实身份；确认不是同一人后再新建员工");
+        }
         f.put("account","emp_"+job.item().substring(0,8));
         return null;
     }
@@ -170,17 +176,41 @@ public class ContractIntakeRepository {
             """,pdf,actor.company(),batch,item,original);
     }
     public void reviewManually(Actor actor,String batch,String item,int version,String reason){
-        Db.conflict(db.update("""
+        int changed=db.update("""
             UPDATE hr_contract_intake_items SET status='VALID',updated_at=now()
             WHERE company_id=? AND batch_id=? AND id=? AND version=? AND status IN ('FAILED','IGNORED')
-            """,actor.company(),batch,item,version));
+            """,actor.company(),batch,item,version);
+        if(changed==0&&db.count("""
+            SELECT count(*) FROM hr_contract_intake_items
+            WHERE company_id=? AND batch_id=? AND id=? AND version=? AND status='VALID'
+            """,actor.company(),batch,item,version)==0)throw ApiError.conflict();
         db.update("UPDATE hr_contract_intake_batches SET status='REVIEW_READY' WHERE company_id=? AND id=? AND status='EMPTY'",actor.company(),batch);
         db.audit(actor,"CONTRACT_MANUAL_CHECK",item,null,Map.of("batchId",batch,"version",version),reason);
     }
     public void verifyRole(Actor actor,String employee,boolean founder){
         var row=db.one("SELECT role,status FROM users WHERE company_id=? AND id=? FOR SHARE",actor.company(),employee);
-        if(!"ACTIVE".equals(row.get("status")) || founder != "FOUNDER".equals(row.get("role")))
-            throw ApiError.bad("INVALID_EMPLOYEE","员工状态或材料类型与身份不符");
+        if(!"ACTIVE".equals(row.get("status")))
+            throw new ApiError(409,"EMPLOYEE_INACTIVE","关联员工已停用，不能归档合同");
+        if(founder != "FOUNDER".equals(row.get("role")))
+            throw new ApiError(409,"PROOF_ROLE_MISMATCH",founder?"创始人任职证明仅可关联创始人账号":"劳动合同仅可关联非创始人员工");
+    }
+
+    public String employeeStatus(Actor actor,String employee){
+        return String.valueOf(db.one("SELECT status FROM users WHERE company_id=? AND id=? FOR SHARE",actor.company(),employee).get("status"));
+    }
+
+    /** 新建员工前核对身份证、手机号、账号占用和同名情况，避免创建后才因唯一约束回滚。 */
+    public Map<String,Object> userMatches(Actor actor,String card,String phone,String account,String name){
+        return db.one("""
+            SELECT
+              (SELECT id FROM users WHERE company_id=? AND id_card_number=nullif(?,'') LIMIT 1) AS card_id,
+              (SELECT name FROM users WHERE company_id=? AND id_card_number=nullif(?,'') LIMIT 1) AS card_name,
+              (SELECT id FROM users WHERE company_id=? AND phone=nullif(?,'') LIMIT 1) AS phone_id,
+              (SELECT name FROM users WHERE company_id=? AND phone=nullif(?,'') LIMIT 1) AS phone_name,
+              (SELECT id FROM users WHERE company_id=? AND account=nullif(?,'') LIMIT 1) AS account_id,
+              (SELECT count(*) FROM users WHERE company_id=? AND name=nullif(?,'')) AS same_name
+            """,actor.company(),card,actor.company(),card,actor.company(),phone,actor.company(),phone,
+            actor.company(),account,actor.company(),name);
     }
     public Map<String,Object> valid(Actor a,String batch,String item,int version){
         var row=db.one("""
@@ -222,12 +252,14 @@ public class ContractIntakeRepository {
         var person=db.one("""
             SELECT u.id,u.account,u.phone,u.name,u.gender,u.id_card_number,u.business_position,u.department_id,u.team_id,u.job_title,
               r.manager_id,m.name AS manager_name,t.name AS team_name,u.role,u.status,u.version,d.name AS department,
-              coalesce(ed.duties,'') duties,coalesce(ed.version,0) AS "dutiesVersion"
+              coalesce(ed.duties,'') duties,coalesce(ed.version,0) AS "dutiesVersion",
+              coalesce(es.monthly_salary::text,'') AS salary,coalesce(es.version,0) AS "salaryVersion"
             FROM users u LEFT JOIN departments d ON d.company_id=u.company_id AND d.id=u.department_id
               LEFT JOIN teams t ON t.company_id=u.company_id AND t.id=u.team_id
               LEFT JOIN reporting_relations r ON r.company_id=u.company_id AND r.employee_id=u.id
               LEFT JOIN users m ON m.company_id=u.company_id AND m.id=r.manager_id
               LEFT JOIN employee_duties ed ON ed.company_id=u.company_id AND ed.employee_id=u.id
+              LEFT JOIN employee_salaries es ON es.company_id=u.company_id AND es.employee_id=u.id
             WHERE u.company_id=? AND u.id=?
             """,a.company(),employee);
         var card=Objects.toString(person.remove("id_card_number"),"");
@@ -238,7 +270,8 @@ public class ContractIntakeRepository {
         files.addAll(db.rows("""
             SELECT c.id,c.title,c.attachment_id AS "attachmentId",f.filename,f.content_type AS "contentType",
               coalesce(f.size_bytes,octet_length(f.data)) AS "sizeBytes",c.starts_on::text AS "startsOn",c.ends_on::text AS "endsOn",
-              c.status,c.version,c.signed_on AS "signedOn",f.created_at AS "uploadedAt",CASE WHEN f.contract_intake AND f.signed_for IS NULL
+              c.status,c.version,c.signed_on AS "signedOn",c.monthly_salary::text AS "monthlySalary",
+              f.created_at AS "uploadedAt",CASE WHEN f.contract_intake AND f.signed_for IS NULL
                 AND NOT EXISTS(SELECT 1 FROM signed_original_previews v WHERE v.original_id=f.id) THEN 'INTAKE' ELSE 'ARCHIVE' END source
             FROM employee_contracts c JOIN attachments f ON f.company_id=c.company_id AND f.id=c.attachment_id
             WHERE c.company_id=? AND c.employee_id=? ORDER BY c.created_at DESC,c.id
@@ -248,6 +281,7 @@ public class ContractIntakeRepository {
               starts_on::text AS "startsOn",ends_on::text AS "endsOn",pdf_attachment_id AS "attachmentId"
             FROM employee_contract_drafts WHERE company_id=? AND employee_id=? AND status IN ('DRAFT','PENDING_SIGNATURE')
             """,a.company(),employee));
-        return Map.of("employee",person,"duties",person.remove("duties"),"dutiesVersion",person.remove("dutiesVersion"),"files",files);
+        return Map.of("employee",person,"duties",person.remove("duties"),"dutiesVersion",person.remove("dutiesVersion"),
+            "salary",person.get("salary"),"salaryVersion",person.get("salaryVersion"),"files",files);
     }
 }

@@ -14,7 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
-/** 客户档案写入仅创始人，创始人读取本公司全部客户，其他人员按条目授权。 */
+/** 客户档案写入仅创始人，创始人读取本公司全部客户，其他人员仅读取已分享客户并按字段授权投影。 */
 @RestController
 @RequestMapping("/api/customers")
 public class CustomerController {
@@ -26,7 +26,7 @@ public class CustomerController {
     public List<Map<String,Object>> plans(HttpServletRequest r,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="20") int limit){
         query(r,"cursor","limit");return sharing.plans(Actor.current(r),cursor,limit);
     }
-    /** 在职已改密员工按名称字面检索同公司未归档客户；只返回分页 ID/名称。无版本或幂等键；400 无效分页，403 身份无效。 */
+    /** 在职已改密员工按名称字面检索本人已对接的未归档客户；只返回分页 ID/名称。无版本或幂等键；400 无效分页，403 身份无效。 */
     @Operation(operationId="discoverCustomerNames",summary="名称发现目录，不授予档案读取权")
     @GetMapping("/discovery")
     public Map<String,Object> discovery(HttpServletRequest r,@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int cursor,@RequestParam(defaultValue="20") int limit) {
@@ -55,7 +55,7 @@ public class CustomerController {
         query(r);return sharing.bindTaskLabel(Actor.current(r),id,label,body);
     }
     /** 本公司客户分页；search匹配姓名/电话/邮箱/外部ID，kind可选，cursor>=0，limit 1–100。 */
-    @Operation(operationId="listCustomers",summary="分页查询客户",description="ACTIVE且已改密；仅FOUNDER默认全量，其他人按授权投影；ownerId匹配任一负责人。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
+    @Operation(operationId="listCustomers",summary="分页查询客户",description="ACTIVE且已改密；FOUNDER读取全量，其他人仅返回已分享客户并按字段授权投影；ownerId匹配任一负责人。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
         parameters={@Parameter(name="lifecycleStage",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="source",in=ParameterIn.QUERY,schema=@Schema(type="string")),
             @Parameter(name="tag",in=ParameterIn.QUERY,schema=@Schema(type="string")),
@@ -74,7 +74,7 @@ public class CustomerController {
         return result;
     }
     /** 本公司 FOUNDER 建档。带幂等键时检测疑似重复；同键同内容返回已建档案，同键异内容 409。不需版本。 */
-    @Operation(operationId="createCustomer",summary="新建客户档案",description="仅FOUNDER；kind/name必填，对接人由跟进授权派生。可选联系方式、来源、生命周期、标签和企业字段及联系人；externalId及有效企业信用代码公司内唯一。支持Idempotency-Key；疑似重复409，核对后以confirmDuplicate=true提交。")
+    @Operation(operationId="createCustomer",summary="新建客户档案",description="仅FOUNDER；kind/name必填，对接人由有效分享窗口自动派生。可选联系方式、来源、生命周期、标签和企业字段及联系人；externalId及有效企业信用代码公司内唯一。支持Idempotency-Key；疑似重复409，核对后以confirmDuplicate=true提交。")
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     public Map<String,Object> create(HttpServletRequest r,@RequestHeader(value="Idempotency-Key",required=false) String key,@RequestBody Map<String,Object> body) {
         query(r);return service.create(Actor.current(r),body,key);
@@ -85,7 +85,7 @@ public class CustomerController {
         query(r);return service.byExternal(Actor.current(r),externalId);
     }
     /** 客户详情含会员、权益列表和服务进度；D/E通过id关联。 */
-    @Operation(operationId="customerDetail",summary="读取客户详情",description="仅FOUNDER可读取本公司完整资料；修改权限与会员金额专项授权保持独立；其他人员按有效授权投影字段、owners和正式progress；pendingProgress仅申请人及创始人可见。无授权或跨公司404。")
+    @Operation(operationId="customerDetail",summary="读取客户详情",description="仅FOUNDER可读取本公司完整资料；已分享员工按有效分享投影字段、owners和正式progress，可提交资料修改申请与跟进审核；pendingProgress仅申请人及创始人可见。未分享或跨公司404。")
     @GetMapping("/{id}") public Map<String,Object> detail(HttpServletRequest r,@PathVariable String id) {
         query(r);return service.detail(Actor.current(r),id);
     }
@@ -102,8 +102,8 @@ public class CustomerController {
         query(r,"actorId","followUpType","from","to");
         return service.progress(Actor.current(r),id,actorId,followUpType,from,to);
     }
-    /** 创始人直存；在职负责人及有跟进权限者提交客户创建人审核。无档案版本要求，已归档409。 */
-    @Operation(operationId="addCustomerProgress",summary="提交客户跟进",description="FOUNDER 201 APPROVED；持 collection:followup 的对接人 202 PENDING_REVIEW，返回reviewId和审核人；stage 1–100字，note 1–1000字，followUpType必填；followUpOther、feedback、outcome、nextPlan、banquetPeriodId 可选，nextFollowUpAt 为日期或带时区时间；attachmentIds最多5个本人私有未占用附件。Idempotency-Key必填；同键同内容重放，异内容409。不改档案版本。")
+    /** 创始人直存；已分享对接员工提交客户创建人审核。无档案版本要求，已归档409。 */
+    @Operation(operationId="addCustomerProgress",summary="提交客户跟进",description="FOUNDER 201 APPROVED；已分享对接员工 202 PENDING_REVIEW，返回reviewId和审核人；stage 1–100字，note 1–1000字，followUpType必填；followUpOther、feedback、outcome、nextPlan、banquetPeriodId 可选，nextFollowUpAt 为日期或带时区时间；attachmentIds最多5个本人私有未占用附件。Idempotency-Key必填；同键同内容重放，异内容409。不改档案版本。")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode="201",description="已写入正式跟进")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode="202",description="已提交客户创建人审核")
     @PostMapping("/{id}/progress")

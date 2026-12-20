@@ -2,11 +2,11 @@ package cn.workpanel.module.organization.controller;
 import cn.workpanel.core.*;
 import cn.workpanel.module.memory.application.*;
 import cn.workpanel.module.memory.infrastructure.*;
-import cn.workpanel.*;import cn.workpanel.module.organization.application.*;import cn.workpanel.module.organization.domain.ContractDates;import jakarta.servlet.http.HttpServletRequest;import org.springframework.web.bind.annotation.*;import java.util.*;
+import cn.workpanel.*;import cn.workpanel.module.message.application.MessageApplicationService;import cn.workpanel.module.organization.application.*;import cn.workpanel.module.organization.domain.ContractDates;import jakarta.servlet.http.HttpServletRequest;import org.springframework.web.bind.annotation.*;import java.util.*;
 /** 员工档案与合同；全部读写限本公司配置管理账号。401未登录/403无权/404不存在/409版本冲突。 */
 @RestController @RequestMapping("/api/hr") public class HrController {
- private final HrService service;private final ContractReminders reminders;private final HrAccess access;
- public HrController(HrService service,ContractReminders reminders,HrAccess access){this.service=service;this.reminders=reminders;this.access=access;}
+ private final HrService service;private final ContractReminders reminders;private final MessageApplicationService messages;private final HrAccess access;
+ public HrController(HrService service,ContractReminders reminders,MessageApplicationService messages,HrAccess access){this.service=service;this.reminders=reminders;this.messages=messages;this.access=access;}
  /** 查询管理账号本人最新100条合同提醒，实时授权且只读幂等。 */
  @GetMapping("/reminders") @io.swagger.v3.oas.annotations.Operation(operationId="hr_reminders") public Object reminders(HttpServletRequest r){return service.reminders(Actor.current(r));}
  /** 查询管理账号能力，非有效管理员403，幂等。 */
@@ -15,6 +15,8 @@ import cn.workpanel.*;import cn.workpanel.module.organization.application.*;impo
  @GetMapping("/employees") @io.swagger.v3.oas.annotations.Operation(operationId="hr_employees") public Object employees(HttpServletRequest r,@RequestParam(defaultValue="0")int cursor,@RequestParam(defaultValue="100")int limit){return service.people(Actor.current(r),cursor,limit);}
  /** 更新职责，duties/version必填；非法400、旧版本409。 */
  @PutMapping("/employees/{id}/duties") @io.swagger.v3.oas.annotations.Operation(operationId="hr_duties") public Object duties(HttpServletRequest r,@PathVariable String id,@RequestBody Map<String,Object>b){service.duties(Actor.current(r),id,b);return Map.of("ok",true);}
+ /** 更新员工月薪，monthlySalary（元，最多两位小数）与version必填；非法400、旧版本409。 */
+ @PutMapping("/employees/{id}/salary") @io.swagger.v3.oas.annotations.Operation(operationId="hr_salary",summary="更新员工月薪",description="仅有效管理账号；monthlySalary为0至999999999.99元数值，version=0首次录入，旧版本409；返回monthlySalary与version。") public Object salary(HttpServletRequest r,@PathVariable String id,@RequestBody Map<String,Object>b){return service.salary(Actor.current(r),id,b);}
  /** 分页查询，cursor>=0/limit1..100，幂等，不含附件正文。 */
  @GetMapping("/contracts") @io.swagger.v3.oas.annotations.Operation(operationId="hr_list",summary="分页查询员工合同",description="仅有效管理员；employeeId、search（姓名或标题）、filter（ACTIVE/EXPIRING/EXPIRED/TERMINATED/HISTORY）可选，计数及列表均按同公司员工过滤；无写入版本或幂等键；400 参数错误，403 无权限。") public Object list(HttpServletRequest r,@RequestParam(defaultValue="")String employeeId,@RequestParam(defaultValue="")String search,@RequestParam(defaultValue="")String filter,@RequestParam(defaultValue="0")int cursor,@RequestParam(defaultValue="20")int limit){return service.list(Actor.current(r),employeeId,search,filter,cursor,limit);}
  /** 合同详情及历史接收人字段；幂等，跨公司对象404。 */
@@ -32,5 +34,5 @@ import cn.workpanel.*;import cn.workpanel.module.organization.application.*;impo
      return service.terminate(Actor.current(request),id,body);
  }
  /** ADMIN手动补扫当天节点，无日期参数；幂等去重。 */
- @PostMapping("/reminders/run") @io.swagger.v3.oas.annotations.Operation(operationId="hr_run") public Object run(HttpServletRequest r){Actor a=access.require(Actor.current(r));return Map.of("queued",reminders.scan(ContractDates.today(),a.company()));}
+ @PostMapping("/reminders/run") @io.swagger.v3.oas.annotations.Operation(operationId="hr_run") public Object run(HttpServletRequest r){Actor a=access.require(Actor.current(r));int queued=reminders.scan(ContractDates.today(),a.company());messages.deliverNow();return Map.of("queued",queued);}
 }

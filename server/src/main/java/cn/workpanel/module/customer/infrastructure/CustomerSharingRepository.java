@@ -4,6 +4,7 @@ import cn.workpanel.module.memory.application.*;
 import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
+import cn.workpanel.module.customer.domain.CustomerSharing;
 import org.springframework.stereotype.Repository;
 import java.util.*;
 
@@ -17,9 +18,13 @@ public class CustomerSharingRepository {
     }
 
     public Map<String,Object> discovery(Actor a,String search,int cursor,int limit) {
-        String where=" FROM customers WHERE company_id=? AND status='ACTIVE' AND strpos(lower(name),lower(?))>0";
-        var rows=db.rows("SELECT id,name"+where+" ORDER BY name,id LIMIT ? OFFSET ?",a.company(),search,limit,cursor);
-        long total=db.count("SELECT count(*)"+where,a.company(),search);
+        boolean all=CustomerSharing.canReadAll(a);
+        String where=" FROM customers WHERE company_id=? AND status='ACTIVE' AND strpos(lower(name),lower(?))>0"+
+            (all?"":" AND EXISTS (SELECT 1 FROM active_customer_owners o WHERE o.company_id=customers.company_id AND o.customer_id=customers.id AND o.user_id=?)");
+        var rows=all
+            ? db.rows("SELECT id,name"+where+" ORDER BY name,id LIMIT ? OFFSET ?",a.company(),search,limit,cursor)
+            : db.rows("SELECT id,name"+where+" ORDER BY name,id LIMIT ? OFFSET ?",a.company(),search,a.id(),limit,cursor);
+        long total=all?db.count("SELECT count(*)"+where,a.company(),search):db.count("SELECT count(*)"+where,a.company(),search,a.id());
         var page=new LinkedHashMap<String,Object>();page.put("items",rows);page.put("total",total);
         long next=(long)cursor+rows.size();page.put("nextCursor",next<total?String.valueOf(next):null);
         return page;
@@ -89,7 +94,7 @@ public class CustomerSharingRepository {
         return db.count("SELECT count(*) FROM active_customer_owners WHERE company_id=? AND customer_id=? AND user_id=?",a.company(),customer,a.id())>0;
     }
     public Set<String> editable(Actor a,String customer) {
-        return resources(a,customer,"editable_customer_grants");
+        return readable(a,customer);
     }
     private Set<String> resources(Actor a,String customer,String view) {
         var result=new HashSet<String>();
@@ -124,17 +129,19 @@ public class CustomerSharingRepository {
             db.update("INSERT INTO customer_entry_grants(company_id,customer_id,recipient_id,resource,granted_by) VALUES (?,?,?,?,?)",a.company(),customer,user,resource,a.id());
     }
     public void insertWindow(Actor a,String customer,String recipient,String id,
-            java.time.OffsetDateTime start,java.time.OffsetDateTime end,Set<String> resources,boolean delegable,String reason){
+            java.time.OffsetDateTime start,java.time.OffsetDateTime end,Set<String> resources,boolean delegable,String reason,
+            boolean includeFuture){
         db.update("""
-            INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,starts_at,ends_at,delegable,reason)
-            VALUES (?,?,?,?,?,?,?,?,?)
-            """,id,a.company(),customer,recipient,a.id(),start,end,delegable,reason);
+            INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,starts_at,ends_at,delegable,reason,include_future)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,id,a.company(),customer,recipient,a.id(),start,end,delegable,reason,includeFuture);
         for(String resource:resources)db.update("INSERT INTO customer_share_items(window_id,resource) VALUES (?,?)",id,resource);
     }
     public List<Map<String,Object>> windows(Actor a,String customer){
         return db.rows("""
             SELECT w.id,w.recipient_id AS "recipientId",u.name AS "recipientName",w.starts_at AS "startsAt",
-                w.ends_at AS "endsAt",w.revoked_at AS "revokedAt",w.reason,w.delegable,jsonb_agg(i.resource ORDER BY i.resource) AS resources
+                w.ends_at AS "endsAt",w.revoked_at AS "revokedAt",w.reason,w.delegable,w.include_future AS "includeFuture",
+                jsonb_agg(i.resource ORDER BY i.resource) AS resources
             FROM customer_share_windows w JOIN customer_share_items i ON i.window_id=w.id
             JOIN users u ON u.company_id=w.company_id AND u.id=w.recipient_id
             WHERE w.company_id=? AND w.customer_id=? GROUP BY w.id,u.name ORDER BY w.created_at DESC,w.id
@@ -156,8 +163,8 @@ public class CustomerSharingRepository {
     public void approveAccess(Actor approver,String customer,String recipient,String review,String reason,Set<String> resources,java.time.OffsetDateTime end){
         String window=Db.id();
         int added=db.update("""
-            INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,reason,starts_at,ends_at,source_request)
-            SELECT ?,?,?,?,?,?,statement_timestamp(),?,? WHERE ?::timestamptz IS NULL OR statement_timestamp()<?
+            INSERT INTO customer_share_windows(id,company_id,customer_id,recipient_id,granted_by,reason,starts_at,ends_at,source_request,include_future)
+            SELECT ?,?,?,?,?,?,statement_timestamp(),?,?,false WHERE ?::timestamptz IS NULL OR statement_timestamp()<?
             """,window,approver.company(),customer,recipient,approver.id(),reason,end,review,end,end);
         if(added==0)throw new ApiError(409,"ACCESS_PERIOD_ENDED","申请期限已结束");
         if(!"FOUNDER".equals(approver.role()))throw ApiError.forbidden();

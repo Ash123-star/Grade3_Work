@@ -2,6 +2,8 @@ package cn.workpanel.module.organization.domain;
 
 import cn.workpanel.core.ApiError;
 import java.io.*;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.*;
@@ -30,6 +32,19 @@ public final class EmployeeInput {
         String result=value==null?"NONE":value.toString();
         if(!Set.of("NONE","GENERAL_MANAGER","DEPUTY_GENERAL_MANAGER").contains(result)) throw ApiError.bad("INVALID_BUSINESS_POSITION","业务职位无效");
         return result;
+    }
+    /** 薪资按数值型月薪（元）入库，最多两位小数；返回固定两位小数字符串。 */
+    public static String salary(Object value) {
+        if(value==null)throw ApiError.bad("INVALID_SALARY","请输入月薪（元）");
+        BigDecimal amount;
+        try {
+            amount=value instanceof Number n?new BigDecimal(n.toString()):
+                new BigDecimal(value.toString().trim().replace("，",",").replace(",","").replace("￥","").replace("¥",""));
+        } catch(NumberFormatException e) { throw ApiError.bad("INVALID_SALARY","月薪须为数字"); }
+        if(amount.signum()<0||amount.compareTo(new BigDecimal("999999999.99"))>0)
+            throw ApiError.bad("INVALID_SALARY","月薪须为0至999999999.99元");
+        try { return amount.setScale(2,RoundingMode.UNNECESSARY).toPlainString(); }
+        catch(ArithmeticException e) { throw ApiError.bad("INVALID_SALARY","月薪最多保留两位小数"); }
     }
     private static final Set<String> ADDRESS_CODES=loadCodes();
     private static Set<String> loadCodes() {

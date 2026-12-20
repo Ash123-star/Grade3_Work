@@ -237,7 +237,7 @@ public class JdbcCustomerRepository implements CustomerRepository {
         m.put("owners",owners);m.put("ownerIds",owners.stream().map(u->u.get("id")).toList());
         m.put("createdBy",r.get("created_by"));m.put("reviewFounderId",r.get("review_founder_id"));
         m.put("member",r.get("member"));
-        m.put("ownerId",owners.isEmpty()?null:owners.getFirst().get("id"));m.put("ownerName",owners.isEmpty()?null:String.join("、",owners.stream().map(u->u.get("name")).toList()));
+        m.put("ownerId",owners.isEmpty()?null:owners.getFirst().get("id"));m.put("ownerName",owners.isEmpty()?null:String.join(" / ",owners.stream().map(u->u.get("name")).toList()));
         CustomerProfileFields.COLUMNS.forEach((key,column)->m.put(key,key.equals("birthDate")?date(r.get(column)):r.get(column)));
         m.put("lastFollowUpAt",instant(r.get("last_follow_up_at")));
         if(r.containsKey("contacts")) m.put("contacts",r.get("contacts"));

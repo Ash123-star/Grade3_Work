@@ -22,6 +22,7 @@ public record CustomerDraft(String kind,String name,String phone,String email,St
         String kind=text(body.get("kind"),16,false).toUpperCase(Locale.ROOT);
         if(!kind.equals("INDIVIDUAL")&&!kind.equals("ENTERPRISE")) throw ApiError.bad("INVALID_KIND","客户类型仅支持 INDIVIDUAL 或 ENTERPRISE");
         String name=text(body.get("name"),MAX_NAME,false);
+        if(hasDigit(name)) throw ApiError.bad("INVALID_CUSTOMER_NAME","客户名称不能包含数字");
         String phone=CustomerProfileFields.phone(text(body.get("phone"),32,true));
         String email=email(body.get("email"));
         String externalId=text(body.get("externalId"),200,true);
@@ -65,7 +66,9 @@ public record CustomerDraft(String kind,String name,String phone,String email,St
             String decision=text(contact.get("decisionRole"),32,true);
             if(!Set.of("","DECISION_MAKER","INFLUENCER","PROCUREMENT","FINANCE","OTHER").contains(decision)||
                     contact.containsKey("isPrimary")&&!(contact.get("isPrimary") instanceof Boolean))throw ApiError.bad("INVALID_CONTACTS","联系人角色或主联系人标志无效");
-            contacts.add(new Contact(id,text(contact.get("name"),100,false),text(contact.get("role"),100,true),
+            String contactName=text(contact.get("name"),100,false);
+            if(hasDigit(contactName)) throw ApiError.bad("INVALID_CONTACT_NAME","联系人姓名不能包含数字");
+            contacts.add(new Contact(id,contactName,text(contact.get("role"),100,true),
                     CustomerProfileFields.phone(text(contact.get("phone"),32,true)),email(contact.get("email")),decision,
                     text(contact.get("wechat"),64,true),Boolean.TRUE.equals(contact.get("isPrimary")),text(contact.get("note"),500,true)));
         }
@@ -76,6 +79,9 @@ public record CustomerDraft(String kind,String name,String phone,String email,St
         String email=text(raw,200,true);
         if(!email.isEmpty()&&!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) throw ApiError.bad("INVALID_EMAIL","邮箱格式无效");
         return email;
+    }
+    private static boolean hasDigit(String value) {
+        return value.codePoints().anyMatch(Character::isDigit);
     }
     public static LocalDate date(Object raw,String field) {
         try {

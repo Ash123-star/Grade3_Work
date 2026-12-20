@@ -12,8 +12,8 @@ public record ContractEvidence(Map<String,Object> fields,Map<String,String> quot
         "聘用协议","劳动协议","用人单位","甲方","乙方","试用期","合同期限","工作岗位","劳动报酬","身份证");
     private static final List<String> NOISE=List.of("增值税发票","发票代码","收银员","合计应付","运单号","快递单号","微信支付凭证","登机牌","菜单");
     public static final List<String> KEYS=List.of("name","gender","phone","idCardNumber","department","team","position",
-        "contractTitle","startsOn","endsOn","duties");
-    private static final List<String> LABELS=List.of("姓名","性别","手机号","身份证号","部门","组","岗位","合同标题","开始日","到期日","工作职责");
+        "contractTitle","startsOn","endsOn","signedOn","monthlySalary","duties");
+    private static final List<String> LABELS=List.of("姓名","性别","手机号","身份证号","部门","组","岗位","合同标题","开始日","到期日","签署日期","月薪（元）","工作职责");
     private static final Pattern DATE=Pattern.compile("([0-9〇零一二三四五六七八九]{4})[年./-]([0-9零一二三四五六七八九十]{1,3})[月./-]([0-9零一二三四五六七八九十]{1,3})日?");
     private static final Pattern TERM=Pattern.compile("(?:合同期限|聘用期限|固定期限|合同期)(?:为|:|共)?([0-9一二三四五六七八九十]{1,3})(年|个月)");
     private static String norm(String s){
@@ -41,10 +41,20 @@ public record ContractEvidence(Map<String,Object> fields,Map<String,String> quot
     }
     private static boolean grounded(String key,String value,String quote){
         if(key.equals("phone"))return quote.replace("-","").contains(value.replace("-",""));
-        if(key.equals("startsOn")||key.equals("endsOn")){
+        if(key.equals("startsOn")||key.equals("endsOn")||key.equals("signedOn")){
             var dates=DATE.matcher(quote);
             var expected=date(value);
             while(dates.find())if(expected!=null&&expected.equals(date(dates.group())))return true;
+            return false;
+        }
+        if(key.equals("monthlySalary")){
+            if(!java.util.regex.Pattern.compile("月薪|工资|薪酬|劳动报酬|基本工资|税前|薪资").matcher(quote).find())return false;
+            var numbers=java.util.regex.Pattern.compile("[0-9][0-9,，]*(?:\\.[0-9]{1,2})?").matcher(quote);
+            var expected=new java.math.BigDecimal(value);
+            while(numbers.find())try{
+                var actual=new java.math.BigDecimal(numbers.group().replace(",","").replace("，",""));
+                if(actual.compareTo(expected)==0)return true;
+            }catch(NumberFormatException ignored){}
             return false;
         }
         return quote.contains(value);
@@ -63,12 +73,20 @@ public record ContractEvidence(Map<String,Object> fields,Map<String,String> quot
             if(v.isEmpty()||quote.isBlank()||quote.length()>4500||!source.contains(norm(quote))||!grounded(key,v,norm(quote))){
                 result.warnings.add(label+"缺少原文依据，已留空");continue;
             }
+            if(List.of("startsOn","endsOn","signedOn").contains(key)){
+                var parsed=date(v);
+                if(parsed==null){result.warnings.add(label+"格式无效，已留空");continue;}
+                v=parsed.toString();
+            }
+            if(key.equals("monthlySalary"))try{v=EmployeeInput.salary(v);}
+            catch(ApiError e){result.warnings.add(label+"格式无效，已留空");continue;}
             result.quotes.put(key,quote);
             if(!(field.get("confidence") instanceof Number n)||n.doubleValue()<.85)result.warnings.add(label+"识别置信度低，请核对");
             result.fields.put(key,switch(key){
                 case "phone" -> v.replace("-","");
                 case "idCardNumber" -> v.toUpperCase(Locale.ROOT);
-                case "startsOn","endsOn" -> date(v).toString();
+                case "startsOn","endsOn","signedOn" -> v;
+                case "monthlySalary" -> v;
                 default -> value.strip();
             });
         }
@@ -95,6 +113,11 @@ public record ContractEvidence(Map<String,Object> fields,Map<String,String> quot
             }
             if(f.containsKey("endsOn")&&LocalDate.parse(f.get("endsOn").toString()).isBefore(start))
                 result.warnings.add("到期日早于开始日");
+        }
+        if(f.containsKey("signedOn")){
+            var signed=LocalDate.parse(f.get("signedOn").toString());
+            if(signed.isAfter(LocalDate.now(ZoneId.of("Asia/Shanghai"))))result.warnings.add("签署日期晚于今天");
+            if(f.containsKey("endsOn")&&signed.isAfter(LocalDate.parse(f.get("endsOn").toString())))result.warnings.add("签署日期晚于到期日");
         }
         return Optional.of(result);
     }

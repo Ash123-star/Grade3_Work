@@ -113,26 +113,30 @@ public class CustomerSharingService {
         var result=new LinkedHashMap<String,Object>();
         if(!founder)result.putAll(sharing.accessClock(a,id));
         var resources=access(a,id);
+        boolean assigned=founder||sharing.assigned(a,id);
         var editable=founder?Set.<String>of():sharing.editable(a,id);
         result.put("canEditProfile",founder);
         result.put("canAppendProgress",!"ARCHIVED".equals(customers.get(a,id).get("status"))&&CustomerFollowupRevision.allowed(sharing,a,id));
-        result.put("canReadLinkedTasks",founder||resources.contains("collection:tasks"));
-        result.put("canProposeEntry",founder||editable.contains("collection:entries"));
+        result.put("canReadLinkedTasks",founder||resources.contains("collection:tasks")||resources.stream().anyMatch(k->k.startsWith("task:")));
+        result.put("canProposeEntry",assigned);
         var profile=customers.get(a,id);
         result.put("expectedVersion",profile.get("version"));
-        result.put("customer",readAll?profile:CustomerSharing.project(profile,resources));
-        result.put("memberValueEnabled",founder||resources.contains("collection:memberSummary")||resources.contains("collection:memberHistory"));
+        var visibleCustomer=readAll?profile:CustomerSharing.project(profile,resources);
+        result.put("customer",visibleCustomer);
+        result.put("memberValueEnabled",founder||resources.contains("collection:memberSummary")||resources.contains("collection:memberHistory")
+            ||resources.stream().anyMatch(k->k.startsWith("memberHistoryBefore:")));
         result.putAll(memberValue.visibleFields(a,id,resources));
-        if(!founder)result.put("editableFields",editable.stream().filter(k->k.startsWith("field:")).map(k->k.substring(6))
-            .filter(k->CustomerProfileFields.COLUMNS.containsKey(k)||Set.of("name","email","phone","note","contacts").contains(k)).sorted().toList());
-        if(founder||resources.contains("collection:memberSummary")||resources.contains("collection:followup"))
+        if(!founder)result.put("editableFields",(assigned?CustomerSharing.EDITABLE_FIELDS:editable.stream()
+            .filter(k->k.startsWith("field:")).map(k->k.substring(6)).filter(CustomerSharing.EDITABLE_FIELDS::contains)
+            .collect(java.util.stream.Collectors.toSet())).stream().sorted().toList());
+        if(founder||assigned||resources.contains("collection:memberSummary"))
             result.put("memberPeriod",sharing.period(a,id));
         var entries=sharing.entries(a,id).stream().filter(r->readAll||resources.contains("collection:entries")||resources.contains("entry:"+r.get("id"))).toList();
         result.put("entries",entries);
-        result.put("editableEntryIds",entries.stream().filter(r->founder||editable.contains("collection:entries")||editable.contains("entry:"+r.get("id"))).map(r->r.get("id")).toList());
-        if(profile.get("contacts") instanceof List<?> contacts)
+        result.put("editableEntryIds",entries.stream().filter(r->founder||assigned||editable.contains("collection:entries")||editable.contains("entry:"+r.get("id"))).map(r->r.get("id")).toList());
+        if(visibleCustomer.get("contacts") instanceof List<?> contacts)
             result.put("editableContactIds",contacts.stream().filter(Map.class::isInstance).map(c->((Map<?,?>)c).get("id"))
-                .filter(cid->founder||editable.contains("field:contacts")||editable.contains("contact:"+cid)).toList());
+                .filter(cid->founder||assigned||editable.contains("field:contacts")||editable.contains("contact:"+cid)).toList());
         result.put("progress",visibleProgress(a,id,resources,ProgressFilter.ALL));
         result.put("pendingProgress",customers.pendingProgress(a,id));
         return result;
@@ -144,8 +148,8 @@ public class CustomerSharingService {
     }
     private List<Map<String,Object>> visibleProgress(Actor a,String id,Set<String> resources,ProgressFilter filter) {
         boolean all=CustomerSharing.canReadAll(a)||resources.contains("collection:progress");
-        boolean legacy=resources.contains("collection:followup");
-        return customers.progress(a,id,filter).stream().filter(r->all||legacy&&a.id().equals(r.get("actorId"))||resources.contains("progress:"+r.get("id"))).map(r->withFiles(a,r)).toList();
+        boolean own=sharing.assigned(a,id);
+        return customers.progress(a,id,filter).stream().filter(r->all||own&&a.id().equals(r.get("actorId"))||resources.contains("progress:"+r.get("id"))).map(r->withFiles(a,r)).toList();
     }
     private Map<String,Object> withFiles(Actor a,Map<String,Object> progress) {
         var result=new LinkedHashMap<>(progress);
@@ -202,7 +206,7 @@ public class CustomerSharingService {
     }
     private void validateResources(Actor a,String id,Set<String> resources,boolean collections){
         var valid=new HashSet<String>();
-        if(collections)valid.addAll(Set.of("collection:entries","collection:progress","collection:memberSummary","collection:memberHistory","collection:followup","collection:tasks"));
+        if(collections)valid.addAll(Set.of("collection:entries","collection:progress","collection:memberSummary","collection:memberHistory","collection:tasks"));
         CustomerSharing.FIELDS.forEach(f->valid.add("field:"+f));
         if(customers.get(a,id).get("contacts") instanceof List<?> contacts) for(Object c:contacts)
             if(c instanceof Map<?,?> contact)valid.add("contact:"+contact.get("id"));
@@ -216,8 +220,11 @@ public class CustomerSharingService {
     }
     @Transactional public Map<String,Object> share(Actor request,String id,Map<String,Object> body,String key){
         Actor a=actors.fresh(request);CustomerSharing.requireFounder(a);
-        Db.fields(body,"version","recipientId","resources","startsAt","endsAt","reason","delegable");
+        Db.fields(body,"version","recipientId","resources","startsAt","endsAt","reason","delegable","includeFuture");
         if(Boolean.TRUE.equals(body.get("delegable")))throw ApiError.bad("DELEGATION_DISABLED","已停用委派读取权限");
+        if(body.containsKey("includeFuture")&&!(body.get("includeFuture") instanceof Boolean))
+            throw ApiError.bad("INVALID_SHARE","是否允许查看后续更新必须为布尔值");
+        boolean includeFuture=Boolean.TRUE.equals(body.get("includeFuture"));
         int version=Db.version(body);String recipient=Db.required(body,"recipientId"),reason=Db.required(body,"reason");
         var resources=CustomerSharing.resources(body.get("resources"));
         if(resources.isEmpty()||reason.length()>500||body.containsKey("delegable")&&!(body.get("delegable") instanceof Boolean))
@@ -229,10 +236,10 @@ public class CustomerSharingService {
             if(!Objects.equals(version,current.get("version")))throw ApiError.conflict();
             sharing.recipient(a,recipient);validateResources(a,id,resources,true);
             String grant=Db.id();
-            sharing.insertWindow(a,id,recipient,grant,start,end,resources,false,reason);
+            sharing.insertWindow(a,id,recipient,grant,start,end,resources,false,reason,includeFuture);
             sharing.bump(a,id,version);customers.audit(a,"CUSTOMER_SHARED",id,null,body,reason);
             events.publishEvent(new CustomerRoutingChanged(a,id));
-            return Map.of("id",grant,"version",version+1);
+            return Map.of("id",grant,"version",version+1,"includeFuture",includeFuture);
         });
     }
     static java.time.OffsetDateTime instant(Map<String,Object> body,String key){

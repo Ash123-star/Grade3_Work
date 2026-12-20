@@ -15,7 +15,7 @@ public class CustomerTaskLinks {
     public Map<String,Object> detail(Actor a,String customer,String task) {
         var scope=TaskAccess.scope(a);var args=new ArrayList<Object>(scope.args());
         args.add(a.company());args.add(customer);args.add(a.id());args.add(customer);args.add(task);
-        var row=db.one("SELECT t.* FROM tasks t WHERE (("+scope.sql()+") OR (t.company_id=? AND EXISTS (SELECT 1 FROM effective_customer_grants g WHERE g.company_id=t.company_id AND g.customer_id=? AND g.recipient_id=? AND g.resource='collection:tasks'))) AND EXISTS (SELECT 1 FROM task_label_links x JOIN task_labels l ON l.id=x.label_id AND l.company_id=x.company_id WHERE x.task_id=t.id AND x.company_id=t.company_id AND l.customer_id=? AND l.status='ACTIVE' AND l.department_id IS NULL) AND t.id=?",args.toArray());
+        var row=db.one("SELECT t.* FROM tasks t WHERE (("+scope.sql()+") OR (t.company_id=? AND EXISTS (SELECT 1 FROM effective_customer_grants g WHERE g.company_id=t.company_id AND g.customer_id=? AND g.recipient_id=? AND (g.resource='collection:tasks' OR g.resource='task:'||t.id)))) AND EXISTS (SELECT 1 FROM task_label_links x JOIN task_labels l ON l.id=x.label_id AND l.company_id=x.company_id WHERE x.task_id=t.id AND x.company_id=t.company_id AND l.customer_id=? AND l.status='ACTIVE' AND l.department_id IS NULL) AND t.id=?",args.toArray());
         var result=cn.workpanel.module.task.dto.TaskView.of(db,row,cn.workpanel.module.task.dto.TaskTimeline.list(db,task));
         result.put("phase",row.get("phase"));result.put("readOnly",true);return result;
     }
@@ -25,7 +25,8 @@ public class CustomerTaskLinks {
         args.add(a.company());args.add(customer);args.add(a.id());args.add(customer);
         String from=" FROM tasks t WHERE (("+scope.sql()+"""
              ) OR (t.company_id=? AND EXISTS (SELECT 1 FROM effective_customer_grants g
-               WHERE g.company_id=t.company_id AND g.customer_id=? AND g.recipient_id=? AND g.resource='collection:tasks')))
+               WHERE g.company_id=t.company_id AND g.customer_id=? AND g.recipient_id=?
+                 AND (g.resource='collection:tasks' OR g.resource='task:'||t.id))))
 
              AND EXISTS (SELECT 1 FROM task_label_links link
                  JOIN task_labels l ON l.id=link.label_id AND l.company_id=link.company_id

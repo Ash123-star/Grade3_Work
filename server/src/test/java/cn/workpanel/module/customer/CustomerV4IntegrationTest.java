@@ -38,7 +38,7 @@ class CustomerV4IntegrationTest extends IntegrationTestSupport {
     }
     String share(String who,int version)throws Exception{
         return post(201,path+"/sharing",other,Map.of("version",version,"recipientId",who,"reason","负责跟进",
-            "startsAt",Instant.now().minusSeconds(20).toString(),"resources",List.of("collection:followup","field:name")),Db.id()).path("id").asText();
+            "startsAt",Instant.now().minusSeconds(20).toString(),"resources",List.of("field:name")),Db.id()).path("id").asText();
     }
     String submit(String who,String period,boolean scheduled)throws Exception{
         var body=new LinkedHashMap<String,Object>(Map.of("stage","回访","note","确认安排","followUpType","PHONE"));
@@ -64,6 +64,11 @@ class CustomerV4IntegrationTest extends IntegrationTestSupport {
         post(200,path+"/sharing/"+window+"/revoke",founder,Map.of("version",2,"reason","结束跟进"),Db.id());
         call(404,"GET",path,employee,null);
         assertEquals(0,call(200,"GET","/notifications?type=FOLLOWUP_DUE",employee,null).path("total").asInt());
+    }
+    @Test void legacyFollowupResourceIsRejectedForNewShares()throws Exception{
+        var error=post(400,path+"/sharing",other,Map.of("version",1,"recipientId",employee,"reason","旧权限兼容",
+            "startsAt",Instant.now().minusSeconds(20).toString(),"resources",List.of("collection:followup")),Db.id());
+        assertEquals("INVALID_RESOURCES",error.path("code").asText());
     }
     @Test void banquetIsConsumedOnceAndPlansArePersonal()throws Exception{
         db.update("UPDATE users SET account='crm-web' WHERE id=?",admin);
@@ -116,20 +121,21 @@ class CustomerV4IntegrationTest extends IntegrationTestSupport {
         assertEquals(1,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));
     }
     @Test void disabledCreatorRequiresExplicitSuccessorWithoutLosingTheRequest()throws Exception{
-        var request=post(202,path+"/access-requests",employee,Map.of("resources",List.of("field:name"),"reason","核对客户"),Db.id());
+        share(employee,1);
+        var request=post(202,path+"/access-requests",employee,Map.of("resources",List.of("field:phone"),"reason","核对客户"),Db.id());
         String review=request.path("reviewId").asText();
         db.update("UPDATE users SET status='DISABLED' WHERE id=?",founder);
-        call(403,"POST","/reviews/"+review+"/decision",other,Map.of("expectedVersion",1,"approve",true,"reason","尚未接任"));
+        call(403,"POST","/reviews/"+review+"/decision",other,Map.of("expectedVersion",2,"approve",true,"reason","尚未接任"));
         var transfer=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api"+path+"/review-founder"))
             .header("Authorization","Bearer "+tokens.get(other)).header("Idempotency-Key",Db.id()).header("Content-Type","application/json")
-            .PUT(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("version",1,"founderId",other,"reason","原创建人离职")))).build();
+            .PUT(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("version",2,"founderId",other,"reason","原创建人离职")))).build();
         var result=http.send(transfer,HttpResponse.BodyHandlers.ofString());assertEquals(200,result.statusCode(),result.body());
-        call(200,"POST","/reviews/"+review+"/decision",other,Map.of("expectedVersion",2,"approve",true,"reason","确认访问"));
+        call(200,"POST","/reviews/"+review+"/decision",other,Map.of("expectedVersion",3,"approve",true,"reason","确认访问"));
         var projection=call(200,"GET",path,employee,null);
-        assertFalse(projection.path("canAppendProgress").asBoolean());
-        assertFalse(projection.path("customer").has("phone"));
+        assertTrue(projection.path("canAppendProgress").asBoolean());
+        assertTrue(projection.path("customer").has("phone"));
         assertEquals(founder,db.one("SELECT created_by FROM customers WHERE id=?",customer).get("created_by"));
-        call(403,"PUT",path,other,Map.of("version",3,"kind","INDIVIDUAL","name","测试客户","status","ARCHIVED"));
+        call(403,"PUT",path,other,Map.of("version",4,"kind","INDIVIDUAL","name","测试客户","status","ARCHIVED"));
     }
     @Test void twoApproversCompeteForTheSamePeriod() throws Exception {
         share(employee,1);share(colleague,2);
@@ -198,6 +204,33 @@ class CustomerV4IntegrationTest extends IntegrationTestSupport {
         call(403,"GET",url,founder,null);call(400,"GET",url+"?offset=-1",admin,null);
         call(404,"GET",root+"/"+Db.id()+"/periods",admin,null);
     }
+    @Test void redemptionHistoryIsPagedOrderedAndCompanyScoped() throws Exception {
+        db.update("UPDATE users SET account='crm-web' WHERE id=?",admin);
+        db.update("UPDATE sessions SET web_admin=true WHERE user_id=?",admin);
+        String period=Db.id(),recent=Db.id(),older=Db.id();
+        db.update("""
+            INSERT INTO customer_member_periods(id,company_id,customer_id,member_no,starts_on,ends_on,source_ref,allowance,paid,redeemed,remaining)
+            VALUES (?,?,?,'REDEEM-001',current_date-20,current_date+10,?,10000,10000,2345.67,7654.33)
+            """,period,company,customer,Db.id());
+        db.update("""
+            INSERT INTO customer_member_redemptions(id,company_id,customer_id,period_id,redeemed_on,amount,order_no)
+            VALUES (?,?,?,?,current_date-2,1000.25,'ORD-RECENT'),
+                   (?,?,?,?,current_date-5,1345.42,'ORD-OLDER')
+            """,recent,company,customer,period,older,company,customer,period);
+        var page=call(200,"GET","/customer-operations/members/"+customer+"/redemptions?limit=1",admin,null);
+        assertEquals(2,page.path("total").asInt());assertEquals(1,page.path("items").size());
+        var first=page.at("/items/0");
+        assertEquals(recent,first.path("id").asText());assertEquals(period,first.path("periodId").asText());
+        assertEquals("REDEEM-001",first.path("memberNo").asText());assertEquals("ORD-RECENT",first.path("orderNo").asText());
+        assertEquals("1000.25",first.path("amount").asText());assertTrue(first.path("redeemedOn").asText().matches("\\d{4}-\\d{2}-\\d{2}"));
+        var second=call(200,"GET","/customer-operations/members/"+customer+"/redemptions?offset=1&limit=1",admin,null).at("/items/0");
+        assertEquals("ORD-OLDER",second.path("orderNo").asText());assertEquals("1345.42",second.path("amount").asText());
+        call(403,"GET","/customer-operations/members/"+customer+"/redemptions",employee,null);
+        call(404,"GET","/customer-operations/members/"+Db.id()+"/redemptions",admin,null);
+        call(400,"GET","/customer-operations/members/"+customer+"/redemptions?limit=0",admin,null);
+        String empty=call(201,"POST","/customers",founder,Map.of("kind","INDIVIDUAL","name","无兑现客户")).path("id").asText();
+        assertEquals(0,call(200,"GET","/customer-operations/members/"+empty+"/redemptions",admin,null).path("total").asInt());
+    }
     @Test void rejectedAndLateReportsNeverDebitTheRenewedPeriod() throws Exception {
         share(employee,1);
         String first=Db.id(),next=Db.id();
@@ -218,5 +251,77 @@ class CustomerV4IntegrationTest extends IntegrationTestSupport {
         decide(submit(employee,next,false),200,founder);
         assertEquals(1,db.count("SELECT count(*) FROM customer_member_periods WHERE id=? AND used_at IS NULL AND remaining=120",first));
         assertEquals(1,db.count("SELECT count(*) FROM customer_member_periods WHERE id=? AND used_at IS NOT NULL AND remaining=150",next));
+    }
+    @Test void futureVisibilityControlsProgressTasksAndMemberHistory() throws Exception {
+        String label=call(200,"POST","/task-labels",founder,Map.of(
+            "category","客户关联"+Db.id().substring(0,6),"name","关联任务"+Db.id().substring(0,6),"color","#123456")).path("id").asText();
+        call(200,"PUT",path+"/task-labels/"+label,founder,Map.of("bound",true,"version",1));
+        String oldTask=linkedTask(label);
+        String periodBefore=Db.id(),periodAfter=Db.id();
+        db.update("""
+            INSERT INTO customer_member_periods(id,company_id,customer_id,member_no,starts_on,ends_on,source_ref,allowance,paid,redeemed,remaining)
+            VALUES (?,?,?,?,current_date-30,current_date-20,?,10000,10000,1000,9000)
+            """,periodBefore,company,customer,"FUT-"+periodBefore.substring(0,8),Db.id());
+        String preProgress=post(201,path+"/progress",founder,
+            Map.of("stage","初次沟通","note","分享前记录","followUpType","PHONE"),Db.id()).path("id").asText();
+        int version=call(200,"GET",path,founder,null).path("expectedVersion").asInt();
+        String window=post(201,path+"/sharing",other,Map.of("version",version,"recipientId",employee,
+            "startsAt",Instant.now().minusSeconds(30).toString(),"reason","边界验证",
+            "resources",List.of("collection:progress","collection:tasks","collection:memberHistory")),Db.id()).path("id").asText();
+        db.update("UPDATE tasks SET created_at=(SELECT created_at-interval '1 minute' FROM customer_share_windows WHERE id=?) WHERE id=?",window,oldTask);
+        db.update("UPDATE task_label_links SET created_at=(SELECT created_at-interval '1 minute' FROM customer_share_windows WHERE id=?) WHERE task_id=?",window,oldTask);
+        db.update("UPDATE customer_member_periods SET created_at=(SELECT created_at-interval '1 minute' FROM customer_share_windows WHERE id=?) WHERE id=?",window,periodBefore);
+        String newTask=linkedTask(label);
+        db.update("""
+            INSERT INTO customer_member_periods(id,company_id,customer_id,member_no,starts_on,ends_on,source_ref,allowance,paid,redeemed,remaining)
+            VALUES (?,?,?,?,current_date-10,current_date+10,?,10000,10000,2000,8000)
+            """,periodAfter,company,customer,"FUT-"+periodAfter.substring(0,8),Db.id());
+        db.update("UPDATE tasks SET created_at=(SELECT created_at+interval '1 minute' FROM customer_share_windows WHERE id=?) WHERE id=?",window,newTask);
+        db.update("UPDATE task_label_links SET created_at=(SELECT created_at+interval '1 minute' FROM customer_share_windows WHERE id=?) WHERE task_id=?",window,newTask);
+        db.update("UPDATE customer_member_periods SET created_at=(SELECT created_at+interval '1 minute' FROM customer_share_windows WHERE id=?) WHERE id=?",window,periodAfter);
+        String postProgress=post(201,path+"/progress",founder,
+            Map.of("stage","后续沟通","note","分享后新增","followUpType","PHONE"),Db.id()).path("id").asText();
+        var snapshot=call(200,"GET",path,employee,null);
+        Set<String> progress=new HashSet<>();
+        snapshot.path("progress").forEach(x->progress.add(x.path("id").asText()));
+        assertTrue(progress.contains(preProgress));assertFalse(progress.contains(postProgress));
+        assertEquals(1,snapshot.path("memberHistory").size());
+        assertEquals(periodBefore,snapshot.at("/memberHistory/0/id").asText());
+        var tasks=call(200,"GET",path+"/tasks",employee,null);
+        assertEquals(1,tasks.path("total").asInt());assertEquals(oldTask,tasks.at("/items/0/id").asText());
+        call(200,"GET",path+"/tasks/"+oldTask,employee,null);
+        call(404,"GET",path+"/tasks/"+newTask,employee,null);
+        String review=post(202,path+"/progress",employee,
+            Map.of("stage","员工回访","note","本人新增","followUpType","PHONE"),Db.id()).path("reviewId").asText();
+        decide(review,200,founder);
+        var afterOwn=call(200,"GET",path,employee,null);
+        assertEquals(2,afterOwn.path("progress").size());
+        assertEquals(employee,afterOwn.at("/progress/0/actorId").asText());
+        Set<String> ownProgress=new HashSet<>();
+        afterOwn.path("progress").forEach(x->ownProgress.add(x.path("id").asText()));
+        assertTrue(ownProgress.contains(preProgress));assertFalse(ownProgress.contains(postProgress));
+        int futureVersion=call(200,"GET",path,founder,null).path("expectedVersion").asInt();
+        post(201,path+"/sharing",other,Map.of("version",futureVersion,"recipientId",colleague,
+            "startsAt",Instant.now().minusSeconds(30).toString(),"reason","持续可见","includeFuture",true,
+            "resources",List.of("collection:progress","collection:tasks","collection:memberHistory")),Db.id());
+        linkedTask(label);
+        var future=call(200,"GET",path,colleague,null);
+        assertEquals(3,future.path("progress").size());
+        assertEquals(2,future.path("memberHistory").size());
+        assertEquals(3,call(200,"GET",path+"/tasks",colleague,null).path("total").asInt());
+        assertEquals(1,call(200,"GET",path+"/tasks",employee,null).path("total").asInt());
+        int latestVersion=call(200,"GET",path,founder,null).path("expectedVersion").asInt();
+        String latest=post(201,path+"/sharing",other,Map.of("version",latestVersion,"recipientId",employee,
+            "startsAt",Instant.now().minusSeconds(30).toString(),"reason","最新会员快照",
+            "resources",List.of("collection:memberHistory")),Db.id()).path("id").asText();
+        db.update("UPDATE customer_share_windows SET created_at=(SELECT created_at+interval '1 minute' FROM customer_member_periods WHERE id=?) WHERE id=?",periodAfter,latest);
+        assertEquals(2,call(200,"GET",path,employee,null).path("memberHistory").size());
+    }
+    private String linkedTask(String label){
+        String task=Db.id();
+        db.update("INSERT INTO tasks(id,company_id,owner_id,issuer_id,title,deadline,body) VALUES (?,?,?,?,?,now(),'{}')",
+            task,company,founder,admin,"客户任务-"+task.substring(0,6));
+        db.update("INSERT INTO task_label_links(company_id,task_id,label_id) VALUES (?,?,?)",company,task,label);
+        return task;
     }
 }

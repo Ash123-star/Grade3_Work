@@ -4,6 +4,7 @@ import cn.workpanel.core.*;
 import cn.workpanel.module.aiwork.infrastructure.ParserProcess;
 import cn.workpanel.module.attachment.application.BinaryFiles;
 import cn.workpanel.module.organization.domain.EmployeeConflict;
+import cn.workpanel.module.organization.domain.EmployeeInput;
 import cn.workpanel.module.organization.domain.ContractDates;
 import cn.workpanel.module.organization.infrastructure.ContractIntakeRepository;
 import cn.workpanel.module.organization.infrastructure.ContractIntakeRepository.Original;
@@ -13,6 +14,7 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import java.time.LocalDate;
 
 @Service
 public class ContractIntakeService {
@@ -134,8 +136,9 @@ public class ContractIntakeService {
     }
     private Map<String,Object> save(Actor a,String batch,String id,Map<String,Object> input){
         Db.fields(input,"itemId","version","matchAction","employee","employeeId","employeeVersion",
-            "duties","dutiesVersion","contractTitle","startsOn","endsOn","signedOn","signedConfirmed","proofType","manualReason","identityConfirmed");
-        ContractDates.signed(input,ContractDates.date(input,"endsOn"));
+            "duties","dutiesVersion","contractTitle","startsOn","endsOn","signedOn","signedConfirmed","proofType","manualReason","identityConfirmed","monthlySalary");
+        if(input.containsKey("signedOn"))
+            throw ApiError.bad("SIGNED_DATE_AUTO_ONLY","合同签署日期以封面识别结果为准，无需手动填写");
         String proof=Db.str(input,"proofType");
         boolean founder="FOUNDER_APPOINTMENT".equals(proof);
         if(!founder && input.containsKey("proofType") && !"EMPLOYMENT_CONTRACT".equals(proof))
@@ -150,6 +153,11 @@ public class ContractIntakeService {
             repo.reviewManually(a,batch,id,Db.version(input),reason);
         }
         var item=repo.valid(a,batch,id,Db.version(input));
+        // 先核验原件未被归档或成为待签稿，避免创建员工后才发现重复再整体回滚。
+        hr.assertAvailableOriginal(a,Db.str(item,"attachment_id"));
+        Map<String,Object> extracted=item.get("extracted_fields") instanceof Map<?,?> fields?db.read(fields):Map.of();
+        LocalDate signedOn=resolveSignedOn(extracted);
+        String monthlySalary=resolveSalary(input,extracted);
         String action=Db.required(input,"matchAction");
         String employee;
         if("ATTACH_EXISTING".equals(action)){
@@ -159,25 +167,87 @@ public class ContractIntakeService {
             repo.verifyRole(a,employee,founder);
             repo.attach(a,employee,Db.version(Collections.singletonMap("version",input.get("employeeVersion"))));
         }else if("CREATE_NEW".equals(action)&&input.get("employee") instanceof Map<?,?> user){
-            if(item.get("matched_employee_id")!=null&&!Boolean.TRUE.equals(input.get("identityConfirmed")))
-                throw ApiError.bad("IDENTITY_REQUIRED","已匹配到员工，请核实是否确为不同人员");
+            ensureCanCreateNew(a,item,extracted,user,input);
             var fields=db.read(user);
             if(Db.required(fields,"password").length()<12)throw ApiError.bad("INVALID_PASSWORD","初始密码至少 12 位");
-            employee=Db.str(admin.create(a,fields,founder),"id");
+            try{employee=Db.str(admin.create(a,fields,founder),"id");}
+            catch(EmployeeConflict conflict){throw translateConflict(conflict);}
         }else throw ApiError.bad("INVALID_ACTION","请选择新建或关联已有员工");
         if(input.containsKey("duties")){
             var duties=Db.required(input,"duties");
             int version=Db.version(Collections.singletonMap("version",input.get("dutiesVersion")));
             hr.duties(a,employee,Map.of("duties",duties,"version",version));
         }
-        var contract=Map.<String,Object>of("employeeId",employee,"version",0,"title",Db.required(input,"contractTitle"),
-            "startsOn",Db.required(input,"startsOn"),"endsOn",Db.required(input,"endsOn"),"attachmentId",item.get("attachment_id"),
-            "signedOn",input.get("signedOn"),"signedConfirmed",true);
+        var contract=new LinkedHashMap<String,Object>();
+        contract.put("employeeId",employee);contract.put("version",0);contract.put("title",Db.required(input,"contractTitle"));
+        contract.put("startsOn",Db.required(input,"startsOn"));contract.put("endsOn",Db.required(input,"endsOn"));
+        contract.put("attachmentId",item.get("attachment_id"));contract.put("signedOn",signedOn.toString());
+        contract.put("signedConfirmed",true);if(monthlySalary!=null)contract.put("monthlySalary",monthlySalary);
         var archived=hr.archiveIntake(a,id,contract);
         String contractId=Db.str(archived,"id");
         repo.committed(a,id,employee,contractId,contract);
         db.audit(a,"CONTRACT_PROOF_VERIFIED",contractId,null,Map.of("manual",manual,"itemId",id,
             "proofType",founder?"FOUNDER_APPOINTMENT":"EMPLOYMENT_CONTRACT"),"核对签署材料和归属");
         return Map.of("itemId",id,"employeeId",employee,"contractId",contractId);
+    }
+
+    private LocalDate resolveSignedOn(Map<String,Object> extracted){
+        Object raw=extracted.get("signedOn");
+        if(raw==null||raw.toString().isBlank())
+            throw ApiError.bad("SIGNED_DATE_NOT_FOUND","合同封面未识别到签署日期，请核对原件或重新上传清晰的合同封面");
+        String value=raw.toString().strip();
+        if(!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
+            throw ApiError.bad("SIGNED_DATE_INVALID","合同签署日期格式无效，请核对封面日期");
+        try{return LocalDate.parse(value);}
+        catch(java.time.DateTimeException e){throw ApiError.bad("SIGNED_DATE_INVALID","合同签署日期无效，请核对封面日期");}
+    }
+
+    private String resolveSalary(Map<String,Object> input,Map<String,Object> extracted){
+        Object raw=input.get("monthlySalary");
+        if(raw==null||raw.toString().isBlank())raw=extracted.get("monthlySalary");
+        if(raw==null||raw.toString().isBlank())return null;
+        return EmployeeInput.salary(raw);
+    }
+
+    private void ensureCanCreateNew(Actor a,Map<String,Object> item,Map<String,Object> extracted,
+                                    Map<?,?> user,Map<String,Object> input){
+        if(item.get("matched_employee_id")!=null){
+            String matched=Db.str(item,"matched_employee_id");
+            String name=Objects.toString(extracted.get("matchedName"),"该员工");
+            if(!"ACTIVE".equals(repo.employeeStatus(a,matched)))
+                throw new ApiError(409,"EMPLOYEE_INACTIVE","合同匹配到的员工“"+name+"”已停用，请先核实员工状态，不能新建重复员工");
+            if("phone".equals(Db.str(extracted,"matchField")))
+                throw new ApiError(409,"PHONE_MATCHED","合同手机号已匹配员工“"+name+"”，请选择关联已有员工，不能重复新建");
+            throw new ApiError(409,"ID_CARD_MATCHED","合同身份证号已匹配员工“"+name+"”，请选择关联已有员工，不能重复新建");
+        }
+        var fields=db.read(user);
+        String card=Db.str(fields,"idCardNumber"),phone=Db.str(fields,"phone"),
+            account=Db.str(fields,"account"),name=Db.str(fields,"name");
+        var matches=repo.userMatches(a,card,phone,account,name);
+        String cardId=Db.str(matches,"card_id"),phoneId=Db.str(matches,"phone_id");
+        if(!cardId.isBlank()){
+            if(!"ACTIVE".equals(repo.employeeStatus(a,cardId)))
+                throw new ApiError(409,"EMPLOYEE_INACTIVE","身份证号匹配到的员工已停用，请先核实员工状态，不能新建重复员工");
+            throw new ApiError(409,"ID_CARD_MATCHED","身份证号已关联员工“"+Db.str(matches,"card_name")+"”，请选择关联已有员工，不能重复新建");
+        }
+        if(!phoneId.isBlank()){
+            if(!"ACTIVE".equals(repo.employeeStatus(a,phoneId)))
+                throw new ApiError(409,"EMPLOYEE_INACTIVE","手机号匹配到的员工已停用，请先核实员工状态，不能新建重复员工");
+            throw new ApiError(409,"PHONE_MATCHED","手机号已关联员工“"+Db.str(matches,"phone_name")+"”，请选择关联已有员工，不能重复新建");
+        }
+        if(!Db.str(matches,"account_id").isBlank())
+            throw new ApiError(409,"ACCOUNT_TAKEN","登录账号已被使用，请更换账号");
+        if(((Number)matches.get("same_name")).longValue()>0&&!Boolean.TRUE.equals(input.get("identityConfirmed")))
+            throw new ApiError(409,"SAME_NAME_ONLY","存在同名员工，请核对身份；确认不是同一人后再新建");
+    }
+
+    private static ApiError translateConflict(EmployeeConflict conflict){
+        if(conflict.fieldErrors.containsKey("idCardNumber"))
+            return new ApiError(409,"ID_CARD_MATCHED","身份证号已关联员工，请选择关联已有员工，不能重复新建");
+        if(conflict.fieldErrors.containsKey("phone"))
+            return new ApiError(409,"PHONE_MATCHED","手机号已关联员工，请选择关联已有员工，不能重复新建");
+        if(conflict.fieldErrors.containsKey("account"))
+            return new ApiError(409,"ACCOUNT_TAKEN","登录账号已被使用，请更换账号");
+        return conflict;
     }
 }

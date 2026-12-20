@@ -1,60 +1,10 @@
 part of 'crm_live_workspace.dart';
 
-class _Discovery extends StatefulWidget {
-  const _Discovery(this.scope);
-  final _Scope scope;
-
-  @override
-  State<_Discovery> createState() => _DiscoveryState();
-}
-
-class _DiscoveryState extends State<_Discovery> {
-  String search = '';
-
-  Future<void> apply(CrmRow row) async {
-    final receipt = await widget.scope.open<CrmRow>(
-      context,
-      _AccessApplication(
-        widget.scope,
-        crmValue(row, 'id'),
-        crmValue(row, 'name'),
-      ),
-    );
-    if (!mounted || receipt == null) return;
-    showAppNotice(
-      context,
-      receipt['reviewerConfigured'] == true ? '读取申请已提交' : '读取申请已提交，等待配置审核人',
-      NoticeTone.success,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => CrmFrame(
-    title: '申请访问客户',
-    subtitle: '客户名称目录',
-    back: () => Navigator.pop(context),
-    body: Column(
-      children: [
-        _Search('查找客户名称 *', (v) => setState(() => search = v.trim())),
-        if (search.isEmpty)
-          crmHint('输入客户名称后搜索，仅显示可申请的名称。')
-        else
-          _Paged(
-            query: search,
-            load: (cursor) => widget.scope.api.discover(cursor, search),
-            empty: '未找到客户',
-            row: (row) =>
-                _tile(crmValue(row, 'name'), '申请访问', () => apply(row)),
-          ),
-      ],
-    ),
-  );
-}
-
 class _AccessApplication extends StatefulWidget {
-  const _AccessApplication(this.scope, this.id, this.name);
+  const _AccessApplication(this.scope, this.id, this.name, this.visible);
   final _Scope scope;
   final String id, name;
+  final Set<String> visible;
 
   @override
   State<_AccessApplication> createState() => _AccessApplicationState();
@@ -67,6 +17,17 @@ class _AccessApplicationState extends State<_AccessApplication> {
   DateTime? end;
   bool busy = false;
   String? error;
+
+  Map<String, String> get requestable => {
+    for (final e in _shareFields.entries)
+      if (!widget.visible.contains(e.key)) 'field:${e.key}': e.value,
+  };
+  Map<String, String> get allFields => {
+    for (final e in _shareFields.entries) 'field:${e.key}': e.value,
+  };
+  Set<String> get visibleResources => {
+    for (final key in widget.visible) 'field:$key',
+  };
 
   Future<void> submit() async {
     if (busy || resources.isEmpty || reason.trim().isEmpty) return;
@@ -95,26 +56,31 @@ class _AccessApplicationState extends State<_AccessApplication> {
 
   @override
   Widget build(BuildContext context) => CrmFrame(
-    title: '申请读取资料',
+    title: '申请更多字段',
     subtitle: widget.name,
     back: () => Navigator.pop(context),
     dock: CrmButton(
-      '提交读取申请',
+      '提交查看申请',
       busy || resources.isEmpty || reason.trim().isEmpty ? null : submit,
       primary: true,
     ),
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        crmSection('读取范围'),
+        crmSection('客户字段模板'),
+        crmSmall(
+          '已可见 ${widget.visible.length} 项 · 可申请 ${requestable.length} 项',
+        ),
+        const SizedBox(height: 10),
+        if (requestable.isEmpty) ...[
+          crmHint('当前客户字段均已可见'),
+          const SizedBox(height: 10),
+        ],
         PaperTree(
-          _fieldTree({
-            ..._shareCollections,
-            for (final e in _shareFields.entries) 'field:${e.key}': e.value,
-          }),
+          _fieldTree(allFields, visible: visibleResources),
           resources,
           expanded,
-          update: busy
+          update: busy || requestable.isEmpty
               ? null
               : (v) => setState(() {
                   resources

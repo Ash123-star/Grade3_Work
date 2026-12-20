@@ -16,7 +16,11 @@ import java.util.*;
 /** 附件接口。文件存储在后端受控存储中，下载始终重新执行对象授权。 */
 public class AttachmentController {
     final cn.workpanel.module.attachment.application.AttachmentApplicationService service;
-    public AttachmentController(cn.workpanel.module.attachment.application.AttachmentApplicationService service) { this.service=service; }
+    final cn.workpanel.module.attachment.application.AttachmentPreviewService previews;
+    public AttachmentController(cn.workpanel.module.attachment.application.AttachmentApplicationService service,
+                                cn.workpanel.module.attachment.application.AttachmentPreviewService previews) {
+        this.service=service;this.previews=previews;
+    }
     /** 上传私有附件。v1登录接口；file为1字节至10MB，purpose可省略或AI_WORK。
      * AI用途校验签名/扩展名，400超限或用途无效、415不支持/伪装格式；深度解析错误在检查结果返回。
      * 上传每次产生新ID，不改变业务对象、不承诺请求幂等；后续办事命令使用幂等键。
@@ -29,5 +33,10 @@ public class AttachmentController {
         if(!Boolean.TRUE.equals(r.getAttribute("webAdmin"))) service.requireNonContract(id);
         var f=service.read(Actor.current(r),id);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM).header("X-Content-Type-Options","nosniff").header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(Db.str(f,"filename"),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body((byte[])f.get("data"));
+    }
+    /** 应用内只读预览。复用附件读取权限和撤权校验；图片/PDF 返回渲染页，Word/Excel 返回有界结构，不改变文件内容。 */
+    @GetMapping("/{id}/preview") public Map<String,Object> preview(HttpServletRequest r,@PathVariable String id) {
+        if(!Boolean.TRUE.equals(r.getAttribute("webAdmin"))) service.requireNonContract(id);
+        return previews.preview(Actor.current(r),id);
     }
 }

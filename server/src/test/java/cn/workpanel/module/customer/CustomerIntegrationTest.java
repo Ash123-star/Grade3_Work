@@ -138,8 +138,8 @@ class CustomerIntegrationTest {
         assertEquals(0,call(400,"GET","/customers?tier=VIP","employee",null,null).path("total").asInt());
         assertEquals(1,call(200,"GET","/customers?search=Private&limit=1","employee",null,null).path("total").asInt());
         call(403,"PUT",path,"employee",Map.of("version",2,"wechat","new-wx"),null);
-        for(String field:List.of("phone","status"))
-            call(403,"POST",changes,"employee",profileRequest(2,Map.of(field,"unapproved")),"reject-"+field);
+        call(400,"POST",changes,"employee",profileRequest(2,Map.of("phone","unapproved")),"reject-phone");
+        call(403,"POST",changes,"employee",profileRequest(2,Map.of("status","unapproved")),"reject-status");
         var body=profileRequest(2,Map.of("wechat","new-wx"));
         var receipt=call(202,"POST",changes,"employee",body,"review-submit");
         assertEquals(receipt,call(202,"POST",changes,"employee",body,"review-submit"));
@@ -180,14 +180,15 @@ class CustomerIntegrationTest {
         grantOtherReader(created.path("id").asText(),individualGrant?"contact:"+firstId:"field:contacts");
         call(200,"PUT",path+"/grants/"+uid("employee"),"admin",Map.of("version",1,
             "resources",List.of("field:name",individualGrant?"contact:"+firstId:"field:contacts")),null);
-        assertFalse(call(200,"GET",path,"colleague",null,null).path("customer").has("name"));
+        var colleagueView=call(200,"GET",path,"colleague",null,null);
+        assertEquals("Review contacts",colleagueView.at("/customer/name").asText());
+        assertEquals(individualGrant?1:2,colleagueView.path("customer").path("contacts").size());
+        if(individualGrant)assertFalse(colleagueView.toString().contains("private@example.test"));
         var changed=new LinkedHashMap<>(first);
         changed.put("id",firstId);
         changed.put("role","Director");
         var unchanged=new LinkedHashMap<>(second);
         unchanged.put("id",secondId);
-        if(individualGrant)call(403,"POST",path+"/change-requests","employee",
-            profileRequest(2,Map.of("contacts",List.of(Map.of("id",secondId,"role","Director")))),"hidden-contact");
         if(individualGrant)call(400,"POST",path+"/change-requests","employee",
             profileRequest(2,Map.of("contacts",List.of(Map.of("id",firstId,"isPrimary",true)))),"two-primary-contacts");
         var request=profileRequest(2,Map.of("contacts",individualGrant?List.of(Map.of("id",firstId,"role","Director")):List.of(changed,unchanged)));
@@ -228,9 +229,12 @@ class CustomerIntegrationTest {
         assertTrue(error.toString().contains("VERSION_CONFLICT"));
         assertEquals("SUPERSEDED",call(200,"POST","/reviews/"+stale+"/withdraw-customer","employee",Map.of(),null).path("status").asText());
         var body=Map.of("changeType","ENTRY_CREATE","expectedVersion",3,"reason","补充偏好","changes",Map.of("title","沟通偏好","content","上午联络"));
-        call(403,"POST",changes,"employee",body,"entry-without-permission");
+        var earlier=call(202,"POST",changes,"employee",body,"entry-before-share");
+        call(200,"POST","/reviews/"+earlier.path("reviewId").asText()+"/decision","admin",
+            Map.of("approve",false,"expectedVersion",3,"reason","请先开通条目授权"),null);
         call(201,"POST",path+"/sharing","admin",Map.of("recipientId",uid("employee"),"version",3,"reason","资料补充",
-            "startsAt",Instant.now().minusSeconds(30).toString(),"resources",List.of("collection:entries")),"entry-share");
+            "startsAt",Instant.now().minusSeconds(30).toString(),"resources",List.of("collection:entries"),
+            "includeFuture",true),"entry-share");
         String review=call(202,"POST",changes,"employee",Map.of("changeType","ENTRY_CREATE","expectedVersion",4,"reason","补充偏好","changes",body.get("changes")),"review-entry").path("reviewId").asText();
         call(403,"POST","/reviews/"+review+"/decision","colleague",Map.of("approve",true,"expectedVersion",4),null);
         call(200,"POST","/reviews/"+review+"/decision","admin",Map.of("approve",true,"expectedVersion",4),null);
@@ -243,7 +247,7 @@ class CustomerIntegrationTest {
         db.update("INSERT INTO customer_entry_grants(company_id,customer_id,recipient_id,resource,granted_by) VALUES (?,?,?,?,?)",company,id,uid("colleague"),scope,uid("admin"));
         // A colleague may read the same field but cannot decide another employee’s request.
     }
-    @Test void readRequestRequiresFounderAndNeverGrantsWrites()throws Exception{
+    @Test void assignedEmployeeRequestsMoreFieldsAndCanProposeChanges()throws Exception{
         String id=create().path("id").asText(),path="/customers/"+id,access=path+"/access-requests";
         var now=OffsetDateTime.now(ZoneOffset.UTC);
         call(404,"PUT",path+"/service-team","admin",Map.of(),"access-team");
@@ -252,10 +256,15 @@ class CustomerIntegrationTest {
         assertEquals("DELEGATION_DISABLED",call(400,"POST",path+"/sharing","admin",grant,"delegate-phone").path("code").asText());
         var direct=new LinkedHashMap<String,Object>(grant);direct.remove("delegable");
         call(201,"POST",path+"/sharing","admin",direct,"direct-phone");
+        call(201,"POST",path+"/sharing","admin",Map.of("version",2,"recipientId",uid("employee"),
+            "startsAt",now.minusMinutes(1).toString(),"endsAt",now.plusDays(3).toString(),
+            "resources",List.of("field:email"),"reason","负责对接"),"direct-employee");
         var body=Map.of("resources",List.of("field:phone"),"endsAt",now.plusDays(1).toString(),"reason","回访电话");
         call(400,"POST",access,"employee",Map.of("resources",List.of(),"reason","联系"),"empty-scope");
         call(400,"POST",access,"employee",Map.of("resources",List.of("field:phone"),"reason",""),"empty-purpose");
         call(400,"POST",access,"employee",Map.of("resources",List.of("contact:unknown"),"reason","联系"),"invalid-contact");
+        assertEquals("ALREADY_AUTHORIZED",call(400,"POST",access,"employee",
+            Map.of("resources",List.of("field:email"),"reason","已可见"),"already-visible").path("code").asText());
         call(403,"POST",access,"pending",body,"pending-account");
         var receipt=call(202,"POST",access,"employee",body,"request-phone");
         assertEquals(receipt,call(202,"POST",access,"employee",body,"request-phone"));
@@ -265,39 +274,83 @@ class CustomerIntegrationTest {
         assertEquals(uid("admin"),pending.path("reviewer_id").asText());
         assertEquals(json.valueToTree(List.of("field:phone")),pending.path("candidate").path("requestedResources"));
         assertFalse(pending.toString().contains("13800000000"));
-        var decision=Map.of("approve",true,"expectedVersion",2);
+        var decision=Map.of("approve",true,"expectedVersion",3);
         call(403,"POST",rp+"/decision","employee",decision,null);
         call(403,"POST",rp+"/decision","colleague",decision,null);
         call(200,"POST",rp+"/decision","admin",decision,null);
         var detail=call(200,"GET",path,"employee",null,null);
         assertFalse(detail.path("canEditProfile").asBoolean(true));
         assertTrue(call(200,"GET",path,"admin",null,null).path("canEditProfile").asBoolean());
-        assertFalse(detail.path("canAppendProgress").asBoolean(true));
-        assertFalse(detail.path("canProposeEntry").asBoolean(true));
-        assertTrue(detail.path("customer").has("phone"));assertFalse(detail.path("customer").has("email"));
+        assertTrue(detail.path("canAppendProgress").asBoolean());
+        assertTrue(detail.path("canProposeEntry").asBoolean());
+        assertTrue(detail.path("customer").has("phone"));assertTrue(detail.path("customer").has("email"));
         assertFalse(detail.path("nextAccessChangeAt").isNull());
-        call(403,"POST",path+"/progress","employee",Map.of("stage","回访"),"cannot-write");
-        call(403,"PUT",path,"employee",Map.of("phone","13912345678","version",3),null);
-        call(202,"POST",path+"/change-requests","employee",profileRequest(3,Map.of("phone","13912345678")),"propose-edit");
+        call(202,"POST",path+"/progress","employee",Map.of("stage","回访","note","已联系","followUpType","PHONE"),"follow-ok");
+        call(403,"PUT",path,"employee",Map.of("phone","13912345678","version",4),null);
+        call(202,"POST",path+"/change-requests","employee",profileRequest(4,Map.of("phone","13912345678")),"propose-edit");
         assertEquals("13800000000",call(200,"GET",path,"admin",null,null).at("/customer/phone").asText());
-        var longRequest=call(202,"POST",access,"employee",Map.of("resources",List.of("field:phone"),"reason","长期回访"),"request-forever");
+        var longRequest=call(202,"POST",access,"employee",Map.of("resources",List.of("field:wechat"),"reason","长期回访"),"request-forever");
         assertEquals(uid("admin"),call(200,"GET","/reviews/"+longRequest.path("reviewId").asText(),"employee",null,null).path("reviewer_id").asText());
-        db.update("UPDATE customer_share_windows SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' WHERE customer_id=? AND source_request IS NOT NULL",id);
+        db.update("UPDATE customer_share_windows SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' WHERE customer_id=?",id);
         call(404,"GET",path,"employee",null,null);
         assertEquals(0,call(200,"GET","/customers","employee",null,null).path("total").asInt());
-        assertEquals(1,call(200,"GET","/customers/discovery?search=%E5%BC%A0","employee",null,null).path("total").asInt());
+        assertEquals(0,call(200,"GET","/customers/discovery?search=%E5%BC%A0","employee",null,null).path("total").asInt());
     }
-    @Test void discoveryIsNameOnlyAndNeverListsEverything()throws Exception{
+    @Test void discoveryOnlyReturnsAssignedCustomersByName()throws Exception{
         String id=create().path("id").asText();
         call(400,"GET","/customers/discovery","employee",null,null);
         call(403,"GET","/customers/discovery?search=a","actualAdmin",null,null);
+        assertEquals(0,call(200,"GET","/customers/discovery?search=%E5%BC%A0","employee",null,null).path("total").asInt());
+        assertEquals(0,call(200,"GET","/customers","employee",null,null).path("total").asInt());
+        call(404,"GET","/customers/"+id,"employee",null,null);
+        call(201,"POST","/customers/"+id+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),
+            "startsAt",Instant.now().minusSeconds(30).toString(),"resources",List.of("field:phone"),"reason","对接客户"),"discovery-share");
         var page=call(200,"GET","/customers/discovery?search=%E5%BC%A0","employee",null,null);
         assertEquals(1,page.path("total").asInt());
         assertEquals(json.valueToTree(Map.of("id",id,"name","张三")),page.path("items").get(0));
         for(String term:List.of("13800000000","mall-1","%25","_"))
             assertEquals(0,call(200,"GET","/customers/discovery?search="+term,"employee",null,null).path("total").asInt());
         call(403,"GET","/customers/discovery","pending",null,null);
-        call(404,"GET","/customers/"+id,"employee",null,null);
+        assertEquals(1,call(200,"GET","/customers","employee",null,null).path("total").asInt());
+    }
+    @Test void assignedEmployeeCanProposeHiddenProfileChangeWithoutLeakingBeforeValue()throws Exception{
+        String id=create().path("id").asText(),path="/customers/"+id,changes=path+"/change-requests";
+        var now=OffsetDateTime.now(ZoneOffset.UTC);
+        call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),
+            "startsAt",now.minusSeconds(30).toString(),"resources",List.of("field:wechat"),"reason","负责对接"),"proposal-share");
+        var detail=call(200,"GET",path,"employee",null,null);
+        assertFalse(detail.path("customer").has("phone"));
+        var editable=new ArrayList<String>();detail.path("editableFields").forEach(n->editable.add(n.asText()));
+        assertTrue(editable.containsAll(Set.of("name","phone","email","contacts")));
+        assertTrue(detail.path("canAppendProgress").asBoolean());
+        assertTrue(detail.path("canProposeEntry").asBoolean());
+        int version=detail.path("expectedVersion").asInt();
+        var receipt=call(202,"POST",changes,"employee",profileRequest(version,Map.of("phone","13912345678")),"proposal-hidden-phone");
+        String review=receipt.path("reviewId").asText();
+        var own=call(200,"GET","/reviews/"+review,"employee",null,null);
+        assertEquals("13912345678",own.at("/candidate/changes/phone").asText());
+        assertFalse(own.at("/before_value/changes").has("phone"));
+        var founderView=call(200,"GET","/reviews/"+review,"admin",null,null);
+        assertEquals("13800000000",founderView.at("/before_value/changes/phone").asText());
+        call(200,"POST","/reviews/"+review+"/decision","admin",Map.of("approve",true,"expectedVersion",version),null);
+        assertEquals("13912345678",call(200,"GET",path,"admin",null,null).at("/customer/phone").asText());
+    }
+    @Test void shareIncludesOnlyRecordsPresentAtGrantUnlessFutureVisibilityEnabled()throws Exception{
+        String id=create().path("id").asText(),path="/customers/"+id;
+        call(201,"POST",path+"/entries","admin",Map.of("title","已存在","content","分享前","version",0),null);
+        var now=OffsetDateTime.now(ZoneOffset.UTC);
+        call(201,"POST",path+"/sharing","admin",Map.of("version",2,"recipientId",uid("employee"),
+            "startsAt",now.minusSeconds(30).toString(),"resources",List.of("collection:entries"),"reason","查看资料"),"snapshot-share");
+        call(201,"POST",path+"/entries","admin",Map.of("title","后续新增","content","分享后","version",0),null);
+        var snapshot=call(200,"GET",path,"employee",null,null);
+        assertEquals(1,snapshot.path("entries").size());
+        assertEquals("已存在",snapshot.at("/entries/0/title").asText());
+        call(201,"POST",path+"/sharing","admin",Map.of("version",4,"recipientId",uid("colleague"),
+            "startsAt",now.minusSeconds(30).toString(),"resources",List.of("collection:entries"),
+            "includeFuture",true,"reason","持续查看资料"),"future-share");
+        call(201,"POST",path+"/entries","admin",Map.of("title","持续新增","content","授权后新增","version",0),null);
+        var future=call(200,"GET",path,"colleague",null,null);
+        assertEquals(3,future.path("entries").size());
     }
     private static Map<String,Object> profileRequest(int version,Map<String,Object> fields) {
         return Map.of("changeType","PROFILE","expectedVersion",version,"reason","客户确认更新","changes",fields);
@@ -417,7 +470,7 @@ class CustomerIntegrationTest {
         String customer=create().path("id").asText(),path="/customers/"+customer;
         call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),
             "startsAt",OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1).toString(),
-            "resources",List.of("field:name","collection:progress","collection:followup"),"reason","C02跟进验收"),"c02-sharing");
+            "resources",List.of("field:name","collection:progress"),"reason","C02跟进验收"),"c02-sharing");
         var image=new java.awt.image.BufferedImage(2,2,java.awt.image.BufferedImage.TYPE_INT_RGB);
         image.setRGB(0,0,0xFFFF00);var png=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(image,"png",png);
         String boundary="c02-"+Db.id();var multipart=new java.io.ByteArrayOutputStream();
@@ -520,7 +573,7 @@ class CustomerIntegrationTest {
     }
     @Test void attachmentSubmissionIsAtomicAndDownloadsFollowCurrentProgressVisibility() throws Exception {
         String customer=create().path("id").asText(),path="/customers/"+customer;
-        String window=call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),"startsAt",Instant.now().minusSeconds(60).toString(),"resources",List.of("collection:followup"),"reason","验证跟进"),"file-share").path("id").asText();
+        String window=call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),"startsAt",Instant.now().minusSeconds(60).toString(),"resources",List.of("field:name"),"reason","验证跟进"),"file-share").path("id").asText();
         String file=upload("employee"),otherFile=upload("colleague"),foreignFile=upload("otherAdmin");
         call(403,"POST",path+"/progress","employee",Map.of("stage","Contact","note","核对附件","followUpType","OTHER","attachmentIds",List.of(otherFile)),"bad-owner");
         call(404,"POST",path+"/progress","employee",Map.of("stage","Contact","note","核对附件","followUpType","OTHER","attachmentIds",List.of(foreignFile)),"bad-company");
@@ -535,9 +588,13 @@ class CustomerIntegrationTest {
         assertEquals(1,db.count("SELECT count(*) FROM customer_progress_attachments WHERE company_id=?",company));
         call(409,"POST",path+"/progress","employee",body,"reuse");
         assertEquals("Customer followup evidence",send("GET","/attachments/"+file,"employee",null,null).body());
+        var preview=call(200,"GET","/attachments/"+file+"/preview","employee",null,null);
+        assertTrue(preview.path("previewAvailable").asBoolean());assertEquals("TEXT",preview.path("kind").asText());
+        assertEquals("Customer followup evidence",preview.path("text").asText().strip());
         assertEquals(200,send("GET","/attachments/"+file,"admin",null,null).statusCode());
         assertEquals(404,send("GET","/attachments/"+file,"actualAdmin",null,null).statusCode());
         assertEquals(404,send("GET","/attachments/"+file,"otherAdmin",null,null).statusCode());
+        assertEquals(404,send("GET","/attachments/"+file+"/preview","otherAdmin",null,null).statusCode());
         call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",2,"resources",List.of("field:name")),null);
         assertEquals(404,send("GET","/attachments/"+file,"colleague",null,null).statusCode());
         call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",3,"resources",List.of("progress:"+progress.path("id").asText())),null);
@@ -545,6 +602,7 @@ class CustomerIntegrationTest {
         assertEquals(file,call(200,"GET",path+"/progress","colleague",null,null).get(0).path("attachments").get(0).path("id").asText());
         call(200,"POST",path+"/sharing/"+window+"/revoke","admin",Map.of("version",4,"reason","停止跟进"),"file-revoke");
         assertEquals(404,send("GET","/attachments/"+file,"employee",null,null).statusCode());
+        assertEquals(404,send("GET","/attachments/"+file+"/preview","employee",null,null).statusCode());
         call(404,"POST",path+"/progress","employee",body,"with-file");
         call(404,"PUT","/profiles/me","employee",Map.of("version",1,"avatarAttachmentId",file),null);
         call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",5,"resources",List.of("field:name")),null);
@@ -594,7 +652,9 @@ class CustomerIntegrationTest {
         call(200,"PUT",path+"/grants/"+uid("employee"),"admin",share,null);
         call(409,"PUT",path+"/grants/"+uid("employee"),"admin",share,null);
         var detail=call(200,"GET",path,"employee",null,null);
-        assertEquals(Set.of("id","name"),json.convertValue(detail.path("customer"),Map.class).keySet());
+        assertTrue(detail.path("customer").has("name"));assertTrue(detail.path("customer").has("kind"));
+        assertTrue(detail.path("customer").has("status"));assertTrue(detail.path("customer").has("ownerName"));
+        assertTrue(detail.toString().contains(uid("employee")));
         assertFalse(detail.has("membership"));assertFalse(detail.has("benefits"));
         assertEquals(1,detail.path("entries").size());
         assertEquals(0,call(200,"GET","/customers?search=13800000000","employee",null,null).path("total").asInt());
@@ -604,7 +664,9 @@ class CustomerIntegrationTest {
         call(403,"GET",path+"/grants","employee",null,null);
         call(201,"POST",path+"/entries","secondFounder",Map.of("title","住址","content","未分享地址","version",0),null);
         assertEquals(1,call(200,"GET",path,"employee",null,null).path("entries").size());
-        call(403,"POST",path+"/progress","employee",Map.of("stage","接待","note","已接待","followUpType","VISIT"),"follow");
+        var follow=call(202,"POST",path+"/progress","employee",Map.of("stage","接待","note","已接待","followUpType","VISIT"),"follow");
+        call(200,"POST","/reviews/"+follow.path("reviewId").asText()+"/decision","admin",
+            Map.of("approve",false,"expectedVersion",0,"reason","验证共享员工可提交跟进"),null);
         call(200,"PUT",path+"/grants/"+uid("colleague"),"admin",Map.of("version",4,"resources",List.of("field:name")),null);
         assertEquals(0,call(200,"GET",path+"/progress","colleague",null,null).size());
         call(400,"PUT",path+"/grants/"+uid("pending"),"admin",Map.of("version",5,"resources",List.of("field:name")),null);
@@ -644,7 +706,7 @@ class CustomerIntegrationTest {
         call(400,"POST","/customers","admin",draft,null);
         String path="/customers/"+create().path("id").asText();
         var window=call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),
-            "startsAt",Instant.now().minusSeconds(30).toString(),"resources",List.of("collection:followup"),"reason","负责接待"),"owner");
+            "startsAt",Instant.now().minusSeconds(30).toString(),"resources",List.of("field:name"),"reason","负责接待"),"owner");
         assertTrue(call(200,"GET",path,"employee",null,null).path("canAppendProgress").asBoolean());
         assertEquals(1,call(200,"GET","/customers?ownerId="+uid("employee"),"admin",null,null).path("total").asInt());
         call(200,"POST",path+"/sharing/"+window.path("id").asText()+"/revoke","admin",Map.of("version",2,"reason","结束接待"),"end-owner");

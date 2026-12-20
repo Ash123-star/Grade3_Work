@@ -191,10 +191,67 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
  }
 
  @Test void allReminderNodesAndNoOtherDays() throws Exception {
-  for(int days:new int[]{30,7,0,1,31}) {
+  for(int days:new int[]{60,30,7,0,1,31,61}) {
    var b=command(attachment(admin));b.put("endsOn",LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(days).toString());String id=call(200,"POST","/hr/contracts",admin,b).get("id").asText();
-   reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company);assertEquals(Set.of(30,7,0).contains(days)?1:0,db.count("SELECT count(*) FROM outbox_events WHERE object_id=?",id));
+   reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company);assertEquals(Set.of(60,30).contains(days)?1:0,db.count("SELECT count(*) FROM outbox_events WHERE object_id=?",id));
+  }
+  messages.deliverNow();
+  var list=call(200,"GET","/hr/reminders",admin,null);
+  assertEquals(2,list.size());
+  var sixty=java.util.stream.StreamSupport.stream(list.spliterator(),false).filter(r->r.path("days").asInt()==60).findFirst().orElseThrow();
+  var thirty=java.util.stream.StreamSupport.stream(list.spliterator(),false).filter(r->r.path("days").asInt()==30).findFirst().orElseThrow();
+  assertEquals("SOON",sixty.path("level").asText());assertEquals(60,sixty.path("remainingDays").asInt());
+  assertEquals("URGENT",thirty.path("level").asText());assertEquals(30,thirty.path("remainingDays").asInt());
+  LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));
+  var expiring=call(200,"GET","/hr/contracts?filter=EXPIRING&limit=100",admin,null);
+  assertEquals(6,expiring.path("total").asInt());
+  for(var row:expiring.path("items")){
+   long days=java.time.temporal.ChronoUnit.DAYS.between(today,LocalDate.parse(row.path("ends_on").asText()));
+   assertEquals((int)days,row.path("remainingDays").asInt());
+   assertEquals(days<=30?"URGENT":"SOON",row.path("expiryLevel").asText());
   }
   var b=command(attachment(admin));b.put("startsOn","0000-01-01");call(400,"POST","/hr/contracts",admin,b);
+ }
+
+ @Test void manualReminderRunDeliversBothNodesImmediatelyWithoutDuplicates() throws Exception {
+  LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));
+  var sixty=command(attachment(admin));sixty.put("endsOn",today.plusDays(60).toString());call(200,"POST","/hr/contracts",admin,sixty);
+  var thirty=command(attachment(admin));thirty.put("endsOn",today.plusDays(30).toString());call(200,"POST","/hr/contracts",admin,thirty);
+  var first=call(200,"POST","/hr/reminders/run",admin,null);
+  assertEquals(2,first.path("queued").asInt());
+  var reminders=call(200,"GET","/hr/reminders",admin,null);
+  assertEquals(2,reminders.size());
+  assertEquals(Set.of(60,30),Set.of(reminders.get(0).path("days").asInt(),reminders.get(1).path("days").asInt()));
+  assertEquals(2,db.count("SELECT count(*) FROM notifications WHERE company_id=? AND recipient_id=? AND type='CONTRACT_EXPIRY'",company,admin));
+  var second=call(200,"POST","/hr/reminders/run",admin,null);
+  assertEquals(0,second.path("queued").asInt());
+  assertEquals(2,call(200,"GET","/hr/reminders",admin,null).size());
+  assertEquals(2,db.count("SELECT count(*) FROM notifications WHERE company_id=? AND recipient_id=? AND type='CONTRACT_EXPIRY'",company,admin));
+ }
+
+ @Test void salaryVersionFollowsContractAndProfileEdits() throws Exception {
+  var b=command(attachment(admin));b.put("monthlySalary","8000");
+  var created=call(200,"POST","/hr/contracts",admin,b);
+  assertEquals("8000.00",created.path("monthlySalary").asText());
+  assertEquals("8000.00",call(200,"GET","/hr/contracts?employeeId="+employee+"&limit=1",admin,null).at("/items/0/monthlySalary").asText());
+  var archive=call(200,"GET","/admin/console/employees/"+employee+"/archive",admin,null);
+  assertEquals("8000.00",archive.path("salary").asText());assertEquals(1,archive.path("salaryVersion").asInt());
+  for(String invalid:List.of("abc","-1","1.234"))call(400,"PUT","/hr/employees/"+employee+"/salary",admin,Map.of("version",1,"monthlySalary",invalid));
+  var manual=call(200,"PUT","/hr/employees/"+employee+"/salary",admin,Map.of("version",1,"monthlySalary","9000.50"));
+  assertEquals("9000.50",manual.path("monthlySalary").asText());assertEquals(2,manual.path("version").asInt());
+  call(409,"PUT","/hr/employees/"+employee+"/salary",admin,Map.of("version",1,"monthlySalary","9100"));
+  String contractId=created.path("id").asText();
+  var revise=new HashMap<>(b);revise.put("version",1);revise.put("title","修订劳动合同");revise.put("monthlySalary","9500.25");
+  revise.put("attachmentId",attachment(admin));
+  var revised=call(200,"PUT","/hr/contracts/"+contractId,admin,revise);
+  assertEquals("9500.25",revised.path("monthlySalary").asText());
+  assertEquals("9500.25",call(200,"GET","/hr/contracts?employeeId="+employee+"&limit=1",admin,null).at("/items/0/monthlySalary").asText());
+  archive=call(200,"GET","/admin/console/employees/"+employee+"/archive",admin,null);
+  assertEquals("9500.25",archive.path("salary").asText());assertEquals(3,archive.path("salaryVersion").asInt());
+  revise.put("version",2);revise.remove("monthlySalary");revise.put("attachmentId",attachment(admin));
+  call(200,"PUT","/hr/contracts/"+contractId,admin,revise);
+  archive=call(200,"GET","/admin/console/employees/"+employee+"/archive",admin,null);
+  assertEquals("9500.25",archive.path("salary").asText());assertEquals(3,archive.path("salaryVersion").asInt());
+  assertEquals(3,db.count("SELECT count(*) FROM employee_salary_versions WHERE company_id=? AND employee_id=?",company,employee));
  }
 }

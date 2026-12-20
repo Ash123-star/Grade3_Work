@@ -6,6 +6,8 @@ import { Card } from '../shell/ui/card';
 import { Button } from '../shell/ui/button';
 import { Badge } from '../shell/ui/badge';
 import { Textarea } from '../shell/ui/textarea';
+import { Input } from '../shell/ui/input';
+import WorkDialog from '../shell/ui/WorkDialog.vue';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../shell/ui/tabs';
 import { FileText, PenLine, ChevronRight, Download, Printer } from 'lucide-vue-next';
 import ContractReader from './ContractReader.vue';
@@ -33,6 +35,17 @@ const duties = ref(''),
   reader = ref(''),
   tab = ref('profile'),
   notice = ref('');
+const salaryOpen = ref(false),
+  salaryInput = ref(''),
+  salaryError = ref('');
+const salary = computed(() => (data.value?.salary == null ? '' : String(data.value.salary)));
+const salaryDisplay = computed(() => {
+  if (!salary.value) return '未录入';
+  const value = Number(salary.value);
+  return Number.isFinite(value)
+    ? value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : salary.value;
+});
 type Draft = { employee_id: string; version: number; fields: Record<string, string> };
 const draft = ref<Draft | null>(null),
   latest = ref<Draft | null>(null);
@@ -81,6 +94,53 @@ function save() {
     notice.value = '工作职责已保存';
   });
 }
+function openSalary() {
+  salaryInput.value = salary.value;
+  salaryError.value = '';
+  salaryOpen.value = true;
+}
+function closeSalary() {
+  if (!busy.value) salaryOpen.value = false;
+}
+async function saveSalary() {
+  if (busy.value) return;
+  const raw = salaryInput.value.trim();
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(raw)) {
+    salaryError.value = '请输入 0 至 999999999.99 元，最多保留两位小数';
+    return;
+  }
+  busy.value = true;
+  error.value = notice.value = salaryError.value = '';
+  try {
+    await call(`/hr/employees/${id}/salary`, {
+      monthlySalary: raw,
+      version: data.value?.salaryVersion ?? 0,
+    });
+    await load();
+    salaryOpen.value = false;
+    notice.value = '月薪已更新';
+  } catch (e) {
+    if (e instanceof RequestError && e.status === 409) {
+      salaryError.value = '薪资记录已更新，请核对最新月薪后重试';
+      try {
+        await load();
+      } catch {
+        /* 档案刷新失败时保留当前弹窗与错误提示。 */
+      }
+    } else if (e instanceof RequestError && [401, 403, 404].includes(e.status)) {
+      data.value = undefined;
+      draft.value = latest.value = null;
+      reader.value = '';
+      salaryOpen.value = false;
+      if (e.status !== 404) emit('denied', '档案访问权限已失效');
+      error.value = e.message;
+    } else {
+      salaryError.value = e instanceof Error ? e.message : '保存失败，请重试';
+    }
+  } finally {
+    busy.value = false;
+  }
+}
 function exportDoc(print: boolean, isDraft = false) {
   void run(async () => {
     const r = await call(`/admin/console/employees/${id}/archive`),
@@ -117,7 +177,7 @@ function exportDoc(print: boolean, isDraft = false) {
     const doc = saved
       ? contractDocument(saved)
       : profileDocument(
-          { ...p, department: { name: p.department }, team: { name: p.team_name } },
+          { ...p, department: { name: p.department }, team: { name: p.team_name }, salary: r.salary },
           { ...p, duties: r.duties },
         );
     if (print) {
@@ -202,6 +262,18 @@ onBeforeUnmount(() => {
                 <dd>{{ v ?? '未录入' }}</dd>
               </div>
             </dl>
+            <div class="salary-panel">
+              <div>
+                <span>月薪（元）</span>
+                <strong>{{ salaryDisplay }}</strong>
+              </div>
+              <Button
+                variant="outline"
+                :disabled="busy || person.status === 'PENDING'"
+                @click="openSalary"
+                ><PenLine />编辑薪资</Button
+              >
+            </div>
             <div class="hr-actions">
               <Button variant="outline" @click="exportDoc(false)"><Download />下载基本信息表</Button
               ><Button variant="outline" @click="exportDoc(true)"><Printer />打印</Button>
@@ -290,4 +362,14 @@ onBeforeUnmount(() => {
         @close="reader = ''"
         @denied="emit('denied', $event)" /></template
   ></RecordPane>
+  <WorkDialog v-if="salaryOpen" title="编辑月薪" :busy="busy" @close="closeSalary">
+    <form class="salary-form" @submit.prevent="saveSalary">
+      <label>月薪（元）<Input v-model.trim="salaryInput" inputmode="decimal" maxlength="12" /></label>
+      <p v-if="salaryError" role="alert">{{ salaryError }}</p>
+      <div class="form-actions">
+        <Button type="button" variant="outline" :disabled="busy" @click="closeSalary">取消</Button>
+        <Button class="primary" :disabled="busy">保存月薪</Button>
+      </div>
+    </form>
+  </WorkDialog>
 </template>

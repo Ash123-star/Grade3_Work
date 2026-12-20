@@ -31,6 +31,17 @@ class CustomerDraftTest {
         var longName=body();longName.put("name","x".repeat(201));assertThrows(ApiError.class,()->CustomerDraft.parse(longName,false));
         var longNote=body();longNote.put("note","x".repeat(2001));assertThrows(ApiError.class,()->CustomerDraft.parse(longNote,false));
     }
+    @Test void rejectsDigitsInNamesAndMalformedPhones() {
+        var badName=body();badName.put("name","张三2");
+        assertEquals("INVALID_CUSTOMER_NAME",assertThrows(ApiError.class,()->CustomerDraft.parse(badName,false)).code);
+        var badPhone=body();badPhone.put("phone","13800138001aaa");
+        assertEquals("INVALID_CUSTOMER_FIELD",assertThrows(ApiError.class,()->CustomerDraft.parse(badPhone,false)).code);
+        var badContact=body();badContact.put("kind","ENTERPRISE");
+        badContact.put("contacts",List.of(Map.of("name","联系人2")));
+        assertEquals("INVALID_CONTACT_NAME",assertThrows(ApiError.class,()->CustomerDraft.parse(badContact,false)).code);
+        var valid=body();valid.put("phone","021-60001006");
+        assertEquals("021-60001006",CustomerDraft.parse(valid,false).phone());
+    }
     @Test void updateRequiresPositiveVersionAndStatus() {
         var b=body();b.put("version",1);b.put("status","ARCHIVED");
         assertEquals(1,CustomerDraft.parse(b,true).version());

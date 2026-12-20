@@ -249,7 +249,7 @@ public class ContractDraftService {
         String pdfId=contracts.verifySignedFiles(actor,employee,signedAttachment,null);
         String contractId = Db.id();
         hr.createSignedContract(actor, contractId, employee, Db.str(draft, "title"),
-            dateOrNull(draft.get("starts_on")), dateOrNull(draft.get("ends_on")), signedAttachment, signedOn);
+            dateOrNull(draft.get("starts_on")), dateOrNull(draft.get("ends_on")), signedAttachment, signedOn, null);
         hr.replaceRecipients(contractId, Set.of(actor.id()));
         var contract = hr.contract(actor, contractId, false);
         contract.put("recipients", hr.recipients(contractId));

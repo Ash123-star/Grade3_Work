@@ -69,4 +69,18 @@ public class CustomerOperationsRepository {
             """+from+" ORDER BY c.name,c.id LIMIT ? OFFSET ?",a.company(),search,search,limit,offset);
         return Map.of("items",rows,"total",db.count("SELECT count(*)"+from,a.company(),search,search));
     }
+
+    public Map<String,Object> redemptions(Actor a,String customer,int offset,int limit){
+        db.one("SELECT id FROM customers WHERE company_id=? AND id=?",a.company(),customer);
+        String from="""
+             FROM customer_member_redemptions r
+             JOIN customer_member_periods p ON p.company_id=r.company_id AND p.id=r.period_id
+             WHERE r.company_id=? AND r.customer_id=?
+            """;
+        var items=db.rows("""
+            SELECT r.id,r.period_id AS "periodId",p.member_no AS "memberNo",
+              to_char(r.redeemed_on,'YYYY-MM-DD') AS "redeemedOn",r.amount::text AS amount,r.order_no AS "orderNo"
+            """+from+" ORDER BY r.redeemed_on DESC,r.id DESC LIMIT ? OFFSET ?",a.company(),customer,limit,offset);
+        return Map.of("items",items,"total",db.count("SELECT count(*)"+from,a.company(),customer));
+    }
 }

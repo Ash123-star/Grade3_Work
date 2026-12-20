@@ -6,6 +6,7 @@ import cn.workpanel.module.memory.infrastructure.*;
 
 import cn.workpanel.*;
 import cn.workpanel.module.organization.domain.ContractDates;
+import cn.workpanel.module.organization.domain.EmployeeInput;
 import cn.workpanel.module.organization.infrastructure.HrRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +52,21 @@ public class HrService {
         repo.audit(actor, "EMPLOYEE_DUTIES_UPDATED", id, Map.of("version", version + 1), "工作职责");
     }
 
+    /** 手工维护员工月薪；合同归档同步与手工编辑共用同一版本记录。 */
+    @Transactional
+    public Map<String,Object> salary(Actor request,String id,Map<String,Object> body) {
+        Actor actor = access.require(request);
+        Db.fields(body, "monthlySalary", "version");
+        int version = Db.version(body);
+        String salary = EmployeeInput.salary(body.get("monthlySalary"));
+        for (String person : new TreeSet<>(List.of(actor.id(), id))) repo.lockEmployee(actor.company(), person, false);
+        access.require(actor);
+        var saved = repo.saveSalary(actor.company(), id, salary, version, actor.id());
+        if (saved.isEmpty()) throw ApiError.conflict();
+        repo.audit(actor, "EMPLOYEE_SALARY_UPDATED", id, saved, "员工个人资料薪资");
+        return saved;
+    }
+
     @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> list(Actor request,String employee,String search,String filter,int cursor,int limit){
         Actor actor=access.require(request);
@@ -81,6 +97,7 @@ public class HrService {
     private Map<String, Object> detail(Actor actor, String id) {
         var contract = repo.contract(actor, id, false);
         contract.put("recipients", repo.recipients(id));
+        if (contract.get("monthly_salary") != null) contract.put("monthlySalary", contract.get("monthly_salary").toString());
         return contract;
     }
 
@@ -127,9 +144,13 @@ public class HrService {
         return Db.str(converted,"id");
     }
 
+    void assertAvailableOriginal(Actor actor,String attachment){
+        repo.assertAvailableOriginal(actor,attachment);
+    }
+
     private Map<String,Object> save(Actor request,String id,Map<String,Object> body,String item) {
         Actor actor = access.require(request);
-        Db.fields(body, "employeeId", "title", "startsOn", "endsOn", "attachmentId", "recipients", "version", "signedOn", "signedConfirmed");
+        Db.fields(body, "employeeId", "title", "startsOn", "endsOn", "attachmentId", "recipients", "version", "signedOn", "signedConfirmed", "monthlySalary");
         int version = Db.version(body);
         String employee = Db.required(body, "employeeId");
         String title = Db.required(body, "title");
@@ -140,6 +161,9 @@ public class HrService {
         if (end.isBefore(start)) throw ApiError.bad("INVALID_CONTRACT_DATE", "到期日不能早于开始日");
 
         var signedOn = ContractDates.signed(body,end);
+        String monthlySalary = null;
+        if (body.get("monthlySalary") != null && !body.get("monthlySalary").toString().isBlank())
+            monthlySalary = EmployeeInput.salary(body.get("monthlySalary"));
         var recipients = Set.of(actor.id());
         if (body.containsKey("recipients") && !List.of(actor.id()).equals(body.get("recipients")))
             throw ApiError.bad("INVALID_RECIPIENTS", "合同提醒仅发送至本公司管理账号");
@@ -155,7 +179,7 @@ public class HrService {
             id = Db.id();
             if(item!=null) repo.requireIntake(actor,item,attachment);
             pdfId=verifySignedFiles(actor,employee,attachment,item);
-            repo.createSignedContract(actor,id,employee,title,start,end,attachment,signedOn);
+            repo.createSignedContract(actor,id,employee,title,start,end,attachment,signedOn,monthlySalary);
         } else {
             var old = repo.contract(actor, id, true);
             if ("TERMINATED".equals(old.get("status")))
@@ -165,9 +189,11 @@ public class HrService {
                 throw ApiError.bad("INVALID_EMPLOYEE","合同不能改归其他员工");
             if(old.get("signed_on")!=null && signedOn.isBefore(java.time.LocalDate.parse(old.get("signed_on").toString())))
                 throw ApiError.bad("INVALID_CONTRACT_DATE","新签署日不能早于上一版");
+            if(monthlySalary==null && old.get("monthly_salary")!=null) monthlySalary=old.get("monthly_salary").toString();
             pdfId=verifySignedFiles(actor,employee,attachment,null);
-            Db.conflict(repo.updateContract(actor,id,employee,title,start,end,version,attachment,signedOn));
+            Db.conflict(repo.updateContract(actor,id,employee,title,start,end,version,attachment,signedOn,monthlySalary));
         }
+        if (monthlySalary != null) repo.syncSalary(actor,employee,monthlySalary,item!=null?"合同入职归档":"合同归档/修订");
         repo.replaceRecipients(id, recipients);
         var saved = detail(actor, id);
         if(pdfId!=null)saved.put("pdfId",pdfId);

@@ -24,8 +24,9 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
         String type=Db.required(command,"changeType");
         if(type.equals("PARTICIPATION_UPDATE"))throw ApiError.notFound();
         if(!Set.of("PROFILE","ENTRY_UPDATE","ENTRY_CREATE").contains(type))throw ApiError.bad("INVALID_CHANGE","无效的修改类型");
+        boolean assigned=sharing.assigned(applicant,id);
         Set<String> grants=sharing.editable(applicant,id);
-        if(grants.isEmpty())throw forbiddenField();
+        if(!assigned&&grants.isEmpty())throw forbiddenField();
         var profile=customers.get(applicant,id);
         if(!"ACTIVE".equals(profile.get("status")))throw new ApiError(409,"CUSTOMER_ARCHIVED","客户已归档");
         int customerVersion=(int)profile.get("version");
@@ -46,12 +47,12 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
                 // The stored scope fixes the meaning of a pending change even if a grant changes.
                 if(command.get("reviewResources") instanceof List<?> scope){
                     if(scope.contains("field:contacts")&&!whole)throw forbiddenField();
-                    if(!scope.contains("field:contacts"))touched=authorizedContacts(profile,changes,grants);
-                }else if(!whole)touched=authorizedContacts(profile,changes,grants);
+                    if(!scope.contains("field:contacts"))touched=authorizedContacts(profile,changes,grants,assigned);
+                }else if(!whole)touched=authorizedContacts(profile,changes,grants,assigned);
             }
             if(changes.containsKey("sourceOther")&&!changes.containsKey("source"))throw ApiError.bad("INVALID_FIELD","请同时提交来源");
             for(String key:changes.keySet())if(!(CustomerProfileFields.COLUMNS.containsKey(key)||Set.of("name","phone","email","note","contacts").contains(key))||
-                !(grants.contains("field:"+(key.equals("sourceOther")?"source":key))||("contacts".equals(key)&&touched!=null)))throw forbiddenField();
+                !(assigned||grants.contains("field:"+(key.equals("sourceOther")?"source":key))||("contacts".equals(key)&&touched!=null)))throw forbiddenField();
             var input=new HashMap<>(changes);input.put("kind",profile.get("kind"));input.put("version",version);if(!input.containsKey("name"))input.put("name",profile.get("name"));
             if(touched!=null&&changes.containsKey("contacts"))input.put("contacts",mergedContacts(profile,changes));
             var draft=CustomerDraft.parse(input,true);
@@ -62,7 +63,7 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
                 yield v;
             }default->draft.profile().get(k);});
         }else{
-            if(type.equals("ENTRY_CREATE")&&!grants.contains("collection:entries"))throw forbiddenField();
+            if(type.equals("ENTRY_CREATE")&&!assigned&&!grants.contains("collection:entries"))throw forbiddenField();
             Db.fields(changes,"title","content");
             if(type.equals("ENTRY_CREATE")){original=Map.of();Db.required(changes,"title");Db.required(changes,"content");}
             changes.replaceAll((k,v)->{String text=Db.required(changes,k);if(text.length()>(k.equals("title")?100:4000))throw ApiError.bad("INVALID_ENTRY","条目过长");return text;});
@@ -85,16 +86,16 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
         envelope.put("reviewResources",List.copyOf(scope));
         return new Revision(before,envelope,original,customerVersion);
     }
-    static ApiError forbiddenField(){return new ApiError(403,"UNAUTHORIZED_CUSTOMER_FIELD","只能修改已授权字段或条目");}
+    static ApiError forbiddenField(){return new ApiError(403,"UNAUTHORIZED_CUSTOMER_FIELD","只能申请修改客户资料字段、联系人或可见条目");}
 
     /** A contact-specific grant permits patching identified contacts, never replacing the collection. */
-    private static List<Map<String,Object>> authorizedContacts(Map<String,Object> profile,Map<String,Object> changes,Set<String> grants){
+    private static List<Map<String,Object>> authorizedContacts(Map<String,Object> profile,Map<String,Object> changes,Set<String> grants,boolean assigned){
         if(!(changes.get("contacts") instanceof List<?> patches)||patches.isEmpty()||patches.size()>30)throw forbiddenField();
         var previous=new ArrayList<Map<String,Object>>();var next=new ArrayList<Map<String,Object>>();
         var seen=new HashSet<String>();
         for(Object value:patches){
             if(!(value instanceof Map<?,?> patch)||!(patch.get("id") instanceof String id)||
-                !(grants.contains("contact:"+id)||grants.contains("field:contacts"))||!seen.add(id))throw forbiddenField();
+                !(assigned||grants.contains("contact:"+id)||grants.contains("field:contacts"))||!seen.add(id))throw forbiddenField();
             var current=contacts(profile).stream().filter(c->id.equals(c.get("id"))).findFirst().orElseThrow(CustomerReviewedRevision::forbiddenField);
             var merged=new LinkedHashMap<>(current);patch.forEach((k,v)->merged.put(k.toString(),v));
             if(!current.equals(merged)){previous.add(current);next.add(merged);}

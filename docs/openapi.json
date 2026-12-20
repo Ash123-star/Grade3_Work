@@ -1882,6 +1882,127 @@
         }
       }
     },
+    "/api/hr/employees/{id}/salary" : {
+      "put" : {
+        "tags" : [ "hr-controller" ],
+        "summary" : "更新员工月薪",
+        "description" : "仅有效管理账号；monthlySalary为0至999999999.99元数值，version=0首次录入，旧版本409；返回monthlySalary与version。",
+        "operationId" : "hr_salary",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/hr/employees/{id}/duties" : {
       "put" : {
         "tags" : [ "hr-controller" ],
@@ -2445,7 +2566,7 @@
       "get" : {
         "tags" : [ "customer-controller" ],
         "summary" : "读取客户详情",
-        "description" : "仅FOUNDER可读取本公司完整资料；修改权限与会员金额专项授权保持独立；其他人员按有效授权投影字段、owners和正式progress；pendingProgress仅申请人及创始人可见。无授权或跨公司404。",
+        "description" : "仅FOUNDER可读取本公司完整资料；已分享员工按有效分享投影字段、owners和正式progress，可提交资料修改申请与跟进审核；pendingProgress仅申请人及创始人可见。未分享或跨公司404。",
         "operationId" : "customerDetail",
         "parameters" : [ {
           "name" : "id",
@@ -8999,7 +9120,7 @@
       "get" : {
         "tags" : [ "customer-controller" ],
         "summary" : "分页查询客户",
-        "description" : "ACTIVE且已改密；仅FOUNDER默认全量，其他人按授权投影；ownerId匹配任一负责人。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
+        "description" : "ACTIVE且已改密；FOUNDER读取全量，其他人仅返回已分享客户并按字段授权投影；ownerId匹配任一负责人。search仅匹配可见字段，最多100字；kind=INDIVIDUAL/ENTERPRISE；items/total/nextCursor。",
         "operationId" : "listCustomers",
         "parameters" : [ {
           "name" : "lifecycleStage",
@@ -9183,7 +9304,7 @@
       "post" : {
         "tags" : [ "customer-controller" ],
         "summary" : "新建客户档案",
-        "description" : "仅FOUNDER；kind/name必填，对接人由跟进授权派生。可选联系方式、来源、生命周期、标签和企业字段及联系人；externalId及有效企业信用代码公司内唯一。支持Idempotency-Key；疑似重复409，核对后以confirmDuplicate=true提交。",
+        "description" : "仅FOUNDER；kind/name必填，对接人由有效分享窗口自动派生。可选联系方式、来源、生命周期、标签和企业字段及联系人；externalId及有效企业信用代码公司内唯一。支持Idempotency-Key；疑似重复409，核对后以confirmDuplicate=true提交。",
         "operationId" : "createCustomer",
         "parameters" : [ {
           "name" : "Idempotency-Key",
@@ -9447,7 +9568,7 @@
       "post" : {
         "tags" : [ "customer-controller" ],
         "summary" : "提交客户跟进",
-        "description" : "FOUNDER 201 APPROVED；持 collection:followup 的对接人 202 PENDING_REVIEW，返回reviewId和审核人；stage 1–100字，note 1–1000字，followUpType必填；followUpOther、feedback、outcome、nextPlan、banquetPeriodId 可选，nextFollowUpAt 为日期或带时区时间；attachmentIds最多5个本人私有未占用附件。Idempotency-Key必填；同键同内容重放，异内容409。不改档案版本。",
+        "description" : "FOUNDER 201 APPROVED；已分享对接员工 202 PENDING_REVIEW，返回reviewId和审核人；stage 1–100字，note 1–1000字，followUpType必填；followUpOther、feedback、outcome、nextPlan、banquetPeriodId 可选，nextFollowUpAt 为日期或带时区时间；attachmentIds最多5个本人私有未占用附件。Idempotency-Key必填；同键同内容重放，异内容409。不改档案版本。",
         "operationId" : "addCustomerProgress",
         "parameters" : [ {
           "name" : "id",
@@ -20987,6 +21108,134 @@
         }
       }
     },
+    "/api/customer-operations/members/{customerId}/redemptions" : {
+      "get" : {
+        "tags" : [ "customer-operations-controller" ],
+        "summary" : "查看客户历史兑现明细",
+        "operationId" : "customerMemberRedemptions",
+        "parameters" : [ {
+          "name" : "customerId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "offset",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 0
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 10
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "object"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/customer-operations/members/{customerId}/periods" : {
       "get" : {
         "tags" : [ "customer-operations-controller" ],
@@ -21558,6 +21807,115 @@
                 "schema" : {
                   "type" : "string",
                   "format" : "byte"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "错误码及 traceId，详情参见后端接口说明",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attachments/{id}/preview" : {
+      "get" : {
+        "tags" : [ "attachment-controller" ],
+        "operationId" : "preview_1",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "object"
+                  }
                 }
               }
             }
@@ -26006,12 +26364,6 @@
           "aiWorkSubmitAuthorization" : {
             "type" : "boolean"
           },
-          "aiWorkAuthorizationMaxActions" : {
-            "type" : "integer",
-            "format" : "int32",
-            "maximum" : 5,
-            "minimum" : 1
-          },
           "aiWorkAuthorizationMaxObjects" : {
             "type" : "integer",
             "format" : "int32",
@@ -26022,6 +26374,12 @@
             "type" : "integer",
             "format" : "int32",
             "maximum" : 30,
+            "minimum" : 1
+          },
+          "aiWorkAuthorizationMaxActions" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 5,
             "minimum" : 1
           }
         },
