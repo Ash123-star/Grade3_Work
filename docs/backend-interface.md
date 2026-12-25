@@ -57,7 +57,7 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 `GET /api/customer-operations/members/{customerId}/periods?offset=0&limit=10` 按开始日期倒序返回 `items,total`。每期提供会员编号、起止日、金额、`banquetUsed` 和 `banquetUsedAt`，不返回跟进正文或联系方式。`status` 按上海日期分为 `CURRENT`、`UPCOMING`、`EXPIRED`。非会员与跨公司 ID 均返回 404。旧的全客户钻取、交接和个人提醒处理接口不再提供。
 
-`GET /api/customer-operations/members/{customerId}/redemptions?offset=0&limit=10` 按兑现日期倒序返回 `items,total`。每条含 `id,periodId,memberNo,redeemedOn,amount,orderNo`，其中 `amount` 为两位小数文本，`redeemedOn` 为上海业务日期。只读，分页、权限及 404 语义与会员期接口一致。
+`GET /api/customer-operations/members/{customerId}/redemptions?offset=0&limit=10` 按兑现日期倒序返回 `items,total`。每条含 `id,periodId,memberNo,redeemedOn,amount,orderNo`，其中 `amount` 为两位小数文本，`redeemedOn` 为上海业务日期。记录包括已归档的历史兑现和商城导入中实际扣减的订单。商城订单以确认入账日期和实际扣减金额为准，同一客户的同一订单号只显示一次。只读，分页、权限及 404 语义与会员期接口一致。
 
 ## Web 管理控制台 `/api/admin/console`
 
