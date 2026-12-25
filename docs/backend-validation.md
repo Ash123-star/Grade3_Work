@@ -2,6 +2,17 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 后端测试契约断言同步（2026-12-25）
+
+基于 `main@b6dd365b5011a06c0e3c6a29b1623c7a0dee240a`（分支 `fix/backend-test-sync`），修复两处因上游实现演进未同步的测试，未修改任何生产代码或数据库迁移：
+
+- `AdminConsoleIntegrationTest`（对照 commit `36422c1` 合同入职 v4.0 契约）：新增 `uniqueName()` 避免硬编码同名触发 `409 SAME_NAME_ONLY`；`postEmployee()` 在 `hr_contract_intake_items.extracted_fields` 写入 `{"signedOn":"2026-01-01"}` 并移除手工 `signedOn` 入参（匹配 `400 SIGNED_DATE_AUTO_ONLY`）；`explainsEveryDuplicateFieldWithoutLeakingExistingIdentity()` 与 `concurrentDuplicateInsertCreatesOnlyOneAccount()` 改为断言单错误码（`ACCOUNT_TAKEN`、`PHONE_MATCHED`、`ID_CARD_MATCHED`）并保留身份证不泄露校验。
+- `TaskQueryServiceTest`（对照 PR #182 / `50d3064` SQL 谓词顺序）：`receivedCardKeepsPhasesAndSortsByEarliestRealDispatch` 改为同时断言 `personal.company_id=?` 与 `t.company_id=personal.company_id`（语义等价）。
+- 定向验证：`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests "AdminConsoleIntegrationTest,TaskQueryServiceTest"` 27/27 通过（`AdminConsoleIntegrationTest` 17/17、`TaskQueryServiceTest` 10/10，退出码 0，`output/test-reports/raw/verify-fixed-two.log`）。
+- 全量验证（Windows 11、JDK 21.0.8、Maven 3.9.9、Docker 隔离 PostgreSQL 16.15 / Redis 7 / Neo4j 5.26）：`powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1`，**715 项运行、712 通过、0 失败、0 错误、3 跳过**（单元测试 53 类 216 例中 215 通过 / 1 跳过；集成测试 31 类 499 例中 497 通过 / 2 跳过；`AdminConsoleIntegrationTest` 17/17、`TaskQueryServiceTest` 10/10、`TaskDispatchIntegrationTest` 45/45），`BUILD SUCCESS`，退出码 0，耗时 11:44 min。日志与 XML：`output/test-reports/raw/backend-full-final.log`、`output/test-reports/raw/surefire/`。
+- 跳过项（均未计为通过）：`RealOssStorageIntegrationTest` 2 项（未设置 `OSS_REAL_ACCEPTANCE`）、`HolidayControllerTest#realPublicSourceFlowsThroughHttpMapping` 1 项（未设置 `calendar.live`）。
+- 已知环境限制与偶发提示：此前两次全量压跑期间 `TaskDispatchIntegrationTest#homeBoardAllParticipantsSeeMoreThanTenTasks` 曾触发 15s `HttpTimeoutException`，单独复跑（1/1，11.48s）与整类复跑（45/45，21.05s）及本轮全量（45/45，14.76s）均通过；本机 Android SDK 系统镜像为 0 字节无法启动模拟器，真实 OSS/OCR/DeepSeek 及实体真机 TalkBack 未验证。
+
 ## 任务列表、日历、接收卡片、日志与统计查询性能（2026-12-24 至 25 日）
 
 在 `good@ad2e81d` 上对比后端工作区修复，相关范围为 #28 的参与人和标签、#22 的日志授权。环境为 Windows 11、Java 21.0.8、PostgreSQL 16.15 和 Redis 7，隔离库含 1,012 个用户、10,001 个任务、50,050 条日志。沿用原接口和迁移，未改客户端。

@@ -137,7 +137,8 @@ class TaskQueryServiceTest {
         assertTrue(cardSql.contains("min(e.created_at) AS dispatch_at"),cardSql);
         assertTrue(cardSql.contains("e.type='DISPATCHED'"),cardSql);
         assertTrue(cardSql.contains("personal.user_id=?"),cardSql);
-        assertTrue(cardSql.contains("personal.company_id=t.company_id"),cardSql);
+        assertTrue(cardSql.contains("personal.company_id=?"),cardSql);
+        assertTrue(cardSql.contains("t.company_id=personal.company_id"),cardSql);
         @SuppressWarnings("unchecked") var item=((List<Map<String,Object>>)result.get("items")).getFirst();
         assertEquals(Set.of("id","issuer_id","title","start_at","deadline","version","phase","created_at","dispatchAt","participants","labels","label"),item.keySet());
         assertEquals("WITHDRAWN",item.get("phase"));
