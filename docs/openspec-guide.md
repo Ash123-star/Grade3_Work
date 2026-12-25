@@ -36,9 +36,7 @@ openspec.cmd new change <change-id>
 
 | 主题 | 活动与归档入口 |
 | --- | --- |
-| 阶段归档（14 个） | `openspec/changes/archive/`（涵一期架构、数据基建、AI 记忆、任务派发幂等、任务置顶与工龄、路由与客户端弹性等完整开发里程碑） |
-| v4.0 冻结核心（10 个） | 见 [方案 v4.0 顶部索引](../方案.md)（管理端、客户工作区、会员与宴请、多创始人审核、商城原表、任务标签、员工档案、合同入职、双端组件） |
-| 持续演进能力（6 个） | `ai-work-assistant`、`android-essential-push`、`unified-oss-resource-storage`、`calendar-task-drag-quick-create`、`flutter-secure-local-state`、`annual-scenario-dataset` |
+| 历史归档（30 个） | `openspec/changes/archive/`（含早期 14 个阶段里程碑，以及 2026-12-25 归档的 16 个 v4.0 冻结专题与持续演进能力；当前无活动变更） |
 
 旧的小改动 change 暂保留其有效验收和未完成任务，不作为新建先例；后续若并入大功能，必须迁移唯一要求、保留未完成状态、更新引用后再删除，不假称已完成归档。
 
