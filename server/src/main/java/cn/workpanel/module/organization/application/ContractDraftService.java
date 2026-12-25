@@ -6,6 +6,7 @@ import cn.workpanel.core.Db;
 import cn.workpanel.module.attachment.application.BinaryFiles;
 import cn.workpanel.module.attachment.application.GeneratedFiles;
 import cn.workpanel.module.organization.domain.ContractDates;
+import cn.workpanel.module.organization.domain.EmployeeInput;
 import cn.workpanel.module.organization.infrastructure.ContractDraftRepository;
 import cn.workpanel.module.organization.infrastructure.HrRepository;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
@@ -237,7 +238,7 @@ public class ContractDraftService {
     @Transactional
     public Map<String,Object> sign(Actor request, String employee, Map<String,Object> body) {
         var actor = access.require(request);
-        Db.fields(body, "version", "signedOn", "attachmentId", "signedConfirmed");
+        Db.fields(body, "version", "signedOn", "attachmentId", "signedConfirmed", "monthlySalary");
         int version = Db.version(body);
         String signedAttachment = Db.required(body,"attachmentId");
         lock(actor, employee);
@@ -246,10 +247,12 @@ public class ContractDraftService {
             throw new ApiError(409, "CONTRACT_STATE", "只有待签合同可以确认签署");
         if (((Number)draft.get("version")).intValue() != version) throw ApiError.conflict();
         LocalDate signedOn=ContractDates.signed(body,dateOrNull(draft.get("ends_on")));
+        String monthlySalary=Db.str(body,"monthlySalary").isBlank()?null:EmployeeInput.salary(body.get("monthlySalary"));
         String pdfId=contracts.verifySignedFiles(actor,employee,signedAttachment,null);
         String contractId = Db.id();
         hr.createSignedContract(actor, contractId, employee, Db.str(draft, "title"),
-            dateOrNull(draft.get("starts_on")), dateOrNull(draft.get("ends_on")), signedAttachment, signedOn, null);
+            dateOrNull(draft.get("starts_on")), dateOrNull(draft.get("ends_on")), signedAttachment, signedOn, monthlySalary);
+        if(monthlySalary!=null)hr.syncSalary(actor,employee,monthlySalary,"合同归档");
         hr.replaceRecipients(contractId, Set.of(actor.id()));
         var contract = hr.contract(actor, contractId, false);
         contract.put("recipients", hr.recipients(contractId));

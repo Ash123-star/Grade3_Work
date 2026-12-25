@@ -55,6 +55,19 @@ public class ContractIntakeWorker {
             }
         });
     }
+    public Map<String,String> signingFields(Actor actor,byte[] bytes,String type){
+        access.require(actor);
+        if(!extraction.tryAcquire())throw new ApiError(429,"CONTRACT_PARSER_BUSY","合同正在排队识别，请对照原件填写");
+        Map<String,Object> parsed;
+        try{parsed=extractor.contract(bytes,type);}
+        finally{extraction.release();}
+        var text=new StringJoiner("\n");
+        for(Object item:(List<?>)parsed.get("parts"))if(item instanceof Map<?,?> part
+            &&(!Boolean.TRUE.equals(part.get("unverifiable"))||part.containsKey("confidence")))
+            text.add(Objects.toString(part.get("text"),""));
+        access.require(actor);
+        return ContractEvidence.signingFields(text.toString());
+    }
     private void process(Job job,Map<String,Object> parsed){
         var actor=job.actor();
         var locations=new ArrayList<Map<String,String>>();

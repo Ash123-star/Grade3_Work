@@ -4,7 +4,6 @@ import { request, RequestError, type Row } from '../shared/api';
 import WorkDialog from '../shell/ui/WorkDialog.vue';
 import { Input } from '../shell/ui/input';
 import { Button } from '../shell/ui/button';
-import { Checkbox } from '../shell/ui/checkbox';
 import { NativeSelect } from '../shell/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../shell/ui/table';
 import { Badge } from '../shell/ui/badge';
@@ -14,6 +13,7 @@ import PrepareContract from './PrepareContract.vue';
 import PdfPages from './PdfPages.vue';
 import { downloadBlob } from './employee-documents';
 import ContractReader from './ContractReader.vue';
+import ContractSigningFields from './ContractSigningFields.vue';
 const props = defineProps<{ token: string }>(),
   emit = defineEmits<{ denied: [string] }>();
 type EditorMode = 'archive' | 'revise' | 'renew' | 'terminate';
@@ -265,9 +265,38 @@ function renew(reminder: Row) {
   });
 }
 function pick(e: Event) {
-  file.value = (e.target as HTMLInputElement).files?.[0];
-  form.value!.attachmentId = '';
-  form.value!.signedConfirmed = false;
+  const selected = (e.target as HTMLInputElement).files?.[0];
+  const current = form.value;
+  if (!current) return;
+  file.value = selected;
+  current.attachmentId = current.signedOn = current.monthlySalary = '';
+  current.signedConfirmed = false;
+  current.recognitionMessage = '';
+  if (!selected) return;
+  void act(async () => {
+    if (selected.size > 10485760) throw Error('签署件不能超过 10 MiB');
+    current.recognitionMessage = '正在识别签署日期和月薪…';
+    try {
+      const body = new FormData();
+      body.append('file', selected);
+      const uploaded = await api(
+        '/admin/console/employees/' + encodeURIComponent(current.employeeId) + '/signed-originals?prefill=true',
+        body,
+      );
+      current.attachmentId = uploaded.id;
+      const fields = uploaded.suggestedFields || {};
+      current.signedOn = fields.signedOn || '';
+      current.monthlySalary = fields.monthlySalary || '';
+      current.recognitionMessage =
+        uploaded.recognitionMessage ||
+        (current.signedOn && current.monthlySalary
+          ? '已从原件填入签署日期和月薪，请核对。'
+          : '请对照原件核对已填内容，并补充未识别的字段。');
+    } catch (error) {
+      current.recognitionMessage = '';
+      throw error;
+    }
+  });
 }
 function save() {
   void act(async () => {
@@ -327,7 +356,7 @@ function save() {
       } else {
         await api(
           `/hr/employees/${encodeURIComponent(employeeId)}/contract-draft/sign`,
-          { version, signedOn, signedConfirmed, attachmentId },
+          { version, signedOn, signedConfirmed, attachmentId, ...(salary ? { monthlySalary: salary } : {}) },
           'POST',
         );
         stage.value = 'SIGNED';
@@ -617,22 +646,21 @@ onBeforeUnmount(() => {
                 </div>
               </template>
               <label
-                >签署日期（必填）<Input type="date" v-model="form.signedOn" :max="today" required /></label
-              ><label
-                >月薪（元，选填）<Input
-                  v-model.trim="form.monthlySalary"
-                  :placeholder="form.id ? '留空保留员工当前月薪' : undefined"
-                  inputmode="decimal"
-                  maxlength="12" /></label
-              ><label
                 >已签原件（必填）<Input
                   type="file"
                   accept=".pdf,.docx,.png,.jpeg,.jpg,.webp"
                   required
                   @change="pick" /></label
-              ><label
-                ><Checkbox v-model="form.signedConfirmed" /> 已核对原件与签署信息（必填）</label
-              ></template
+              ><p v-if="form.recognitionMessage" class="contract-action-note" role="status">
+                {{ form.recognitionMessage }}
+              </p>
+              <ContractSigningFields
+                v-model:signed-on="form.signedOn"
+                v-model:monthly-salary="form.monthlySalary"
+                v-model:confirmed="form.signedConfirmed"
+                :today="today"
+                :ends-on="form.endsOn"
+              /></template
             >
           </fieldset>
           <div class="contract-form-actions">

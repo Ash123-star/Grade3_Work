@@ -34,7 +34,7 @@ public class ContractDraftController {
         return drafts.submit(Actor.current(r), employee, body);
     }
 
-    /** 待签合同确认签署并建立正式归档；signedOn、signedConfirmed=true 和本人新签署件 attachmentId 必填。
+    /** 待签合同确认签署并建立正式归档；signedOn、signedConfirmed=true 和本人新签署件 attachmentId 必填。可填核对后的 monthlySalary 并同步员工薪资。
      * version 必填，旧版本409、状态不符409、附件被占用400；同一合同只归档一次。 */
     @PostMapping("/sign") @Operation(operationId="hr_sign_contract_draft")
     public Object sign(HttpServletRequest r, @PathVariable String employee, @RequestBody Map<String,Object> body) {

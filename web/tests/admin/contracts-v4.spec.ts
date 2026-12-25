@@ -93,8 +93,8 @@ test('合同修订必须先上传新签署件，再提交签署日与版本', as
   };
   await page.route('**/api/hr/reminders', (r) => r.fulfill({ json: [] }));
   await page.route('**/api/hr/contracts?*', (r) => r.fulfill({ json: { items: [c], total: 1 } }));
-  await page.route('**/api/admin/console/employees/p/signed-originals', (r) =>
-    r.fulfill({ json: { id: 'new' } }),
+  await page.route('**/api/admin/console/employees/p/signed-originals?prefill=true', (r) =>
+    r.fulfill({ json: { id: 'new', suggestedFields: { signedOn: '2025-01-01', monthlySalary: '8500.00' } } }),
   );
   await page.route('**/api/hr/contracts/c', (r) => {
     updated = r.request().postDataJSON();
@@ -104,16 +104,20 @@ test('合同修订必须先上传新签署件，再提交签署日与版本', as
   await page.getByText('修订', { exact: true }).click();
   await expect(page.getByText('确认修订')).toBeDisabled();
   await expect(page.getByLabel('月薪（元，选填）')).toHaveValue('');
-  await page.getByLabel('签署日期（必填）').fill('2025-01-01');
   await page
     .locator('input[type=file]')
     .setInputFiles({ name: 'signed.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-fixture') });
+  await expect(page.getByLabel('签署日期（必填）')).toHaveValue('2025-01-01');
+  await expect(page.getByLabel('月薪（元，选填）')).toHaveValue('8500.00');
+  await page.getByLabel('签署日期（必填）').fill('2025-01-02');
+  await page.getByLabel('月薪（元，选填）').fill('8900');
   await page.getByRole('checkbox').click();
   await page.getByText('确认修订').click();
   await expect(page.getByText('合同已修订，提醒按更新后的截止日计算。')).toBeVisible();
   expect(updated).toMatchObject({
     attachmentId: 'new',
-    signedOn: '2025-01-01',
+    signedOn: '2025-01-02',
+    monthlySalary: '8900',
     signedConfirmed: true,
     version: 2,
     employeeId: 'p',
@@ -135,9 +139,9 @@ test('到期提醒可上传新签署件续签，随后刷新提醒和合同列�
   await page.route('**/api/hr/contracts?*', (r) =>
     r.fulfill({ json: { items: [contract], total: 1 } }));
   await page.route('**/api/hr/contracts/renewable', (r) => r.fulfill({ json: contract }));
-  await page.route('**/api/admin/console/employees/p/signed-originals', (r) => {
+  await page.route('**/api/admin/console/employees/p/signed-originals?prefill=true', (r) => {
     requests.push('upload');
-    return r.fulfill({ json: { id: 'new-signed' } });
+    return r.fulfill({ json: { id: 'new-signed', suggestedFields: { signedOn: '2025-01-01', monthlySalary: '9500' } } });
   });
   await page.route('**/api/hr/contracts/renewable/renew', (r) => {
     expect(r.request().method()).toBe('POST');
@@ -152,11 +156,11 @@ test('到期提醒可上传新签署件续签，随后刷新提醒和合同列�
   await capture(page, 'contract-renewal');
   await expect(dialog.getByRole('button', { name: '确认续签' })).toBeDisabled();
   await dialog.getByLabel('截止日期（必填）').fill('2028-02-29');
-  await dialog.getByLabel('签署日期（必填）').fill('2025-01-01');
-  await dialog.getByLabel('月薪（元，选填）').fill('9500');
   await dialog.locator('input[type=file]').setInputFiles({
     name: 'renewal.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-fixture'),
   });
+  await expect(dialog.getByLabel('签署日期（必填）')).toHaveValue('2025-01-01');
+  await expect(dialog.getByLabel('月薪（元，选填）')).toHaveValue('9500');
   await dialog.getByRole('checkbox').click();
   await dialog.getByRole('button', { name: '确认续签' }).click();
   await expect(page.getByText('合同已续签，提醒按新合同截止日计算。')).toBeVisible();
@@ -330,8 +334,8 @@ test('归档只能选择同一员工的待签版本，必须上传签署件并�
     r.fulfill({ json: [person, { ...person, id: 'other', contract_draft_status: 'DRAFT' }] }),
   );
   await page.route('**/api/hr/employees/employee2/contract-draft', (r) => r.fulfill({ json: draft }));
-  await page.route('**/api/admin/console/employees/employee2/signed-originals', (r) =>
-    r.fulfill({ json: { id: 'original2' } }),
+  await page.route('**/api/admin/console/employees/employee2/signed-originals?prefill=true', (r) =>
+    r.fulfill({ json: { id: 'original2', suggestedFields: { signedOn: '2026-05-30', monthlySalary: '9200' } } }),
   );
   await page.route('**/api/hr/employees/employee2/contract-draft/sign', (r) => {
     signed = r.request().postDataJSON();
@@ -347,12 +351,12 @@ test('归档只能选择同一员工的待签版本，必须上传签署件并�
   await expect(dialog.getByText('确认归档')).toBeDisabled();
   await expect(dialog.locator('canvas')).toBeVisible();
   await capture(page, 'archive-check');
-  await dialog.locator('input[type=date]').fill('2026-05-30');
   await dialog.locator('input[type=file]').setInputFiles({
     name: 'sample.pdf',
     mimeType: 'application/pdf',
     buffer: Buffer.from('signed-fixture'),
   });
+  await expect(dialog.getByLabel('签署日期（必填）')).toHaveValue('2026-05-30');
   await dialog.getByRole('checkbox').click();
   await dialog.getByText('确认归档').click();
   await expect(page.getByRole('status')).toContainText('签署件已归档');
@@ -360,6 +364,7 @@ test('归档只能选择同一员工的待签版本，必须上传签署件并�
     signedConfirmed: true,
     signedOn: '2026-05-30',
     attachmentId: 'original2',
+    monthlySalary: '9200',
     version: 4,
   });
 });

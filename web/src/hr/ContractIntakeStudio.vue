@@ -6,6 +6,7 @@ import { Textarea } from '../shell/ui/textarea';
 import { NativeSelect } from '../shell/ui/native-select';
 import { downloadBlob } from './employee-documents';
 import WorkDialog from '../shell/ui/WorkDialog.vue';
+import ContractSigningFields from './ContractSigningFields.vue';
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
@@ -19,6 +20,7 @@ import { requestKey } from '../shared/requestKey';
 import { ageFromIdCard, nameError, phoneError } from '../console/employee-input';
 const props = defineProps<{ token: string; departments: Row[]; teams: Row[]; managers: Row[] }>();
 const emit = defineEmits<{ close: []; committed: [number]; denied: [string] }>();
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const base = '/admin/console/contracts/intake',
   life = new AbortController(),
   key = commandKey();
@@ -53,7 +55,6 @@ const labels: Record<string, string> = {
 };
 const fieldByCode: Record<string, string> = {
   SIGNED_DATE_NOT_FOUND: 'signedOn',
-  SIGNED_DATE_AUTO_ONLY: 'signedOn',
   SIGNED_DATE_INVALID: 'signedOn',
   INVALID_SALARY: 'monthlySalary',
   PHONE_MATCHED: 'phone',
@@ -64,9 +65,8 @@ const fieldByCode: Record<string, string> = {
   PROOF_ROLE_MISMATCH: 'proofType',
 };
 const messageByCode: Record<string, string> = {
-  SIGNED_DATE_NOT_FOUND: '合同封面未识别到签署日期，请核对原件或重新上传清晰的合同封面',
-  SIGNED_DATE_AUTO_ONLY: '合同签署日期以封面识别结果为准，无需手动填写',
-  SIGNED_DATE_INVALID: '合同签署日期格式无效，请核对封面日期',
+  SIGNED_DATE_NOT_FOUND: '请对照原件填写签署日期',
+  SIGNED_DATE_INVALID: '合同签署日期格式无效，请核对原件',
   INVALID_SALARY: '月薪须为 0 至 999999999.99 元，最多保留两位小数',
   PHONE_MATCHED: '手机号已匹配现有员工，请选择关联已有员工，不能重复新建',
   ID_CARD_MATCHED: '身份证号已匹配现有员工，请选择关联已有员工，不能重复新建',
@@ -312,10 +312,10 @@ function prepare(r: Row) {
     throw Error('请核实员工是否为不同人员');
   if (x.proofType === 'FOUNDER_APPOINTMENT' && !x.identityConfirmed) throw Error('请核实创始人身份');
   if (!signedOn)
-    throw Error('合同封面未识别到签署日期，请核对原件或重新上传清晰的合同封面');
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+    throw Error('请对照原件填写签署日期');
+
   if (!x.signedConfirmed || signedOn > today || signedOn > endsOn)
-    throw Error('请核对封面签署日期并确认签署件');
+    throw Error('请核对签署日期并确认签署件');
   if (!contractTitle?.trim() || !startsOn || !endsOn || endsOn < startsOn)
     throw Error('请核对合同名称和起止日期');
   if (r.writeDuties && !x.duties?.trim()) throw Error('请填写工作职责');
@@ -335,10 +335,11 @@ function prepare(r: Row) {
     contractTitle,
     startsOn,
     endsOn,
+    signedOn,
     signedConfirmed: true,
     proofType: x.proofType || 'EMPLOYMENT_CONTRACT',
     identityConfirmed: !!x.identityConfirmed,
-    ...(salary ? { monthlySalary: salary } : {}),
+    monthlySalary: salary,
     ...(r.manual ? { manualReason: x.manualReason.trim() } : {}),
     ...(create
       ? {
@@ -488,7 +489,7 @@ onBeforeUnmount(() => {
             <p v-for="r in rejects" :key="r.itemId">
               {{ r.filename }}：{{ r.rejectReason
               }}<Button variant="outline" @click="downloadSource(r)">下载原件</Button
-              ><Button v-if="r.fields?.signedOn" variant="outline" @click="supplement(r)"
+              ><Button variant="outline" @click="supplement(r)"
                 >人工补录</Button
               >
             </p>
@@ -627,27 +628,18 @@ onBeforeUnmount(() => {
             ></label
           ><label v-if="f.proofType === 'FOUNDER_APPOINTMENT'"
             ><Checkbox v-model="f.identityConfirmed" /> 已核实创始人身份（必填）</label
-          ><label
-            >签署日期（封面识别）<Input
-              :model-value="f.signedOn || ''"
-              class="readonly-input"
-              readonly
-              tabindex="-1"
-              :aria-invalid="!!item.errors.signedOn || !f.signedOn"
-              placeholder="封面未识别"
-          /></label>
-          <p v-if="!f.signedOn" class="field-error">
-            合同封面未识别到签署日期，请核对原件或重新上传清晰的合同封面
-          </p>
-          <label
-            >月薪（元，选填）<Input
-              v-model.trim="f.monthlySalary"
-              inputmode="decimal"
-              maxlength="12"
-              :aria-invalid="!!item.errors.monthlySalary"
-          /></label>
-          <label><Checkbox v-model="f.signedConfirmed" /> 已核对原件与签署信息（必填）</label
-          ><label>合同名称（必填）<Input v-model.trim="f.contractTitle" maxlength="200" /></label>
+          >
+          <p v-if="!f.signedOn" class="field-error">请对照原件补充签署日期。</p>
+          <ContractSigningFields
+            v-model:signed-on="f.signedOn"
+            v-model:monthly-salary="f.monthlySalary"
+            v-model:confirmed="f.signedConfirmed"
+            :today="today"
+            :ends-on="f.endsOn"
+            :signed-error="!!item.errors.signedOn"
+            :salary-error="!!item.errors.monthlySalary"
+          />
+          <label>合同名称（必填）<Input v-model.trim="f.contractTitle" maxlength="200" /></label>
           <div class="fields">
             <label>开始日期（必填）<Input type="date" v-model="f.startsOn" /></label
             ><label>到期日期（必填）<Input type="date" :min="f.startsOn" v-model="f.endsOn" /></label>

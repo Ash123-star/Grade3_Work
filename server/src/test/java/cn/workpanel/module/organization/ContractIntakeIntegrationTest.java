@@ -354,7 +354,7 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         assertEquals(0,db.count("SELECT count(*) FROM reporting_relations WHERE employee_id=?",person));
         assertEquals(1,db.count("SELECT count(*) FROM employee_contracts WHERE employee_id=? AND proof_type='FOUNDER_APPOINTMENT'",person));
     }
-    @Test void failedExtractionCannotUseManualSignedDate()throws Exception{
+    @Test void failedExtractionAcceptsVerifiedManualSignedDate()throws Exception{
         var path=ROOT+"/"+upload(202,admin,Map.of("unreadable.png",image(14))).path("batchId").asText();
         var item=input(done(path).at("/failedItems/0"));
         item.put("matchAction","CREATE_NEW");
@@ -365,10 +365,10 @@ class ContractIntakeIntegrationTest extends IntegrationTestSupport {
         var noDate=postCommit(400,path,item,"failed-no-cover-date");
         assertEquals("SIGNED_DATE_NOT_FOUND",noDate.path("code").asText(),noDate.toString());
         item.put("signedOn","2026-01-01");
-        var manualDate=postCommit(400,path,item,"failed-manual-cover-date");
-        assertEquals("SIGNED_DATE_AUTO_ONLY",manualDate.path("code").asText(),manualDate.toString());
-        assertEquals(0,db.count("SELECT count(*) FROM users WHERE account='failed.cover'"));
-        assertEquals(0,db.count("SELECT count(*) FROM employee_contracts WHERE company_id=?",company));
+        var manualDate=postCommit(200,path,item,"failed-manual-cover-date");
+        assertEquals(1,db.count("SELECT count(*) FROM users WHERE account='failed.cover'"));
+        assertEquals("2026-01-01",call(200,"GET","/hr/contracts/"+manualDate.at("/items/0/contractId").asText(),
+            admin,null).path("signed_on").asText());
     }
     @Test void serializesExtractionAndRetriesOnlyTransientOcrFailures()throws Exception{
         var started=upload(202,admin,Map.of("busy.png",image(15),"invalid.png",image(16),"reset.png",image(17)));

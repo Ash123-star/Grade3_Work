@@ -12,6 +12,18 @@ class ContractEvidenceTest {
     private static Map<String,Object> field(String value,String evidence){
         return Map.of("value",value,"evidence",evidence,"confidence",0.98);
     }
+    @Test void suggestsExplicitSigningDateAndMonthlyPay(){
+        assertEquals(Map.of("signedOn","2026-01-03","monthlySalary","12800.50"),
+            ContractEvidence.signingFields("""
+                签订日期：二〇二六年一月三日
+                合同期限自2026年1月6日至2027年1月5日。
+                乙方月工资为人民币 12,800.50 元，试用期月工资 9800.00 元。
+                """));
+        assertTrue(ContractEvidence.signingFields("合同期限自2026年1月6日起。试用期月工资 9800.00 元。").isEmpty());
+        assertTrue(ContractEvidence.signingFields("""
+            签署日期：2026-01-03，签署日期：2026-01-04。月薪 12000 元，月工资 14000 元。
+            """).isEmpty());
+    }
     @Test void rejectsNoiseMissingIdentityAndFabricatedValues(){
         assertNotNull(ContractEvidence.reject("劳动合同"));
         assertNotNull(ContractEvidence.reject("运单号 甲方"+"12345678".repeat(5)));
