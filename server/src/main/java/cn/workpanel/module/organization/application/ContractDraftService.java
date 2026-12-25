@@ -267,10 +267,9 @@ public class ContractDraftService {
         var actor = access.require(request);
         Db.fields(body, "version", "reason", "effectiveOn");
         int version = Db.version(body);
-        String reason = Db.required(body, "reason");
-        if (reason.length() > 500) throw ApiError.bad("INVALID_REASON", "终止原因最多500字");
+        String reason = HrService.terminationReason(body);
         LocalDate effectiveOn = body.containsKey("effectiveOn") ? ContractDates.date(body, "effectiveOn") : ContractDates.today();
-        lock(actor, employee);
+        contracts.lockTermination(actor, employee);
         var draft = drafts.get(actor.company(), employee, true);
         if ("TERMINATED".equals(draft.get("status")) && ((Number) draft.get("version")).intValue() == version + 1)
             return draft;
@@ -278,19 +277,7 @@ public class ContractDraftService {
             throw new ApiError(409, "CONTRACT_STATE", "只有已签署合同可以终止");
         if (((Number)draft.get("version")).intValue() != version) throw ApiError.conflict();
         String contractId = Db.str(draft, "contract_id");
-        var current=hr.contract(actor,contractId,true);
-        if(effectiveOn.isAfter(ContractDates.today()) || effectiveOn.isBefore(dateOrNull(current.get("starts_on")))
-                ||effectiveOn.isAfter(dateOrNull(current.get("ends_on"))))
-            throw ApiError.bad("INVALID_CONTRACT_DATE","终止日期须在合同期内且不晚于今天");
-        if (hr.terminateContract(actor, contractId, reason, effectiveOn) != 1)
-            throw new ApiError(409, "CONTRACT_STATE", "合同已终止或状态已变化");
-        var contract = hr.contract(actor, contractId, false);
-        contract.put("recipients", hr.recipients(contractId));
-        hr.saveVersion(actor, contractId, ((Number) contract.get("version")).intValue(), contract);
-        if (drafts.terminate(actor, employee, version, reason, effectiveOn) != 1)
-            throw ApiError.conflict();
-        hr.audit(actor, "CONTRACT_TERMINATED", contractId,
-            Map.of("employeeId", employee, "effectiveOn", effectiveOn.toString(), "reason", reason), "终止合同");
+        contracts.terminateLocked(actor, hr.contract(actor, contractId, true), effectiveOn, reason);
         return drafts.get(actor.company(), employee, false);
     }
 
