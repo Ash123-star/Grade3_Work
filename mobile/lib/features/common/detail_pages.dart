@@ -1681,7 +1681,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   ),
                 const SizedBox(height: 20),
                 Text(
-                  self ? '这是你发起的申请，不能自行审核' : '申请人不能审核自己的申请',
+                  self ? '这是你发起的申请，不能审核自己的修改' : '申请人不能审核自己的申请',
                   style: const TextStyle(color: CuteTokens.muted, fontSize: 12),
                 ),
                 if (self &&

@@ -301,6 +301,14 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
 }
 
 String _customerChangeValue(Object? key, Object? value) {
+  if (key == 'status') {
+    return switch (value) {
+      'ACTIVE' => '正常',
+      'ARCHIVED' => '已归档',
+      null => '未填写',
+      _ => '状态暂不可用',
+    };
+  }
   const values = {
     'MICRO': '微型',
     'SMALL': '小型',
