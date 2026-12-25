@@ -61,7 +61,7 @@ public class ReviewRoutingService {
         if (reviewer.isBlank()) {
             reviews.clearFallback(id);
             boolean customer = ReviewPolicy.customerRequest(kind);
-            String cause = customer ? "请核实客户创建人或接任创始人" : "请核对员工直属关系或配置后备审核人";
+            String cause = customer ? "暂无可用创始人，恢复后自动分派" : "请核对员工直属关系或配置后备审核人";
             recovery.open(id, position, cause);
             var recipients = new LinkedHashSet<>(recovery.recipients(applicant.company(), applicant.id(), customer));
             recipients.add(applicant.id());
@@ -117,6 +117,8 @@ public class ReviewRoutingService {
 
     private void restoreLocked(Map<String,Object> row,Actor editor) { restoreLocked(row,editor,false); }
 
+    void refreshCustomer(Map<String,Object> row,Actor actor) { restoreLocked(row,actor); }
+
     private void restoreLocked(Map<String,Object> row,Actor editor,boolean force) {
         String id = Db.str(row,"id"), kind = Db.str(row,"kind"), current = Db.str(row,"approval_mode");
         if (Set.of("LOG","MEMBERSHIP","OFFLINE_DELIVERY").contains(kind) || Set.of("TASK_RECIPIENT","FOUNDER_PEER").contains(current)) return;
@@ -129,7 +131,8 @@ public class ReviewRoutingService {
         boolean usingFallback = !reviews.fallbackReviewer(id).isBlank();
         if (!force && desired.equals(current) && !reviews.currentReviewerView(id).isEmpty()
                 && !(usingFallback && !direct.isBlank())) return;
-        reviews.supersedePending(id,"审核配置或有效权限已变更");
+        boolean customer = ReviewPolicy.customerRequest(kind);
+        reviews.supersedePending(id,customer?"客户审核人已变更":"审核配置或有效权限已变更");
         reviews.clearFallback(id);
         if (!desired.equals(current)) reviews.mode(id,desired);
         if (!assign(applicant,id,desired,kind)) return;

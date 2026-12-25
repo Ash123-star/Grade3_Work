@@ -310,14 +310,16 @@ String _customerChangeValue(Object? key, Object? value) {
       : value;
 }
 
-/// 审核模式对应的区块标题；未知或历史模式按直属上级展示。
+/// 审核模式对应的区块标题。
 String reviewModeTitle(Object? mode) => switch (mode) {
+  'CUSTOMER_TEAM' => '审核人',
   'FOUNDER_PEER' => '历史创始人互审（已停用）',
   'ADMIN_MEMBERSHIP' => '管理员确认',
   _ => '直属上级审核',
 };
 
 String reviewUnassignedText(Object? mode) => switch (mode) {
+  'CUSTOMER_TEAM' => '暂无可用创始人',
   'FOUNDER_PEER' => '旧待审申请已作废，请重新提交',
   'ADMIN_MEMBERSHIP' => '暂无可确认的管理员，申请保持待审',
   _ => '直属上级未配置，申请保持待审',

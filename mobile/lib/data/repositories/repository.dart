@@ -696,6 +696,7 @@ class HttpRepository implements Repository {
           ? raw['reviewer_configured'] == true
           : fields['reviewerId'] != null;
       fields['approvalMode'] = raw['approval_mode'] ?? 'DIRECT_MANAGER';
+      fields['customerReviewer'] = raw['customer_reviewer'];
       fields['reviewerSelectable'] = raw['reviewer_selectable'] == true;
       fields['decisionSource'] = raw['decision_source'];
     }

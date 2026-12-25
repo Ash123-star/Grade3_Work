@@ -1121,7 +1121,7 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
     },
     child: CrmFrame(
       title: '写跟进',
-      subtitle: widget.scope.founder ? '即时保存，不修改客户正式档案' : '客户创建人审核通过后加入跟进记录',
+      subtitle: widget.scope.founder ? '即时保存，不修改客户正式档案' : '创始人审核通过后加入跟进记录',
       back: close,
       dock: SizedBox(
         width: double.infinity,

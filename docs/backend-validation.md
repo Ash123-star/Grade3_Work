@@ -2,6 +2,13 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 客户审核自动接任（#130）
+
+- Windows 本地隔离 PostgreSQL 执行 Flyway 至 V81。`scripts/test-backend.ps1 -Tests 'CustomerV4IntegrationTest,CustomerIntegrationTest,ReviewIntegrationTest,ReviewFallbackIntegrationTest,MultiFounderReviewIntegrationTest'` 59 项通过，退出码 0。覆盖提交时直接使用备用创始人、停用引起同步转交、连续接任、直属上级和原审核人失权、无创始人后自动恢复、已决详情保留转交提示，以及缺客户的历史审批不影响恢复任务。
+- Flutter 审核详情组件、直属审核和 HTTP 读取回归 19 项通过。受影响文件静态分析通过，已构建指向本地 API 的 Android 调试包。日志位于 `output/customer-review-preview/`；云端发布和实体设备未验。
+- 本地答辩库从 V80 升到 V81 后，两条原本无审核人的存量客户资料申请都自动获得一名有效创始人，保留原申请及目标版本。
+- `openspec validate multi-founder-review --type change --strict` 通过。全量校验的既有 `flutter-backend-contract-gaps` 空变更仍失败。
+
 ## 任务列表、日历、接收卡片、日志与统计查询性能（2026-12-24 至 25 日）
 
 在 `good@ad2e81d` 上对比后端工作区修复，相关范围为 #28 的参与人和标签、#22 的日志授权。环境为 Windows 11、Java 21.0.8、PostgreSQL 16.15 和 Redis 7，隔离库含 1,012 个用户、10,001 个任务、50,050 条日志。沿用原接口和迁移，未改客户端。

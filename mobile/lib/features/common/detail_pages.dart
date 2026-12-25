@@ -33,6 +33,73 @@ String _reviewMetadata(Record record) => [
   prettyDate(record.fields['createdAt']),
 ].join(' · ');
 
+class _CustomerReviewerCard extends StatelessWidget {
+  const _CustomerReviewerCard({required this.fields, required this.pending});
+
+  final Map<String, dynamic> fields;
+  final bool pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final info = fields['customerReviewer'];
+    final reviewer = info is Map ? info : const <String, Object?>{};
+    final name = reviewer['name'] ?? fields['reviewerName'];
+    final prior = reviewer['previous_name'];
+    final role = switch (reviewer['role']) {
+      'CREATOR' => '客户创建人',
+      'SUCCESSOR' => '接任创始人',
+      'FALLBACK' => '备用创始人',
+      _ => null,
+    };
+    final detail = [?role, if (pending) '等待审核'].join(' · ');
+    return PaperSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            name == null
+                ? pending
+                      ? reviewUnassignedText('CUSTOMER_TEAM')
+                      : '未记录审核人'
+                : displayPersonName(name),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (pending && name == null)
+            const Text(
+              '申请已保留，符合条件的创始人恢复后将自动分派。',
+              style: TextStyle(color: CuteTokens.muted, fontSize: 12),
+            )
+          else if (detail.isNotEmpty)
+            Text(
+              detail,
+              style: const TextStyle(color: CuteTokens.muted, fontSize: 12),
+            ),
+          if (name != null && prior is String && prior.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            PaperSurface(
+              color: CuteTokens.yellow,
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '审核人已变更',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    '原审核人${displayPersonName(prior)}，申请已转交${displayPersonName(name)}。',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _ReviewListRow extends StatelessWidget {
   const _ReviewListRow({required this.record, required this.onTap});
 
@@ -1399,6 +1466,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               final self = item.ownerId == user.id;
               final pending = f['reviewState'] == '待审';
               final followup = f['reviewKind'] == 'CUSTOMER_FOLLOWUP';
+              final customerReview = f['approvalMode'] == 'CUSTOMER_TEAM';
               final unassigned =
                   f['reviewerConfigured'] == false || f['reviewerId'] == null;
               final creating =
@@ -1531,7 +1599,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   ),
                 ),
                 SectionHeader(reviewModeTitle(f['approvalMode'])),
-                if (pending)
+                if (customerReview)
+                  _CustomerReviewerCard(fields: f, pending: pending)
+                else if (pending)
                   Text(
                     unassigned
                         ? reviewUnassignedText(f['approvalMode'])

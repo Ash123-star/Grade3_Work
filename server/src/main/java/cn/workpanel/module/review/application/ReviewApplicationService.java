@@ -165,10 +165,30 @@ public class ReviewApplicationService {
         result.put("reviewer_id",current.getOrDefault("reviewer_id",null));
         result.put("reviewer_name",current.getOrDefault("reviewer_name",null));
         result.put("reviewer_configured",!current.isEmpty());
+        if (ReviewPolicy.customerRequest(row.get("kind")))
+            result.put("customer_reviewer",customerReviewerDetails(row,steps,current));
         result.put("reviewer_selectable","PENDING".equals(Db.str(row,"status"))
             && "DIRECT_MANAGER".equals(Db.str(row,"approval_mode"))
             && (viewer.id().equals(row.get("applicant_id")) || viewer.admin()));
         return result;
+    }
+
+    private Map<String,Object> customerReviewerDetails(Map<String,Object> row,
+            List<Map<String,Object>> steps,Map<String,Object> current) {
+        var pending="PENDING".equals(row.get("status"));
+        var reviewer=pending?current:steps.reversed().stream()
+            .filter(step->Set.of("APPROVED","REJECTED").contains(step.get("state")))
+            .findFirst().orElse(Map.of());
+        String id=Db.str(reviewer,"reviewer_id"), name=Db.str(reviewer,"reviewer_name");
+        if(id.isBlank()||name.isBlank())return Map.of();
+        var origin=repository.customerReviewerOrigin(Db.str(row,"company_id"),Db.str(row,"target_id"));
+        String responsible=Db.str(origin,"responsible_id");
+        String role=id.equals(origin.get("created_by"))?"CREATOR":id.equals(responsible)?"SUCCESSOR":"FALLBACK";
+        String previous=steps.reversed().stream()
+            .filter(step->"SUPERSEDED".equals(step.get("state"))&&!id.equals(step.get("reviewer_id")))
+            .map(step->Db.str(step,"reviewer_name")).filter(value->!value.isBlank()).findFirst()
+            .orElse("FALLBACK".equals(role)?Db.str(origin,"responsible_name"):"");
+        return Map.of("name",name,"role",role,"previous_name",previous);
     }
 
     @Transactional
@@ -230,6 +250,10 @@ public class ReviewApplicationService {
         if(proposal(row)) throw new ApiError(409,"PROPOSAL_REROUTE_UNSUPPORTED","不能跳过任务确认，请重新提交申请");
         if(Db.str(row,"approval_mode").equals("FOUNDER_PEER")) throw new ApiError(409,"REVIEW_RULE_RETIRED","旧创始人互审已作废，请重新提交");
         if(!row.get("status").equals("PENDING")) throw ApiError.conflict();
+        if(ReviewPolicy.customerRequest(row.get("kind"))) {
+            routing.refreshCustomer(row,actor);
+            return get(actor,id);
+        }
         // 历史已决定步骤只作为审计保留，不阻止仍待审的申请按当前关系重新路由。
         if(Db.str(row,"kind").equals("LOG")) throw new ApiError(409,"DIRECT_CONTENT_REQUIRED","历史日报审核候选已停用");
         repository.supersedePending(id,"申请人按当前审核规则重新路由");

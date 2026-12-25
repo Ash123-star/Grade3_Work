@@ -1,9 +1,15 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pandora_mobile/core/errors/api_failure.dart';
+import 'package:pandora_mobile/core/state/providers.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/notification_display.dart';
 import 'package:pandora_mobile/data/models/review_display.dart';
 import 'package:pandora_mobile/mock/mock_repository.dart';
+import 'package:pandora_mobile/features/common/detail_pages.dart';
+import 'package:pandora_mobile/theme/app_theme.dart';
+import 'support/local_test_state.dart';
 
 void main() {
   DemoStore focusStore() => DemoStore()
@@ -95,8 +101,58 @@ void main() {
     expect(reviewModeTitle('FOUNDER_PEER'), contains('已停用'));
     expect(reviewModeTitle('ADMIN_MEMBERSHIP'), '管理员确认');
     expect(reviewModeTitle(null), '直属上级审核');
+    expect(reviewModeTitle('CUSTOMER_TEAM'), '审核人');
+    expect(reviewUnassignedText('CUSTOMER_TEAM'), '暂无可用创始人');
     expect(reviewUnassignedText('FOUNDER_PEER'), contains('重新提交'));
     expect(notificationTitle('REVIEW_UNASSIGNED'), '有申请缺少审核人');
     expect(notificationResource('REVIEW_UNASSIGNED'), 'reviews');
+  });
+
+  testWidgets('customer review shows its replacement founder in the detail', (
+    tester,
+  ) async {
+    const employee = Session(id: 'employee', role: UserRole.employee);
+    final repository = MockRepository(
+      employee,
+      store: DemoStore()
+        ..records['reviews'] = [
+          const Record(
+            id: 'customer-review',
+            title: '申请查看客户字段',
+            ownerId: 'employee',
+            fields: {
+              'reviewState': '待审',
+              'reviewKind': 'CUSTOMER_ACCESS',
+              'approvalMode': 'CUSTOMER_TEAM',
+              'reviewerId': 'backup',
+              'reviewerName': '林岚',
+              'customerReviewer': {
+                'role': 'FALLBACK',
+                'name': '林岚',
+                'previous_name': '陈明',
+              },
+            },
+          ),
+        ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...localTestOverrides(),
+          sessionProvider.overrideWith((ref) => employee),
+          repositoryProvider.overrideWithValue(repository),
+        ],
+        child: MaterialApp(
+          theme: appTheme(),
+          home: const DetailPage('reviews', 'customer-review'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('审核人'), findsOneWidget);
+    expect(find.text('直属上级审核'), findsNothing);
+    expect(find.text('林岚'), findsOneWidget);
+    expect(find.text('审核人已变更'), findsOneWidget);
+    expect(find.textContaining('申请已转交林岚'), findsOneWidget);
   });
 }
