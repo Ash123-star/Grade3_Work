@@ -2,6 +2,7 @@ package cn.workpanel.module.customer;
 
 import cn.workpanel.core.Db;
 import cn.workpanel.module.message.application.MessageApplicationService;
+import cn.workpanel.module.review.application.ReviewRoutingService;
 import cn.workpanel.support.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
@@ -19,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
     "app.admin-phone=13900000001","app.web-admin-account=crm-web","app.jobs-enabled=false"})
 class CustomerV4IntegrationTest extends IntegrationTestSupport {
     @Autowired MessageApplicationService messages;
+    @Autowired ReviewRoutingService reviewRouting;
     @DynamicPropertySource static void isolate(DynamicPropertyRegistry p){QueueTestSchema.register(p);}
     String customer,path,other;
     @BeforeEach void customer() throws Exception {
@@ -120,7 +122,7 @@ class CustomerV4IntegrationTest extends IntegrationTestSupport {
         assertEquals(0,db.count("SELECT count(*) FROM customer_member_periods WHERE company_id=?",company));
         assertEquals(1,db.count("SELECT count(*) FROM customers WHERE company_id=?",company));
     }
-    @Test void disabledCreatorRequiresExplicitSuccessorWithoutLosingTheRequest()throws Exception{
+    @Test void disabledCreatorCanBeFormallyReplacedWithoutLosingTheRequest()throws Exception{
         share(employee,1);
         var request=post(202,path+"/access-requests",employee,Map.of("resources",List.of("field:phone"),"reason","核对客户"),Db.id());
         String review=request.path("reviewId").asText();
@@ -136,6 +138,74 @@ class CustomerV4IntegrationTest extends IntegrationTestSupport {
         assertTrue(projection.path("customer").has("phone"));
         assertEquals(founder,db.one("SELECT created_by FROM customers WHERE id=?",customer).get("created_by"));
         call(403,"PUT",path,other,Map.of("version",4,"kind","INDIVIDUAL","name","测试客户","status","ARCHIVED"));
+    }
+
+    @Test void customerRequestsUseAnEligibleFounderAndKeepTheSameReviewWhenReassigned()throws Exception{
+        String next=user(company,department,"","FOUNDER",false);
+        db.update("UPDATE users SET name='原审核人' WHERE id=?",founder);
+        db.update("UPDATE users SET name='配置审核人' WHERE id=?",other);
+        db.update("INSERT INTO company_review_fallbacks(company_id,reviewer_id,version,updated_by) VALUES (?,?,1,?)",company,other,admin);
+        db.update("INSERT INTO reporting_relations(employee_id,manager_id,company_id) VALUES (?,?,?)",employee,leader,company);
+        share(employee,1);
+        share(colleague,2);
+        var body=Map.of("resources",List.of("field:phone"),"reason","核对客户");
+        String access=path+"/access-requests";
+        String original="/reviews/"+post(202,access,employee,body,Db.id()).path("reviewId").asText();
+        assertEquals(founder,call(200,"GET",original,employee,null).path("reviewer_id").asText());
+        db.update("UPDATE users SET account='crm-web' WHERE id=?",admin);
+        db.update("UPDATE sessions SET web_admin=true WHERE user_id=?",admin);
+        call(200,"POST","/admin/console/employees/"+founder+"/revisions",admin,
+            Map.of("version",1,"reason","原审核人离职","status","DISABLED"));
+
+        String backup="/reviews/"+post(202,access,colleague,body,Db.id()).path("reviewId").asText();
+        var immediate=call(200,"GET",backup,colleague,null);
+        assertEquals(other,immediate.path("reviewer_id").asText());
+        assertEquals("FALLBACK",immediate.at("/customer_reviewer/role").asText());
+        assertEquals("原审核人",immediate.at("/customer_reviewer/previous_name").asText());
+
+        String id=original.substring("/reviews/".length());
+        var moved=call(200,"GET",original,employee,null);
+        assertEquals(other,moved.path("reviewer_id").asText());
+        assertEquals("SUPERSEDED",moved.at("/steps/0/state").asText());
+        assertEquals(3,moved.path("expected_version").asInt());
+        db.update("UPDATE users SET status='ACTIVE' WHERE id=?",founder);
+        db.update("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES (?,?,now()+interval '1 hour') ON CONFLICT DO NOTHING",
+            Db.hash(tokens.get(founder)),founder);
+        var decision=Map.of("approve",true,"expectedVersion",3);
+        call(403,"POST",original+"/decision",founder,decision);
+        call(403,"POST",original+"/decision",leader,decision);
+        call(403,"POST",original+"/decision",next,decision);
+
+        db.update("UPDATE users SET status='DISABLED' WHERE id IN (?,?)",founder,other);
+        var second=call(200,"POST",original+"/reroute",employee,Map.of());
+        assertEquals(next,second.path("reviewer_id").asText());
+        assertEquals("配置审核人",second.at("/customer_reviewer/previous_name").asText());
+        db.update("UPDATE users SET status='DISABLED' WHERE id=?",next);
+        var unavailable=call(200,"POST",original+"/reroute",employee,Map.of());
+        assertEquals("PENDING",unavailable.path("status").asText());
+        assertFalse(unavailable.path("reviewer_configured").asBoolean());
+
+        db.update("UPDATE users SET status='ACTIVE' WHERE id=?",next);
+        db.update("UPDATE review_requests SET routing_checked_at=NULL WHERE id=?",id);
+        reviewRouting.retryDue();
+        var recovered=call(200,"GET",original,employee,null);
+        assertEquals(next,recovered.path("reviewer_id").asText());
+        assertEquals(1,db.count("SELECT count(*) FROM review_steps WHERE request_id=? AND state='PENDING'",id));
+        var approved=call(200,"POST",original+"/decision",next,decision);
+        assertEquals("APPROVED",approved.path("status").asText());
+        assertEquals("配置审核人",approved.at("/customer_reviewer/previous_name").asText());
+        assertTrue(call(200,"GET",path,employee,null).path("customer").has("phone"));
+        assertEquals(founder,db.one("SELECT created_by FROM customers WHERE id=?",customer).get("created_by"));
+    }
+
+    @Test void oldReviewWithMissingCustomerDoesNotBlockRoutingRecovery(){
+        String request=Db.id();
+        db.update("""
+            INSERT INTO review_requests(id,company_id,applicant_id,kind,target_id,expected_version,before_value,candidate,reason,approval_mode)
+            VALUES (?,?,?,'CUSTOMER_UPDATE',?,0,'{}','{}','历史数据','CUSTOMER_TEAM')
+            """,request,company,employee,Db.id());
+        assertDoesNotThrow(reviewRouting::retryDue);
+        assertEquals(0,db.count("SELECT count(*) FROM review_steps WHERE request_id=?",request));
     }
     @Test void twoApproversCompeteForTheSamePeriod() throws Exception {
         share(employee,1);share(colleague,2);

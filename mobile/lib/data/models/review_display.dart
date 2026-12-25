@@ -1,5 +1,66 @@
 import 'models.dart';
 
+const customerFieldLabels = {
+  'name': '客户名称',
+  'kind': '客户类型',
+  'phone': '联系电话',
+  'email': '联系邮箱',
+  'externalId': '商城外部编号',
+  'note': '备注',
+  'status': '客户状态',
+  'contacts': '企业联系人',
+  'gender': '性别',
+  'birthDate': '生日',
+  'wechat': '微信号',
+  'address': '地址',
+  'creditCode': '信用代码',
+  'industry': '行业',
+  'companyScale': '企业规模',
+  'website': '网站',
+  'companyProfile': '企业简介',
+  'source': '来源',
+  'occupation': '职业',
+  'employer': '单位',
+  'jobTitle': '职务',
+  'preferences': '偏好与注意事项',
+  'cooperation': '合作意向与需求',
+  'lifecycleStage': '生命周期',
+  'tags': '标签',
+  'lastFollowUpAt': '最近跟进时间',
+};
+
+String? customerReviewTitle(Object? kind, {Object? changeType}) =>
+    switch (kind) {
+      'CUSTOMER_ACCESS' => '查看申请',
+      'CUSTOMER_UPDATE' => '资料修改申请',
+      'CUSTOMER_ENTRY_UPDATE' =>
+        changeType == 'ENTRY_CREATE' ? '新增条目申请' : '条目修改申请',
+      'CUSTOMER_FOLLOWUP' => '跟进申请',
+      _ => null,
+    };
+
+String customerAccessRequestText(Object? candidate) {
+  final fields = candidate is Map ? candidate : const {};
+  final resources = fields['requestedResources'] ?? fields['reviewResources'];
+  final names = <String>{
+    if (resources is List)
+      for (final code in resources.whereType<String>())
+        if (code.startsWith('field:'))
+          customerFieldLabels[code.substring('field:'.length)] ?? '未知字段',
+  };
+  final end = fields['endsAt'];
+  final date = businessEventTime(end);
+  final expiry = date != null
+      ? '至 ${date.toIso8601String().substring(0, 16).replaceFirst('T', ' ')}（上海时间）'
+      : fields.containsKey('endsAt') && end == null
+      ? '长期'
+      : '期限暂不可用';
+  return [
+    '申请查看：${names.isEmpty ? '范围暂不可用' : names.join('、')}',
+    '申请期限：$expiry',
+  ].join('\n');
+}
+
 const _labels = <String, String>{
   'title': '标题',
   'action': '申请操作',
@@ -99,13 +160,18 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
       'CALLBACK': '回访',
       'OTHER': '其他',
     };
+    final followUpDetails = snapshot['details'];
+    final other = followUpDetails is Map
+        ? followUpDetails['followUpOther']?.toString().trim() ?? ''
+        : '';
+    final method = methods[snapshot['followUpType']] ?? '其他';
     final next = DateTime.tryParse(
       '${snapshot['nextFollowUpAt']}',
     )?.toUtc().add(const Duration(hours: 8));
     return [
       '客户：${snapshot['customerName'] ?? '已授权客户'}',
       '跟进阶段：${snapshot['stage']}',
-      '跟进方式：${methods[snapshot['followUpType']] ?? '其他'}',
+      '跟进方式：${method == '其他' && other.isNotEmpty ? '其他（$other）' : method}',
       '下次跟进（上海时间）：${next == null ? '未设置' : next.toIso8601String().substring(0, 16).replaceFirst('T', ' ')}',
       '跟进说明：${snapshot['note'] ?? ''}',
       '附件：${(snapshot['attachments'] as List?)?.length ?? 0} 份',
@@ -119,24 +185,9 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
       }.contains(snapshot['changeType']) &&
       snapshot['changes'] is Map) {
     const labels = {
-      'name': '客户名称',
-      'gender': '性别',
-      'birthDate': '生日',
-      'phone': '电话',
-      'email': '邮箱',
-      'wechat': '微信号',
-      'address': '地址',
-      'creditCode': '信用代码',
-      'industry': '行业',
-      'companyScale': '企业规模',
-      'website': '网站',
-      'companyProfile': '企业简介',
-      'source': '客户来源',
+      ...customerFieldLabels,
+      'sourceOther': '其他来源说明',
       'tier': '客户等级',
-      'lifecycleStage': '生命周期',
-      'tags': '标签',
-      'note': '备注',
-      'contacts': '联系人',
       'title': '条目名称',
       'content': '条目内容',
     };
@@ -250,12 +301,21 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
 }
 
 String _customerChangeValue(Object? key, Object? value) {
+  if (key == 'status') {
+    return switch (value) {
+      'ACTIVE' => '正常',
+      'ARCHIVED' => '已归档',
+      null => '未填写',
+      _ => '状态暂不可用',
+    };
+  }
   const values = {
     'MICRO': '微型',
     'SMALL': '小型',
     'MEDIUM': '中型',
     'LARGE': '大型',
     'MALL': '商城',
+    'OUTREACH': '主动联系',
     'PARTNER_REFERRAL': '伙伴推荐',
     'OTHER': '其他',
     'NORMAL': '普通客户',
@@ -282,22 +342,28 @@ String _customerChangeValue(Object? key, Object? value) {
       'email': '邮箱',
       'wechat': '微信号',
       'decisionRole': '决策角色',
+      'decisionRoleOther': '决策角色说明',
       'isPrimary': '主联系人',
       'note': '备注',
     };
-    return value
+    final contacts = value
         .whereType<Map>()
         .map(
           (contact) => [
             for (final f in labels.entries)
-              if (contact[f.key] != null && contact[f.key] != '')
-                '${f.value}：${contact[f.key] is bool ? (contact[f.key] == true ? '是' : '否') : _customerChangeValue(f.key, contact[f.key])}',
+              if (contact.containsKey(f.key))
+                '${f.value}：${_customerChangeValue(f.key, contact[f.key])}',
           ].join(' · '),
         )
         .where((text) => text.isNotEmpty)
         .join('\n');
+    return contacts.isEmpty ? '无' : contacts;
   }
-  if (value is List) return value.whereType<String>().join('、');
+  if (value is List) {
+    final labels = value.whereType<String>().join('、');
+    return labels.isEmpty ? '无' : labels;
+  }
+  if (value is bool) return value ? '是' : '否';
   if (value is! String || value.isEmpty) return '未填写';
   return const {
         'companyScale',
@@ -310,14 +376,16 @@ String _customerChangeValue(Object? key, Object? value) {
       : value;
 }
 
-/// 审核模式对应的区块标题；未知或历史模式按直属上级展示。
+/// 审核模式对应的区块标题。
 String reviewModeTitle(Object? mode) => switch (mode) {
+  'CUSTOMER_TEAM' => '审核人',
   'FOUNDER_PEER' => '历史创始人互审（已停用）',
   'ADMIN_MEMBERSHIP' => '管理员确认',
   _ => '直属上级审核',
 };
 
 String reviewUnassignedText(Object? mode) => switch (mode) {
+  'CUSTOMER_TEAM' => '暂无可用创始人',
   'FOUNDER_PEER' => '旧待审申请已作废，请重新提交',
   'ADMIN_MEMBERSHIP' => '暂无可确认的管理员，申请保持待审',
   _ => '直属上级未配置，申请保持待审',

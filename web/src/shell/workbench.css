@@ -1115,30 +1115,56 @@
   display: grid;
   gap: 10px;
 }
-.reminder-item[data-slot='button'] {
-  width: 100%;
-  height: auto;
-  min-height: 0;
-  justify-content: flex-start;
+.reminder-item {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   gap: 12px;
   padding: 13px 14px;
   border-radius: 12px;
   border: 1px solid #e8ebf0;
   background: #fff;
   color: #202530;
-  font-weight: 500;
+}
+.reminder-item .reminder-copy[data-slot='button'] {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  display: grid;
+  justify-content: start;
+  gap: 3px;
+  padding: 4px 6px;
   white-space: normal;
   text-align: left;
 }
-.reminder-item[data-slot='button']:hover {
-  background: #fbfcfd;
-  border-color: #d6dee8;
-}
-.reminder-item .reminder-copy {
-  flex: 1;
-  min-width: 0;
+.contract-date-fields {
   display: grid;
-  gap: 3px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.contract-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+.contract-form-actions .contract-terminate-button[data-slot='button'] {
+  background: #b42318;
+  color: white;
+}
+.contract-form-actions .contract-terminate-button[data-slot='button']:hover:not(:disabled) {
+  background: #942016;
+}
+.contract-action-note {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f3f5f7;
+  color: #445267;
+}
+.contract-action-note.is-warning {
+  background: #fff0ec;
+  color: #9d261b;
 }
 .reminder-item .reminder-copy strong {
   font-size: 14px;
@@ -1209,11 +1235,15 @@
   cursor: default;
 }
 @media (max-width: 560px) {
+  .contract-date-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
   .salary-panel {
     align-items: flex-start;
     flex-direction: column;
   }
-  .reminder-item[data-slot='button'] {
+  .reminder-item {
     flex-wrap: wrap;
   }
   .reminder-left {

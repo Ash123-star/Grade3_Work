@@ -16,6 +16,8 @@
 
 本文说明当前运行 Spring Boot 后端使用的 PostgreSQL 数据库。实际启动时使用 `server/src/main/resources/db/migration/` 的 Flyway 迁移；`deploy/postgresql/` 是独立的数据基础设施包，字段模型和 ID 类型不同，不能把两套脚本混合执行。
 
+V81 更新 customer_review_routes，客户审核按在审步骤、责任创始人、公司备用创始人及同公司其他合资格创始人分派。显式移交给有效创始人时优先采用接任人。待审申请由路由恢复任务重新核对，沿用已有 review_steps 和审计表记录变更。
+
 V62 合同生命周期与 V63 公司后备审批见下文。V64 为 `offline_deliveries` 追加 location/outcome（旧记录为空串），新增带公司/客户/参与记录及附件复合外键的 `customer_participation_attachments`。
 
 V65（#130 / #107 / #116）允许 `member_value_entries` 记录带符号的前后净额，保留冲正约束；CREDIT 必须在原 `source_id` 和公司内 `commerce_import_id` 间二选一，新增客户活动时间索引。`commerce_import_previews.summary` 存预检报告，默认 30 分钟过期；升级前未确认的预检失效，须重新上传。

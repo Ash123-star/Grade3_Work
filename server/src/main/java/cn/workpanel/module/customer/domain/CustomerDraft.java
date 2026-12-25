@@ -10,8 +10,9 @@ import java.util.*;
 public record CustomerDraft(String kind,String name,String phone,String email,String externalId,String note,String status,
                             int version, List<String> ownerIds, boolean ownerProvided, List<Contact> contacts, Map<String,Object> profile) {
     public String ownerId(){return ownerIds.isEmpty()?null:ownerIds.getFirst();}
-    public record Contact(String id, String name, String role, String phone, String email,String decisionRole,String wechat,boolean isPrimary,String note) {
-        public Contact withId(String value){return new Contact(value,name,role,phone,email,decisionRole,wechat,isPrimary,note);}
+    public record Contact(String id, String name, String role, String phone, String email,String decisionRole,
+                          String decisionRoleOther,String wechat,boolean isPrimary,String note) {
+        public Contact withId(String value){return new Contact(value,name,role,phone,email,decisionRole,decisionRoleOther,wechat,isPrimary,note);}
     }
     public static final int MAX_NAME=200;
     public static final int MAX_NOTE=2000;
@@ -59,17 +60,21 @@ public record CustomerDraft(String kind,String name,String phone,String email,St
         var ids=new HashSet<String>();
         var contacts=new ArrayList<Contact>();
         for(Object raw:list) {
-            if(!(raw instanceof Map<?,?> contact)||!Set.of("id","name","role","phone","email","decisionRole","wechat","isPrimary","note").containsAll(contact.keySet()))
+            if(!(raw instanceof Map<?,?> contact)||!Set.of("id","name","role","phone","email","decisionRole","decisionRoleOther","wechat","isPrimary","note").containsAll(contact.keySet()))
                 throw ApiError.bad("INVALID_CONTACTS","联系人字段无效");
             String id=text(contact.get("id"),80,true);
             if(!id.isEmpty()&&(!update||!ids.add(id))) throw ApiError.bad("INVALID_CONTACTS","联系人标识无效或重复");
             String decision=text(contact.get("decisionRole"),32,true);
             if(!Set.of("","DECISION_MAKER","INFLUENCER","PROCUREMENT","FINANCE","OTHER").contains(decision)||
                     contact.containsKey("isPrimary")&&!(contact.get("isPrimary") instanceof Boolean))throw ApiError.bad("INVALID_CONTACTS","联系人角色或主联系人标志无效");
+            String decisionRoleOther=text(contact.get("decisionRoleOther"),100,true);
+            if ("OTHER".equals(decision) && (decisionRoleOther.isEmpty() || decisionRoleOther.indexOf(0)>=0))
+                throw ApiError.bad("INVALID_CONTACTS","请填写具体决策角色");
+            if (!"OTHER".equals(decision)) decisionRoleOther="";
             String contactName=text(contact.get("name"),100,false);
             if(hasDigit(contactName)) throw ApiError.bad("INVALID_CONTACT_NAME","联系人姓名不能包含数字");
             contacts.add(new Contact(id,contactName,text(contact.get("role"),100,true),
-                    CustomerProfileFields.phone(text(contact.get("phone"),32,true)),email(contact.get("email")),decision,
+                    CustomerProfileFields.phone(text(contact.get("phone"),32,true)),email(contact.get("email")),decision,decisionRoleOther,
                     text(contact.get("wechat"),64,true),Boolean.TRUE.equals(contact.get("isPrimary")),text(contact.get("note"),500,true)));
         }
         if(contacts.stream().filter(Contact::isPrimary).count()>1)throw ApiError.bad("INVALID_CONTACTS","仅允许一个主联系人");

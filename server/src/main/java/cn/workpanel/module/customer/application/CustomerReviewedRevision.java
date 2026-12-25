@@ -50,10 +50,10 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
                     if(!scope.contains("field:contacts"))touched=authorizedContacts(profile,changes,grants,assigned);
                 }else if(!whole)touched=authorizedContacts(profile,changes,grants,assigned);
             }
-            if(changes.containsKey("sourceOther")&&!changes.containsKey("source"))throw ApiError.bad("INVALID_FIELD","请同时提交来源");
             for(String key:changes.keySet())if(!(CustomerProfileFields.COLUMNS.containsKey(key)||Set.of("name","phone","email","note","contacts").contains(key))||
                 !(assigned||grants.contains("field:"+(key.equals("sourceOther")?"source":key))||("contacts".equals(key)&&touched!=null)))throw forbiddenField();
             var input=new HashMap<>(changes);input.put("kind",profile.get("kind"));input.put("version",version);if(!input.containsKey("name"))input.put("name",profile.get("name"));
+            if(changes.containsKey("sourceOther")&&!changes.containsKey("source"))input.put("source",profile.get("source"));
             if(touched!=null&&changes.containsKey("contacts"))input.put("contacts",mergedContacts(profile,changes));
             var draft=CustomerDraft.parse(input,true);
             changes.replaceAll((k,v)->switch(k){case "name"->draft.name();case "email"->draft.email();case "phone"->draft.phone();case "note"->draft.note();case "contacts"->{
@@ -98,6 +98,8 @@ public class CustomerReviewedRevision implements ReviewedRevisionApplication {
                 !(assigned||grants.contains("contact:"+id)||grants.contains("field:contacts"))||!seen.add(id))throw forbiddenField();
             var current=contacts(profile).stream().filter(c->id.equals(c.get("id"))).findFirst().orElseThrow(CustomerReviewedRevision::forbiddenField);
             var merged=new LinkedHashMap<>(current);patch.forEach((k,v)->merged.put(k.toString(),v));
+            if(!"OTHER".equals(merged.get("decisionRole")) && merged.containsKey("decisionRoleOther"))
+                merged.put("decisionRoleOther","");
             if(!current.equals(merged)){previous.add(current);next.add(merged);}
         }
         if(next.isEmpty())changes.remove("contacts");else changes.put("contacts",next);

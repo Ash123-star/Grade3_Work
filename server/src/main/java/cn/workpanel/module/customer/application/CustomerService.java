@@ -72,9 +72,19 @@ public class CustomerService {
         return sharing.external(request,key);
     }
     @Transactional public Map<String,Object> update(Actor request,String id,Map<String,Object> body) {
-        Actor a=founder(request);var draft=CustomerDraft.parse(body,true);
+        Actor a=founder(request);
         repo.lockProfileWrites(a);
+        CustomerSharingService.requireOpen(repo.lock(a,id));
         var before=repo.get(a,id);
+        if ("ARCHIVED".equals(body.get("status")) && body.keySet().equals(Set.of("version","status"))) {
+            int version=Db.version(body);
+            if(!Objects.equals(before.get("version"),version))throw ApiError.conflict();
+            if(!a.id().equals(before.get("createdBy")))throw ApiError.forbidden();
+            var archived=repo.archive(a,id,version);
+            repo.audit(a,"CUSTOMER_UPDATED",id,before,archived,"归档客户");
+            return archived;
+        }
+        var draft=CustomerDraft.parse(body,true);
         if(!Objects.equals(before.get("version"),draft.version())) throw ApiError.conflict();
         if(!draft.status().equals(before.get("status")) && !a.id().equals(before.get("createdBy")))throw ApiError.forbidden();
         if(!draft.kind().equals(before.get("kind")))throw ApiError.bad("INVALID_KIND","建档后不可更改客户类型");

@@ -5,8 +5,8 @@
 以下为 v4.0 工作区的接口，运行时路径见 [OpenAPI](openapi.json)。验收环境是否已升级，见[后端验证](backend-validation.md)。
 
 - `GET /api/customers/discovery?search=名称`：员工只可搜索本人当前已分享的客户，创始人可搜索本公司客户，管理员调用返回 403；空搜索或超过 100 字返回 400 `INVALID_SEARCH`，不能借此查询全库。`GET /api/customers` 仍按当前有效授权过滤，创始人可见本公司全部客户，员工仅见已分享客户。
-- `POST /api/customers/{id}/sharing`：创始人提交 `version,recipientId,resources,startsAt,reason`，可选 `endsAt`、`includeFuture`，时间须带时区。任一有效分享窗口内的员工自动成为对接员工，不再依赖 `collection:followup`，也不再区分“允许修改资料”权限；所有对接员工均可提交跟进和资料修改申请，由客户创建人或创始人审核。`includeFuture` 默认 `false`：`collection:entries`、`collection:progress`、`collection:tasks`、`collection:memberHistory` 仅展开分享时已有的条目、跟进、关联任务和会员流水，字段始终读取最新值，会员摘要读取当前金额；设为 `true` 后后续新增内容也自动可见。旧窗口迁移保留后续可见。多个窗口按有效授权取并集；全量会员历史授权优先于旧快照截止时间。`POST /api/customers/{id}/sharing/{window}/revoke` 提交 `version,reason`，仅撤销指定来源，撤权后下一次读取或下载立即按剩余授权过滤。
-- `POST /api/customers/{id}/access-requests` 提交 `resources,reason`，可选 `endsAt`，仅用于已分配员工申请本人尚未可见的字段（`field:*`）；未分配、已归档或跨公司客户返回 404，已可见字段返回 400 `ALREADY_AUTHORIZED`，已有待审申请返回 409 `ACCESS_PENDING`。纠错经 `POST .../change-requests` 提交 `changeType,expectedVersion,changes,reason`，支持 `PROFILE,ENTRY_CREATE,ENTRY_UPDATE`；所有已分享员工均可提交，仍受当前可见范围与版本校验，客户创建人审核，不按对接人、直属关系或分享者分配。责任失效后由在职创始人 `PUT .../review-founder`，传 `founderId,version,reason`。移交不改变创建人和归档权。上述分享、撤销、申请、移交均须 `Idempotency-Key`。
+- `POST /api/customers/{id}/sharing`：创始人提交 `version,recipientId,resources,startsAt,reason`，可选 `endsAt`、`includeFuture`，时间须带时区。任一有效分享窗口内的员工自动成为对接员工，不再依赖 `collection:followup`，也不再区分“允许修改资料”权限；所有对接员工均可提交跟进和资料修改申请，由自动分派的创始人审核。`includeFuture` 默认 `false`：`collection:entries`、`collection:progress`、`collection:tasks`、`collection:memberHistory` 仅展开分享时已有的条目、跟进、关联任务和会员流水，字段始终读取最新值，会员摘要读取当前金额；设为 `true` 后后续新增内容也自动可见。旧窗口迁移保留后续可见。多个窗口按有效授权取并集；全量会员历史授权优先于旧快照截止时间。`POST /api/customers/{id}/sharing/{window}/revoke` 提交 `version,reason`，仅撤销指定来源，撤权后下一次读取或下载立即按剩余授权过滤。
+- `POST /api/customers/{id}/access-requests` 提交 `resources,reason`，可选 `endsAt`，仅用于已分配员工申请本人尚未可见的字段（`field:*`）；未分配、已归档或跨公司客户返回 404，已可见字段返回 400 `ALREADY_AUTHORIZED`，已有待审申请返回 409 `ACCESS_PENDING`。纠错经 `POST .../change-requests` 提交 `changeType,expectedVersion,changes,reason`，支持 `PROFILE,ENTRY_CREATE,ENTRY_UPDATE`；所有已分享员工均可提交，仍受当前可见范围与版本校验，按本节客户分派规则审核。责任失效后仍可由在职创始人 `PUT .../review-founder`，传 `founderId,version,reason`。移交不改变创建人和归档权。上述分享、撤销、申请、移交均须 `Idempotency-Key`。
 - `GET /api/customers/{id}/progress` 只返回当前可见的正式记录。可组合 `actorId`、`followUpType`、`from` 和 `to`，按提交时间倒序，历史记录没有提交时间时用创建时间。起止时间须带时区，含起点、不含终点。例：`?followUpType=PHONE&from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z`。无效方式、时间倒置或重复参数返回 400；无客户权限返回 404。
 - `POST /api/customers/{id}/progress` 必填 `stage,note,followUpType` 与 `Idempotency-Key`。方式可选 `PHONE,WECHAT,VISIT,CALLBACK,OTHER`，仅 `OTHER` 接受非空 `followUpOther`。可传 `feedback,outcome,nextPlan,attachmentIds,nextFollowUpAt,banquetPeriodId`。创始人普通跟进返回 201；员工提审返回 202。只有对接员工能报告宴请，审核通过时原子核销指定有效期；冲突 409。`GET /api/customers/followup-plans` 仅返回本人计划。纯日期按上海 09:00 提醒；没有日期的较新正式记录结束本人旧计划。
 - `GET /api/customers/{id}/tasks` 按基础任务权限或该客户有效的 `collection:tasks` 授权返回关联任务；分享关闭 `includeFuture` 时仅返回分享时已有关联任务，开启后包含后续新增任务。标签只按本公司唯一全名自动关联，绑定后改名不换客户；重名由创始人 `PUT .../task-labels/{label}` 明确绑定，传 `bound,version`。
@@ -15,6 +15,11 @@
 `GET /api/reviews/routing-incidents?cursor=0&limit=20` 仅向使用移动会话的本公司指定管理账号返回待配置摘要，不返回客户名称、申请内容、理由或联系方式。处理关系修复后重用原申请；重建审核步骤不表示批准，也不改变业务目标版本。
 
 非 CRM 后备审批使用公司级配置，见[后备审核规则](#非-crm-后备审批2026-12-11issue-130)。
+
+### 归档与“其他”说明
+
+- 创始人归档本人创建的客户时可提交 `PUT /api/customers/{id}`，请求只带 `version` 和 `status=ARCHIVED`。归档后客户详情返回 `readOnly=true`，可按原权限查看历史。档案更新（含恢复启用）、跟进、补充条目和分享写入由服务端检查，归档客户返回 409 `CUSTOMER_ARCHIVED`。无读取权限时按原规则返回拒绝结果。
+- 客户来源为 `OTHER` 时须在同次建档、编辑或导入中填 `sourceOther`，跟进方式为 `OTHER` 时须填 `followUpOther`，联系人决策角色为 `OTHER` 时须填 `decisionRoleOther`。说明去掉首尾空白后须为 1 至 100 字，空白不通过。跟进说明随 `details` 写入跟进和审核记录，联系人说明随联系人 JSON 保存。改选预设项后不保存对应旧说明。
 
 ## 移动任务管理与客户关联详情（#172）
 
@@ -52,7 +57,7 @@ Issue #79 / OpenSpec `unified-oss-resource-storage`：上传文件正文统一�
 
 `GET /api/customer-operations/members/{customerId}/periods?offset=0&limit=10` 按开始日期倒序返回 `items,total`。每期提供会员编号、起止日、金额、`banquetUsed` 和 `banquetUsedAt`，不返回跟进正文或联系方式。`status` 按上海日期分为 `CURRENT`、`UPCOMING`、`EXPIRED`。非会员与跨公司 ID 均返回 404。旧的全客户钻取、交接和个人提醒处理接口不再提供。
 
-`GET /api/customer-operations/members/{customerId}/redemptions?offset=0&limit=10` 按兑现日期倒序返回 `items,total`。每条含 `id,periodId,memberNo,redeemedOn,amount,orderNo`，其中 `amount` 为两位小数文本，`redeemedOn` 为上海业务日期。只读，分页、权限及 404 语义与会员期接口一致。
+`GET /api/customer-operations/members/{customerId}/redemptions?offset=0&limit=10` 按兑现日期倒序返回 `items,total`。每条含 `id,periodId,memberNo,redeemedOn,amount,orderNo`，其中 `amount` 为两位小数文本，`redeemedOn` 为上海业务日期。记录包括已归档的历史兑现和商城导入中实际扣减的订单。商城订单以确认入账日期和实际扣减金额为准，同一客户的同一订单号只显示一次。只读，分页、权限及 404 语义与会员期接口一致。
 
 ## Web 管理控制台 `/api/admin/console`
 
@@ -148,7 +153,7 @@ Issue #94：“今日任务”候选来自完整的本人参与任务，仅 `REC
 
 `GET /reviews` 和 `GET /reviews/{id}` 按申请人、当前审核权限和客户审核范围过滤。`POST /reviews/{id}/decision` 提交 `{approve,reason,expectedVersion}`，驳回必须写明理由。服务端复核审核人、申请状态和目标版本，禁止自审。并发决定只生效一次，其余返回 409。
 
-客户申请由创建人或明确移交后的责任创始人审核。非客户业务使用直属审核及合格后备规则，创始人在自身业务权限内免审，任务参与人确认仍按任务规则执行。`POST /reviews/{id}/reroute` 供原申请人按当前关系重新路由，不能恢复已作废的申请。`POST /reviews/{id}/withdraw-customer` 仅允许申请人撤回本人待审客户申请，跟进撤回须带 `Idempotency-Key`。Web 管理会话不提供业务审批。
+客户申请提交时直接分派给创建人或正式接任人。无合资格责任人时，优先使用公司已配置的合格备用创始人，再按固定用户标识顺序选同公司其他合格创始人。当前审核人失效时在原申请自动改派。只有无可用创始人才暂留待分派。详情在原有审核字段外提供可选 customer_reviewer，包含 name、role（CREATOR、SUCCESSOR、FALLBACK）与 previous_name，供客户端展示当前审核人及变更。非客户业务使用直属审核及合格后备规则，创始人在自身业务权限内免审，任务参与人确认仍按任务规则执行。`POST /reviews/{id}/reroute` 供原申请人按当前关系重新路由，不能恢复已作废的申请。`POST /reviews/{id}/withdraw-customer` 仅允许申请人撤回本人待审客户申请，跟进撤回须带 `Idempotency-Key`。Web 管理会话不提供业务审批。
 
 ## 仪表盘、通知、分析和附件
 
@@ -265,11 +270,13 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 
 Web 合同管理中，「待签署」对应 `DRAFT`，预览后经管理员确认，按保存返回的版本调用 `/submit`。独立制稿只下载文件，不产生草稿记录。「待归档」只选择已有 `PENDING_SIGNATURE`，回读员工和版本、显示只读合同信息，通过 `signed-originals` 上传新签署件后调用 `/sign`，不得复用未签稿。此流程不自动启用员工；新员工入职仍走签署材料核对入口。
 
-员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；换版必须提供新签署件。提醒列表返回当前管理账号本人最新100条合同提醒，不按历史接收人分派，每条含 `days`、`remainingDays` 和 `level`（30 天内为 `URGENT`，60 天内为 `SOON`）。`POST /api/hr/reminders/run` 仅处理本公司上海当天距到期 60 天与 30 天两个节点，按合同版本、节点和接收人去重，不补发错过的历史节点，不生成 7 天或到期当天提醒；扫描后立即投递通知，`queued` 为本次新入队数量，随后 `GET /api/hr/reminders` 可直接读到。写接口不自动重试。
+员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；换版必须提供新签署件。`GET /api/hr/reminders` 实时返回本公司已到期及 60 天内到期的当前已签合同，按截止日排序，每份合同一条，无分页。响应中的 `id` 和 `object_id` 均为合同 ID，`created_at` 为合同创建时间，`version` 为当前版本。`level` 为 `EXPIRED`（已到期）、`URGENT`（0 至 30 天）或 `SOON`（31 至 60 天），`days` 为 30 或 60 天档位，`remainingDays` 最小为 0。`POST /api/hr/reminders/run` 仅处理本公司上海当天距到期 60 天与 30 天两个节点，按合同版本、节点和接收人去重，不补发错过的历史节点，不生成 7 天或到期当天提醒；扫描后立即投递站内通知，`queued` 为本次新入队数量。合同提醒列表可直接读取，无需先扫描。写接口不自动重试。
 
 首次入职仍须按 §7.9 归档有效签署材料，完成后账号直接为 `ACTIVE`，不经过待确认状态。已入职员工在资料编辑中可由管理员停用或恢复启用；`DISABLED → ACTIVE` 不重复检查合同归档或合同有效期。权限、公司范围、版本、原因、组织合法性及唯一管理员校验不变，已撤销的旧会话不会随恢复而复活，员工须重新登录。历史待确认账号仍不能通过普通资料编辑绕过首次入职。
 
-`GET /api/hr/contracts` 支持 `search`（员工姓名或合同标题）和 `filter`（ACTIVE、EXPIRING、EXPIRED、TERMINATED、HISTORY）。EXPIRING 含今天至未来 60 天。每条合同返回 `remainingDays` 与 `expiryLevel`（`URGENT` 为 30 天内，`SOON` 为 60 天内，另有 `ACTIVE`、`NOT_STARTED`、`EXPIRED`、`PENDING`、`TERMINATED`）。HISTORY 仅返回有至少两个同公司、原件就绪且非空的版本的合同，不按版本号推断。历史接口保留缺件标记供审计，阅读器不列出缺件版本。`POST /api/hr/contracts/{id}/terminate` 提交 `version,reason,effectiveOn`。有效终止日期须在合同期内且不晚于今天；终止保留历史，旧版本请求返回 409。
+`GET /api/hr/contracts` 支持 `search`（员工姓名或合同标题）和 `filter`（ACTIVE、EXPIRING、EXPIRED、TERMINATED、HISTORY）。EXPIRING 含今天至未来 60 天。每条合同返回 `remainingDays` 与 `expiryLevel`（`URGENT` 为 30 天内，`SOON` 为 60 天内，另有 `ACTIVE`、`NOT_STARTED`、`EXPIRED`、`PENDING`、`TERMINATED`）。HISTORY 仅返回有至少两个同公司、原件就绪且非空的版本的合同，不按版本号推断。历史接口保留缺件标记供审计，阅读器不列出缺件版本。`POST /api/hr/contracts/{id}/terminate` 提交 `version,reason,effectiveOn`。有效终止日期须在合同期内且不晚于今天。终止保留历史，并与停用账号、撤销已有会话同事务提交。初始合同终止入口的停用行为相同。旧版本返回 409，停用最后一个管理员返回 400 `LAST_ADMIN`。
+
+`POST /api/hr/contracts/{id}/renew` 限有效指定 Web 管理员续签本公司合同。请求字段同修订，必填 `employeeId,title,startsOn,endsOn,signedOn,signedConfirmed,attachmentId,version`，可选 `monthlySalary`。必须上传新签署件，续签截止日须晚于原截止日。返回当前合同及递增后的版本，旧版本和原件继续可读。失权 403，不可见 404，参数或原件不合法 400，版本已变化或已终止 409。无独立幂等键，重复提交旧版本返回 409。修订或续签使旧提醒失效，后续扫描按新截止日生成提醒。提交月薪时同步员工档案，留空保留员工当前月薪。
 
 ## 员工合同生命周期（#130）
 

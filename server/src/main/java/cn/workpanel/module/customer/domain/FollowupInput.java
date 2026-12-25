@@ -24,6 +24,8 @@ public record FollowupInput(String stage,String note,String method,OffsetDateTim
             if(k.equals("followUpOther")&&!method.equals("OTHER"))throw invalid("只有选择其他方式时可以补充说明");
             extra.put(k,text);
         }
+        if ("OTHER".equals(method) && !extra.containsKey("followUpOther"))
+            throw invalid("请填写具体跟进方式");
         OffsetDateTime next=null;
         if(body.get("nextFollowUpAt")!=null){
             String raw=Db.required(body,"nextFollowUpAt");

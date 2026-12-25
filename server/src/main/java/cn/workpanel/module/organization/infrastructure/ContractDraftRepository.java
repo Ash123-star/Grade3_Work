@@ -99,14 +99,6 @@ public class ContractDraftRepository {
             """, contractId, signedAttachment, actor.id(), actor.company(), employee, version);
     }
 
-    public int terminate(Actor actor, String employee, int version, String reason, LocalDate effectiveOn) {
-        return db.update("""
-            UPDATE employee_contract_drafts SET status='TERMINATED',terminated_at=now(),terminated_by=?,
-                termination_reason=?,termination_effective_on=?,version=version+1
-            WHERE company_id=? AND employee_id=? AND version=? AND status='SIGNED'
-            """, actor.id(), reason, effectiveOn, actor.company(), employee, version);
-    }
-
     public void failed(String company, String employee, int version, String error) {
         db.update("""
             UPDATE employee_contract_drafts SET generation_attempts=generation_attempts+1,last_generation_error=?

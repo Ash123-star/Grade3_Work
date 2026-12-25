@@ -72,15 +72,31 @@ public class CustomerOperationsRepository {
 
     public Map<String,Object> redemptions(Actor a,String customer,int offset,int limit){
         db.one("SELECT id FROM customers WHERE company_id=? AND id=?",a.company(),customer);
-        String from="""
-             FROM customer_member_redemptions r
-             JOIN customer_member_periods p ON p.company_id=r.company_id AND p.id=r.period_id
-             WHERE r.company_id=? AND r.customer_id=?
+        String history="""
+            WITH history AS (
+                SELECT r.id,r.period_id,p.member_no,r.redeemed_on,r.amount,r.order_no
+                FROM customer_member_redemptions r
+                JOIN customer_member_periods p ON (p.company_id,p.id)=(r.company_id,r.period_id)
+                WHERE r.company_id=? AND r.customer_id=?
+                UNION ALL
+                SELECT 'mall:'||o.order_no,o.period_id,p.member_no,
+                    (b.created_at AT TIME ZONE 'Asia/Shanghai')::date,o.deducted,o.order_no
+                FROM customer_member_periods p
+                JOIN member_import_orders o ON (o.company_id,o.period_id)=(p.company_id,p.id)
+                JOIN member_import_batches b ON (b.company_id,b.id)=(o.company_id,o.batch_id)
+                WHERE p.company_id=? AND p.customer_id=? AND o.deducted>0
+                  AND NOT EXISTS (
+                      SELECT 1 FROM customer_member_redemptions r
+                      WHERE (r.company_id,r.customer_id,r.order_no)=(p.company_id,p.customer_id,o.order_no)
+                  )
+            )
             """;
-        var items=db.rows("""
-            SELECT r.id,r.period_id AS "periodId",p.member_no AS "memberNo",
-              to_char(r.redeemed_on,'YYYY-MM-DD') AS "redeemedOn",r.amount::text AS amount,r.order_no AS "orderNo"
-            """+from+" ORDER BY r.redeemed_on DESC,r.id DESC LIMIT ? OFFSET ?",a.company(),customer,limit,offset);
-        return Map.of("items",items,"total",db.count("SELECT count(*)"+from,a.company(),customer));
+        var items=db.rows(history+"""
+            SELECT id,period_id AS "periodId",member_no AS "memberNo",
+              to_char(redeemed_on,'YYYY-MM-DD') AS "redeemedOn",amount::text AS amount,order_no AS "orderNo"
+            FROM history ORDER BY redeemed_on DESC,id DESC LIMIT ? OFFSET ?
+            """,a.company(),customer,a.company(),customer,limit,offset);
+        var total=db.count(history+"SELECT count(*) FROM history",a.company(),customer,a.company(),customer);
+        return Map.of("items",items,"total",total);
     }
 }

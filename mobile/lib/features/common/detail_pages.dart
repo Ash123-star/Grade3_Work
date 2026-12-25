@@ -20,6 +20,7 @@ import 'package:pandora_mobile/shared/widgets/paper_layout.dart';
 import 'package:pandora_mobile/theme/app_theme.dart';
 import 'package:pandora_mobile/data/models/models.dart';
 import 'package:pandora_mobile/data/models/log_edit_window.dart';
+import 'package:pandora_mobile/data/models/notification_display.dart';
 import 'package:pandora_mobile/shared/widgets.dart';
 import 'package:pandora_mobile/shared/pickers/premium_pickers.dart';
 import 'catalog.dart';
@@ -32,6 +33,73 @@ String _reviewMetadata(Record record) => [
   '申请人 ${displayPersonName(record.fields['applicantName'])}',
   prettyDate(record.fields['createdAt']),
 ].join(' · ');
+
+class _CustomerReviewerCard extends StatelessWidget {
+  const _CustomerReviewerCard({required this.fields, required this.pending});
+
+  final Map<String, dynamic> fields;
+  final bool pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final info = fields['customerReviewer'];
+    final reviewer = info is Map ? info : const <String, Object?>{};
+    final name = reviewer['name'] ?? fields['reviewerName'];
+    final prior = reviewer['previous_name'];
+    final role = switch (reviewer['role']) {
+      'CREATOR' => '客户创建人',
+      'SUCCESSOR' => '接任创始人',
+      'FALLBACK' => '备用创始人',
+      _ => null,
+    };
+    final detail = [?role, if (pending) '等待审核'].join(' · ');
+    return PaperSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            name == null
+                ? pending
+                      ? reviewUnassignedText('CUSTOMER_TEAM')
+                      : '未记录审核人'
+                : displayPersonName(name),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (pending && name == null)
+            const Text(
+              '申请已保留，符合条件的创始人恢复后将自动分派。',
+              style: TextStyle(color: CuteTokens.muted, fontSize: 12),
+            )
+          else if (detail.isNotEmpty)
+            Text(
+              detail,
+              style: const TextStyle(color: CuteTokens.muted, fontSize: 12),
+            ),
+          if (name != null && prior is String && prior.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            PaperSurface(
+              color: CuteTokens.yellow,
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '审核人已变更',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    '原审核人${displayPersonName(prior)}，申请已转交${displayPersonName(name)}。',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 class _ReviewListRow extends StatelessWidget {
   const _ReviewListRow({required this.record, required this.onTap});
@@ -150,6 +218,8 @@ class _ListPageState extends ConsumerState<ListPage> {
     if (messageBusy) return;
     final session = ref.read(sessionProvider);
     if (!session.canReadBusiness) return;
+    final isFollowupReminder =
+        message?.fields['notificationType'] == followupDueNotificationType;
     final repository = ref.read(repositoryProvider);
     setState(() {
       readingMessage = message?.id;
@@ -166,6 +236,7 @@ class _ListPageState extends ConsumerState<ListPage> {
         );
       } catch (error) {
         if (message == null ||
+            isFollowupReminder ||
             error is ApiFailure &&
                 [
                   FailureKind.forbidden,
@@ -180,7 +251,7 @@ class _ListPageState extends ConsumerState<ListPage> {
       if (!mounted) return;
       if (!sameSession(session)) return;
       _refreshMessages();
-      if (message == null) return;
+      if (message == null || isFollowupReminder) return;
       final target = message.fields['targetResource'];
       final id = message.fields['targetId'];
       if (id is! String ||
@@ -585,7 +656,12 @@ class _ListPageState extends ConsumerState<ListPage> {
                         )
                       else
                         InkWell(
-                          onTap: resource == 'notifications' && messageBusy
+                          onTap:
+                              resource == 'notifications' &&
+                                  (messageBusy ||
+                                      (r.fields['notificationType'] ==
+                                              followupDueNotificationType &&
+                                          r.fields['read'] == true))
                               ? null
                               : () => open(r),
                           child: Padding(
@@ -688,7 +764,8 @@ class _ListPageState extends ConsumerState<ListPage> {
                                     height: 18,
                                     child: SunnyLoadingIndicator(size: 18),
                                   )
-                                else
+                                else if (r.fields['notificationType'] !=
+                                    followupDueNotificationType)
                                   const Icon(Icons.chevron_right, size: 18),
                               ],
                             ),
@@ -1215,6 +1292,10 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             final f = item.fields,
                 resource = widget.resource,
                 status = '${item.fields['status'] ?? ''}';
+            final changeType = f['after'] is Map ? f['after']['changeType'] : null;
+            final customerApplicationTitle = resource == 'reviews'
+                ? customerReviewTitle(f['reviewKind'], changeType: changeType)
+                : null;
             Widget? bottom;
             final actions = <Widget>[];
             final children = <Widget>[];
@@ -1398,11 +1479,18 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             } else if (resource == 'reviews') {
               final self = item.ownerId == user.id;
               final pending = f['reviewState'] == '待审';
+              final access = f['reviewKind'] == 'CUSTOMER_ACCESS';
               final followup = f['reviewKind'] == 'CUSTOMER_FOLLOWUP';
+              final customerReview = f['approvalMode'] == 'CUSTOMER_TEAM';
+              final customerName = f['before'] is Map
+                  ? f['before']['customerVisibleName']
+                  : null;
               final unassigned =
                   f['reviewerConfigured'] == false || f['reviewerId'] == null;
               final creating =
-                  f['reviewKind'] == 'TASK_CREATE' || f['baseVersion'] == 0;
+                  f['reviewKind'] == 'TASK_CREATE' ||
+                  f['baseVersion'] == 0 ||
+                  changeType == 'ENTRY_CREATE';
               final assigned = f['reviewerId'] == user.id;
               if (!self && pending && assigned) {
                 bottom = button(
@@ -1416,13 +1504,19 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        item.title,
+                        customerApplicationTitle ?? item.title,
                         style: const TextStyle(
                           fontFamily: AppTypography.displayFamily,
                           fontSize: 21,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                      if (customerName is String &&
+                          customerName.trim().isNotEmpty &&
+                          customerName != '客户 #${f['targetId']}') ...[
+                        const SizedBox(height: 8),
+                        Text(customerName),
+                      ],
                       const SizedBox(height: 8),
                       Text(
                         _reviewMetadata(item),
@@ -1449,13 +1543,15 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   ),
                 ),
                 SectionHeader(
-                  followup
+                  access
+                      ? '查看权限'
+                      : followup
                       ? '客户跟进'
                       : creating
                       ? '创建内容'
                       : '修改内容',
                 ),
-                if (!creating) ...[
+                if (!access && !followup && !creating) ...[
                   PaperSurface(
                     outlined: true,
                     child: Column(
@@ -1485,7 +1581,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        followup
+                        access
+                            ? '申请范围和期限'
+                            : followup
                             ? '跟进详情'
                             : creating
                             ? '申请创建的内容'
@@ -1494,7 +1592,12 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        reviewSnapshotText(f['after'], f['displayReferences']),
+                        access
+                            ? customerAccessRequestText(f['after'])
+                            : reviewSnapshotText(
+                                f['after'],
+                                f['displayReferences'],
+                              ),
                         style: const TextStyle(height: 1.7),
                       ),
                       if (followup && pending)
@@ -1511,6 +1614,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                           '待审' =>
                             f['approval_mode'] == 'TASK_RECIPIENT'
                                 ? '等待接收人确认，任务尚未生效'
+                                : access
+                                ? '审核通过后可查看所申请的字段'
                                 : creating
                                 ? '审核通过后创建记录'
                                 : '审核通过后生效，审核前保留原内容',
@@ -1531,7 +1636,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   ),
                 ),
                 SectionHeader(reviewModeTitle(f['approvalMode'])),
-                if (pending)
+                if (customerReview)
+                  _CustomerReviewerCard(fields: f, pending: pending)
+                else if (pending)
                   Text(
                     unassigned
                         ? reviewUnassignedText(f['approvalMode'])
@@ -1574,7 +1681,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   ),
                 const SizedBox(height: 20),
                 Text(
-                  self ? '这是你发起的申请，不能审核自己的修改' : '申请人不能审核自己的修改',
+                  self ? '这是你发起的申请，不能审核自己的修改' : '申请人不能审核自己的申请',
                   style: const TextStyle(color: CuteTokens.muted, fontSize: 12),
                 ),
                 if (self &&
@@ -1818,7 +1925,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               title: resource == 'tasks'
                   ? '任务详情'
                   : resource == 'reviews'
-                  ? '修订审批'
+                  ? (customerApplicationTitle == null ? '修订审批' : '申请详情')
                   : resource.startsWith('logs')
                   ? '工作日志'
                   : '${resourceTitles[resource] ?? '记录'}详情',

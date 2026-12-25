@@ -210,12 +210,23 @@ class LiveCrmApi {
     String key,
   ) => _request('${_customer(id)}/change-requests', body: body, key: key);
 
-  Future<List<CrmRow>> listCustomerChangeRequests(String id) async =>
-      crmRows(await _read<List<dynamic>>('${_customer(id)}/change-requests'));
+  Future<List<CrmRow>> myCustomerRequests() async {
+    final requests = <String, CrmRow>{};
+    int? cursor = 0;
+    while (cursor != null) {
+      final page = await _page('/reviews', cursor, {'customerQueue': 'mine'});
+      for (final request in page.rows) {
+        requests[crmValue(request, 'id')] = request;
+      }
+      cursor = page.next;
+    }
+    return requests.values.toList();
+  }
 
-  Future<CrmRow> withdrawCustomerChangeRequest(String reviewId) => _request(
+  Future<CrmRow> withdrawCustomerRequest(String reviewId, String key) => _request(
     '/reviews/${Uri.encodeComponent(reviewId)}/withdraw-customer',
     body: {},
+    key: key,
   );
 
   Future<CrmRow> previewCustomers(

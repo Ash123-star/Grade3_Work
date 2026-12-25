@@ -104,6 +104,16 @@ public class ReviewRepository {
     public String customerReviewer(String id){
         return Db.str(db.one("SELECT reviewer_id FROM customer_review_routes WHERE request_id=?",id),"reviewer_id");
     }
+    public Map<String,Object> customerReviewerOrigin(String company,String customer){
+        var rows=db.rows("""
+            SELECT c.created_by,COALESCE(c.review_founder_id,c.created_by) AS responsible_id,
+                   u.name AS responsible_name
+            FROM customers c LEFT JOIN users u
+              ON (u.company_id,u.id)=(c.company_id,COALESCE(c.review_founder_id,c.created_by))
+            WHERE c.company_id=? AND c.id=?
+            """,company,customer);
+        return rows.isEmpty()?Map.of():rows.getFirst();
+    }
     public void lockCustomerDecision(String company,String id){
         var targets=db.rows("SELECT target_id FROM review_requests WHERE company_id=? AND id=? AND kind IN ('CUSTOMER_ACCESS','CUSTOMER_UPDATE','CUSTOMER_ENTRY_UPDATE','CUSTOMER_FOLLOWUP')",company,id);
         if(targets.isEmpty())return;

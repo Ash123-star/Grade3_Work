@@ -2,6 +2,13 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 客户审核自动接任（#130）
+
+- Windows 本地隔离 PostgreSQL 执行 Flyway 至 V81。`scripts/test-backend.ps1 -Tests 'CustomerV4IntegrationTest,CustomerIntegrationTest,ReviewIntegrationTest,ReviewFallbackIntegrationTest,MultiFounderReviewIntegrationTest'` 59 项通过，退出码 0。覆盖提交时直接使用备用创始人、停用引起同步转交、连续接任、直属上级和原审核人失权、无创始人后自动恢复、已决详情保留转交提示，以及缺客户的历史审批不影响恢复任务。
+- Flutter 审核详情组件、直属审核和 HTTP 读取回归 19 项通过。受影响文件静态分析通过，已构建指向本地 API 的 Android 调试包。日志位于 `output/customer-review-preview/`；云端发布和实体设备未验。
+- 本地答辩库从 V80 升到 V81 后，两条原本无审核人的存量客户资料申请都自动获得一名有效创始人，保留原申请及目标版本。
+- `openspec validate multi-founder-review --type change --strict` 通过。全量校验的既有 `flutter-backend-contract-gaps` 空变更仍失败。
+
 ## 任务列表、日历、接收卡片、日志与统计查询性能（2026-12-24 至 25 日）
 
 在 `good@ad2e81d` 上对比后端工作区修复，相关范围为 #28 的参与人和标签、#22 的日志授权。环境为 Windows 11、Java 21.0.8、PostgreSQL 16.15 和 Redis 7，隔离库含 1,012 个用户、10,001 个任务、50,050 条日志。沿用原接口和迁移，未改客户端。
@@ -268,6 +275,10 @@ V60 外部逐笔补记：同一隔离环境下上述四个后端测试类 43/43 
 非功能证据：访问安全由真实隔离后端测试验证隐藏字段不能搜索/筛选/导出、跨公司拒绝、审核差异裁剪（含联系人变更）和撤权后附件拒绝；可靠性由旧库升级、幂等重放、审批版本冲突与订单确认二次校验覆盖；窄屏可用性由 320/390px 浏览器布局、焦点和截图检查覆盖。Android 真机与正式通知通道、正式岗位与供应商实际文件样本以及大数据量性能指标仍待外部签收。
 
 ## 合同生命周期与非 CRM 后备审批（2026-12-11，Issue #130）
+
+合同终止与续签（2026-12-25，基于 `b6dd365b`）：`scripts/test-backend.ps1 -Tests 'HrContractIntegrationTest,ContractLifecycleIntegrationTest,AdminConsoleIntegrationTest#employedAccountsCanBeReenabledWithoutNewProofButMustLoginAgain'` 在本机隔离数据库通过 26 项，覆盖两条终止入口、旧会话撤销、最后一个管理员保护、员工月薪同步和新旧提醒切换。Web 构建通过，`npm.cmd run test:e2e -- contracts-v4.spec.ts --workers=2` 使用模拟接口通过 20 项，续签和终止弹窗截图位于 `output/web-redesign/`。扩大至员工管理完整测试类时有 7 项入职用例失败，未修改的 `b6dd365b` 复现同样失败。日志位于 `output/hr-contract-verification/`，本次未使用生产合同。
+
+到期提醒列表改为实时查询后，`scripts/test-backend.ps1 -Tests 'HrContractIntegrationTest,ContractLifecycleIntegrationTest'` 通过 25 项，覆盖逾期、当天、30 天和 60 天边界，以及站内通知重复记录不影响提醒条数。通过浏览器登录独立预览库，确认 3 份即将到期、2 份已到期，5 条均可打开续签弹窗。
 
 2026-12-17 本地复核（仅 `pandora-local` 演示公司）：`scripts/test-backend.ps1 -Tests 'SignedOriginalIntegrationTest,AdminConsoleIntegrationTest,ContractIntakeIntegrationTest,ContractLifecycleIntegrationTest,HrContractIntegrationTest,OrganizationIntegrationTest'` 在隔离数据容器通过 55 项；Web `npm run build` 通过，`contracts-v4.spec.ts`、`workbench.spec.ts` 和 `login.spec.ts` 共 22 项桌面和移动端模拟接口测试通过。核对历史筛选、当时的恢复启用材料校验、待确认用户的管理员查看及同版本下载。恢复规则现已由 #168 的账号启停验证替代。真实本机页面已验证会员侧栏金额与历史表、员工档案切换、待确认人员的草稿下载、3 份未签草稿、待归档空态及 9 页劳动合同翻页和专注阅读。转待签、选择待归档合同与上传签署件的前端测试为模拟接口，没有向日常库提交签署操作。数据库回读 23 人文件，20 份归档样本、3 份草稿，状态和入职日期未变；以上均不证明真实签署。日志见 `output/pandora-shad/contracts-v2/` 及其 `supplement/` 子目录，本地测试文件不提交。
 

@@ -146,7 +146,7 @@ public class JdbcCustomerRepository implements CustomerRepository {
         Db.conflict(db.update("""
             UPDATE customers SET kind=?,name=?,phone=?,email=?,external_id=?,note=?,status=?,version=version+1,updated_at=now(),
                 contacts=COALESCE(?::jsonb,contacts)
-            WHERE company_id=? AND id=? AND version=?
+            WHERE company_id=? AND id=? AND version=? AND status='ACTIVE'
             """,d.kind(),d.name(),d.phone(),d.email(),d.externalId(),d.note(),d.status(),
             contacts==null?null:db.write(contacts),a.company(),id,d.version()));
         writeExtensions(a,id,d);
@@ -157,6 +157,14 @@ public class JdbcCustomerRepository implements CustomerRepository {
             """,a.company(),id);
         return get(a,id);
     }
+    @Override public Map<String,Object> archive(Actor a,String id,int version) {
+        Db.conflict(db.update("""
+            UPDATE customers SET status='ARCHIVED',version=version+1,updated_at=now()
+            WHERE company_id=? AND id=? AND version=? AND status='ACTIVE'
+            """,a.company(),id,version));
+        return get(a,id);
+    }
+
     private void writeExtensions(Actor a,String id,CustomerDraft d) {
         if(d.profile().isEmpty())return;
         var columns=new StringJoiner(",");var args=new ArrayList<Object>();
