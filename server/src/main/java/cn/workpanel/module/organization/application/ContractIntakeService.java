@@ -54,18 +54,29 @@ public class ContractIntakeService {
         }
         return new Upload(name,"IMAGE","image/"+(ext.equals("jpg")?"jpeg":ext),file);
     }
-    public Map<String,Object> signedOriginal(Actor request,String employee,MultipartFile file)throws IOException{
+    public Map<String,Object> signedOriginal(Actor request,String employee,MultipartFile file,boolean prefill)throws IOException{
         var actor=access.require(request);
         repo.requireEmployee(actor,employee);
         if(file.getSize()>BinaryFiles.MAX_BYTES)throw new ApiError(413,"FILE_TOO_LARGE","签署件不能超过 10 MiB");
         var checked=check(file);
         byte[] bytes=file.getBytes();
-        if("PDF".equals(checked.type()))return files.saveSignedPdf(access.require(actor),employee,checked.name(),bytes);
-        byte[] rendered=renderer.render(checked.mime(),bytes);
-        var original=files.saveContract(access.require(actor),checked.name(),bytes,checked.mime());
-        var pdf=files.saveContract(access.require(actor),"签署件.pdf",rendered,"application/pdf");
-        repo.bindPreview(access.require(actor),employee,Db.str(original,"id"),Db.str(pdf,"id"));
-        return original;
+        Map<String,Object> original;
+        if("PDF".equals(checked.type()))original=files.saveSignedPdf(access.require(actor),employee,checked.name(),bytes);
+        else{
+            byte[] rendered=renderer.render(checked.mime(),bytes);
+            original=files.saveContract(access.require(actor),checked.name(),bytes,checked.mime());
+            var pdf=files.saveContract(access.require(actor),"签署件.pdf",rendered,"application/pdf");
+            repo.bindPreview(access.require(actor),employee,Db.str(original,"id"),Db.str(pdf,"id"));
+        }
+        if(!prefill)return original;
+        var result=new LinkedHashMap<>(original);
+        try{result.put("suggestedFields",worker.signingFields(actor,bytes,checked.type()));}
+        catch(ApiError e){
+            if(e.status==401||e.status==403)throw e;
+            result.put("suggestedFields",Map.of());
+            result.put("recognitionMessage","未能自动读取签署日期和月薪，请对照原件填写");
+        }
+        return result;
     }
     public Map<String,Object> upload(Actor request,List<MultipartFile> uploads)throws IOException{
         var a=access.require(request);
@@ -137,8 +148,6 @@ public class ContractIntakeService {
     private Map<String,Object> save(Actor a,String batch,String id,Map<String,Object> input){
         Db.fields(input,"itemId","version","matchAction","employee","employeeId","employeeVersion",
             "duties","dutiesVersion","contractTitle","startsOn","endsOn","signedOn","signedConfirmed","proofType","manualReason","identityConfirmed","monthlySalary");
-        if(input.containsKey("signedOn"))
-            throw ApiError.bad("SIGNED_DATE_AUTO_ONLY","合同签署日期以封面识别结果为准，无需手动填写");
         String proof=Db.str(input,"proofType");
         boolean founder="FOUNDER_APPOINTMENT".equals(proof);
         if(!founder && input.containsKey("proofType") && !"EMPLOYMENT_CONTRACT".equals(proof))
@@ -156,7 +165,7 @@ public class ContractIntakeService {
         // 先核验原件未被归档或成为待签稿，避免创建员工后才发现重复再整体回滚。
         hr.assertAvailableOriginal(a,Db.str(item,"attachment_id"));
         Map<String,Object> extracted=item.get("extracted_fields") instanceof Map<?,?> fields?db.read(fields):Map.of();
-        LocalDate signedOn=resolveSignedOn(extracted);
+        LocalDate signedOn=resolveSignedOn(input,extracted);
         String monthlySalary=resolveSalary(input,extracted);
         String action=Db.required(input,"matchAction");
         String employee;
@@ -191,20 +200,19 @@ public class ContractIntakeService {
         return Map.of("itemId",id,"employeeId",employee,"contractId",contractId);
     }
 
-    private LocalDate resolveSignedOn(Map<String,Object> extracted){
-        Object raw=extracted.get("signedOn");
+    private LocalDate resolveSignedOn(Map<String,Object> input,Map<String,Object> extracted){
+        Object raw=input.getOrDefault("signedOn",extracted.get("signedOn"));
         if(raw==null||raw.toString().isBlank())
-            throw ApiError.bad("SIGNED_DATE_NOT_FOUND","合同封面未识别到签署日期，请核对原件或重新上传清晰的合同封面");
+            throw ApiError.bad("SIGNED_DATE_NOT_FOUND","请对照原件填写签署日期");
         String value=raw.toString().strip();
         if(!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
-            throw ApiError.bad("SIGNED_DATE_INVALID","合同签署日期格式无效，请核对封面日期");
+            throw ApiError.bad("SIGNED_DATE_INVALID","合同签署日期格式无效，请核对原件");
         try{return LocalDate.parse(value);}
-        catch(java.time.DateTimeException e){throw ApiError.bad("SIGNED_DATE_INVALID","合同签署日期无效，请核对封面日期");}
+        catch(java.time.DateTimeException e){throw ApiError.bad("SIGNED_DATE_INVALID","合同签署日期无效，请核对原件");}
     }
 
     private String resolveSalary(Map<String,Object> input,Map<String,Object> extracted){
-        Object raw=input.get("monthlySalary");
-        if(raw==null||raw.toString().isBlank())raw=extracted.get("monthlySalary");
+        Object raw=input.getOrDefault("monthlySalary",extracted.get("monthlySalary"));
         if(raw==null||raw.toString().isBlank())return null;
         return EmployeeInput.salary(raw);
     }

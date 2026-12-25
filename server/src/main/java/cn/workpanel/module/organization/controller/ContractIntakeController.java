@@ -24,11 +24,12 @@ public class ContractIntakeController {
             "message",e.getMessage(),"traceId",String.valueOf(r.getAttribute("traceId"))));
     }
     /** v1 指定 Web 管理员为本公司员工上传私有签署件 file（PDF、PNG、JPEG、WebP 或 DOCX，最多 10 MiB），返回 id、文件名、大小和摘要。
+     * prefill=true 时附带有原文依据的 suggestedFields（签署日期、月薪），无法提取的值省略，解析服务不可用时仍返回已暂存文件。
      * 独立暂存，不切换合同；无版本、非幂等。404 员工不可见，413 超限，415/422 格式或解析失败。 */
     @PostMapping(value="/employees/{employeeId}/signed-originals",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String,Object> signedOriginal(HttpServletRequest r,@PathVariable String employeeId,
-            @RequestParam("file") MultipartFile file)throws IOException{
-        return service.signedOriginal(Actor.current(r),employeeId,file);
+            @RequestParam("file") MultipartFile file,@RequestParam(defaultValue="false") boolean prefill)throws IOException{
+        return service.signedOriginal(Actor.current(r),employeeId,file,prefill);
     }
     /** 上传1至20个独立合同原件 files[]，限10MiB/份、50MiB/批；202返回批次与文件队列。无版本、非幂等；400/413/415/422。 */
     @PostMapping(value=BASE,consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -83,7 +84,7 @@ public class ContractIntakeController {
                 ContentDisposition.attachment().filename(Db.str(file,"filename"),java.nio.charset.StandardCharsets.UTF_8).build().toString())
             .body((byte[])file.get("data"));
     }
-    /** 按batchId、items[].itemId/version 及编辑字段原子开户或关联、归档，返回员工和合同ID；签署日期仅取封面识别结果，items[].signedOn 不可提交（400 SIGNED_DATE_AUTO_ONLY）。必传Idempotency-Key；400字段、409版本/重复字段冲突。 */
+    /** 按batchId、items[].itemId/version 及核对字段原子开户或关联、归档，返回员工和合同ID。可提交核对后的 signedOn 和 monthlySalary，省略时沿用识别值。必传Idempotency-Key；400字段、409版本/重复字段冲突。 */
     @PostMapping(BASE+"/{batchId}/commit")
     public Map<String,Object> commit(HttpServletRequest r,@PathVariable String batchId,@RequestBody Map<String,Object> body,
         @RequestHeader("Idempotency-Key") String key){
