@@ -1,7 +1,7 @@
 name: pandora_mobile
 description: Pandora enterprise collaboration Android UI shell.
 publish_to: none
-version: 0.1.0+1
+version: 0.1.16+2026121801
 environment:
   sdk: ^3.10.7
 dependencies:
