@@ -15,6 +15,7 @@ public interface CustomerRepository {
     boolean hasSimilarActiveProfile(Actor actor,CustomerDraft draft);
     Map<String,Object> create(Actor actor,CustomerDraft draft,List<CustomerDraft.Contact> contacts);
     Map<String,Object> update(Actor actor,String id,CustomerDraft draft,List<CustomerDraft.Contact> contacts);
+    Map<String,Object> archive(Actor actor,String id,int version);
     default List<Map<String,Object>> progress(Actor actor,String customerId) {
         return progress(actor,customerId,ProgressFilter.ALL);
     }

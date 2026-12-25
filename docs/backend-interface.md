@@ -16,6 +16,11 @@
 
 非 CRM 后备审批使用公司级配置，见[后备审核规则](#非-crm-后备审批2026-12-11issue-130)。
 
+### 归档与“其他”说明
+
+- 创始人归档本人创建的客户时可提交 `PUT /api/customers/{id}`，请求只带 `version` 和 `status=ARCHIVED`。归档后客户详情返回 `readOnly=true`，可按原权限查看历史。档案更新（含恢复启用）、跟进、补充条目和分享写入由服务端检查，归档客户返回 409 `CUSTOMER_ARCHIVED`。无读取权限时按原规则返回拒绝结果。
+- 客户来源为 `OTHER` 时须在同次建档、编辑或导入中填 `sourceOther`，跟进方式为 `OTHER` 时须填 `followUpOther`，联系人决策角色为 `OTHER` 时须填 `decisionRoleOther`。说明去掉首尾空白后须为 1 至 100 字，空白不通过。跟进说明随 `details` 写入跟进和审核记录，联系人说明随联系人 JSON 保存。改选预设项后不保存对应旧说明。
+
 ## 移动任务管理与客户关联详情（#172）
 
 - `GET /api/tasks/management?cursor=0&limit=50&search=关键词&filters={}&dates={}`：只读正式任务表。`cursor` 是非负偏移，`limit` 为 1–50；返回 `{items,total,nextCursor}`，条目复用 `TaskListItem` 安全投影。列表、总数和候选选项按同一公司及实时组织范围计算。个人置顶优先，其次按截止时间及 ID 排序；日历和原任务列表契约不变。

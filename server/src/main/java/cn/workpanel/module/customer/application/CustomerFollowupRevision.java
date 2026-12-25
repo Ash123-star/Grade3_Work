@@ -37,6 +37,6 @@ public class CustomerFollowupRevision implements ReviewedRevisionApplication {
         var details=candidate.get("details") instanceof Map<?,?> map?map:Map.of();
         sharing.publishDetails(a,id,progress,review,details);
         files.transfer(a,review,progress,CustomerSharing.attachments(candidate.get("attachmentIds")));
-        customers.audit(a,"CUSTOMER_PROGRESS_ADDED",progress,null,saved,reason);
+        customers.audit(a,"CUSTOMER_PROGRESS_ADDED",progress,null,customers.progressEntry(a,id,progress),reason);
     }
 }

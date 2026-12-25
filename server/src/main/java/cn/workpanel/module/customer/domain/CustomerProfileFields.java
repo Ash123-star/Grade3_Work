@@ -49,7 +49,9 @@ public final class CustomerProfileFields {
             if(s.indexOf(0)>=0)throw invalid(key);
             result.put(key,key.equals("birthDate")?CustomerDraft.date(s,key).toString():s);
         }
-        if(result.containsKey("sourceOther") && result.get("sourceOther")!=null && !"OTHER".equals(result.get("source")))throw invalid("sourceOther");
+        if("OTHER".equals(result.get("source")) && result.get("sourceOther")==null)
+            throw ApiError.bad("INVALID_CUSTOMER_FIELD","请填写具体客户来源");
+        if(result.get("sourceOther")!=null && !"OTHER".equals(result.get("source")))throw invalid("sourceOther");
         if(result.containsKey("source") && !"OTHER".equals(result.get("source")))result.put("sourceOther",null);
         return result;
     }

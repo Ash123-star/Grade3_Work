@@ -567,20 +567,61 @@ class CustomerIntegrationTest {
         assertEquals(entry,call(201,"POST",path+"/progress","admin",stage,"progress"));
         call(409,"POST",path+"/progress","admin",Map.of("stage","已回访"),"progress");
         var archived=customerBody();archived.put("status","ARCHIVED");archived.put("version",1);
-        call(200,"PUT",path,"admin",archived,null);
+        call(200,"PUT",path,"admin",Map.of("status","ARCHIVED","version",1),null);
+        var current=call(200,"GET",path,"admin",null,null);
+        assertTrue(current.path("readOnly").asBoolean());
+        for(String capability:List.of("canEditProfile","canAppendProgress","canProposeEntry"))
+            assertFalse(current.path(capability).asBoolean());
+        var changed=new HashMap<>(archived);
+        changed.put("name","不应修改");changed.put("version",2);
+        assertEquals("CUSTOMER_ARCHIVED",call(409,"PUT",path,"admin",changed,null).path("code").asText());
+        changed.put("status","ACTIVE");
+        assertEquals("CUSTOMER_ARCHIVED",call(409,"PUT",path,"admin",changed,null).path("code").asText());
+        assertEquals("CUSTOMER_ARCHIVED",call(409,"POST",path+"/entries","admin",
+            Map.of("title","条目","content","不应新增","version",0),"archive-entry").path("code").asText());
+        assertEquals("CUSTOMER_ARCHIVED",call(409,"PUT",path+"/grants/"+uid("employee"),"admin",
+            Map.of("version",2,"resources",List.of("field:name")),null).path("code").asText());
         call(409,"POST",path+"/progress","admin",stage,"progress-again");
         assertEquals(1,call(200,"GET",path+"/progress","admin",null,null).size());
+        assertEquals(current.path("customer"),call(200,"GET",path,"admin",null,null).path("customer"));
+    }
+    @Test void otherRequiresExplanationAndSavesItInFollowupAndAudit() throws Exception {
+        var body=new HashMap<String,Object>(Map.of("kind","ENTERPRISE","name","说明测试公司","source","OTHER",
+            "contacts",List.of(Map.of("name","联系人","decisionRole","OTHER"))));
+        call(400,"POST","/customers","admin",body,null);
+        body.put("sourceOther","行业会议");
+        assertEquals("INVALID_CONTACTS",call(400,"POST","/customers","admin",body,null).path("code").asText());
+        body.put("contacts",List.of(Map.of("name","联系人","decisionRole","OTHER","decisionRoleOther"," 合同复核 ")));
+        var customer=call(201,"POST","/customers","admin",body,null);
+        assertEquals("行业会议",customer.path("sourceOther").asText());
+        assertEquals("合同复核",customer.at("/contacts/0/decisionRoleOther").asText());
+        String path="/customers/"+customer.path("id").asText();
+        var progress=new HashMap<String,Object>(Map.of("stage","阶段","note","核对安排","followUpType","OTHER","followUpOther","   "));
+        assertEquals("INVALID_PROGRESS",call(400,"POST",path+"/progress","admin",progress,"missing-other").path("code").asText());
+        progress.put("followUpOther"," 视频会议 ");
+        var saved=call(201,"POST",path+"/progress","admin",progress,"with-other");
+        assertEquals("视频会议",saved.at("/details/followUpOther").asText());
+        assertEquals(1,db.count("""
+            SELECT count(*) FROM audit_records WHERE company_id=? AND object_id=? AND type='CUSTOMER_PROGRESS_ADDED'
+              AND after_value #>> '{details,followUpOther}'='视频会议'
+            """,company,saved.path("id").asText()));
+        body.put("source","MALL");body.remove("sourceOther");body.put("version",1);
+        body.put("contacts",List.of(Map.of("id",customer.at("/contacts/0/id").asText(),"name","联系人",
+            "decisionRole","FINANCE","decisionRoleOther","旧内容")));
+        var updated=call(200,"PUT",path,"admin",body,null);
+        assertTrue(updated.path("sourceOther").isNull());
+        assertEquals("",updated.at("/contacts/0/decisionRoleOther").asText());
     }
     @Test void attachmentSubmissionIsAtomicAndDownloadsFollowCurrentProgressVisibility() throws Exception {
         String customer=create().path("id").asText(),path="/customers/"+customer;
         String window=call(201,"POST",path+"/sharing","admin",Map.of("version",1,"recipientId",uid("employee"),"startsAt",Instant.now().minusSeconds(60).toString(),"resources",List.of("field:name"),"reason","验证跟进"),"file-share").path("id").asText();
         String file=upload("employee"),otherFile=upload("colleague"),foreignFile=upload("otherAdmin");
-        call(403,"POST",path+"/progress","employee",Map.of("stage","Contact","note","核对附件","followUpType","OTHER","attachmentIds",List.of(otherFile)),"bad-owner");
-        call(404,"POST",path+"/progress","employee",Map.of("stage","Contact","note","核对附件","followUpType","OTHER","attachmentIds",List.of(foreignFile)),"bad-company");
-        call(404,"POST",path+"/progress","employee",Map.of("stage","Contact","note","核对附件","followUpType","OTHER","attachmentIds",List.of(file,"missing")),"rollback");
+        call(403,"POST",path+"/progress","employee",Map.of("stage","Contact","note","核对附件","followUpType","OTHER","followUpOther","视频会议","attachmentIds",List.of(otherFile)),"bad-owner");
+        call(404,"POST",path+"/progress","employee",Map.of("stage","Contact","note","核对附件","followUpType","OTHER","followUpOther","视频会议","attachmentIds",List.of(foreignFile)),"bad-company");
+        call(404,"POST",path+"/progress","employee",Map.of("stage","Contact","note","核对附件","followUpType","OTHER","followUpOther","视频会议","attachmentIds",List.of(file,"missing")),"rollback");
         assertEquals(0,db.count("SELECT count(*) FROM customer_progress WHERE company_id=? AND customer_id=?",company,customer));
         assertEquals(0,db.count("SELECT count(*) FROM customer_progress_attachments WHERE company_id=?",company));
-        var body=Map.of("stage","Contact","note","核对附件","followUpType","OTHER","attachmentIds",List.of(file));
+        var body=Map.of("stage","Contact","note","核对附件","followUpType","OTHER","followUpOther","视频会议","attachmentIds",List.of(file));
         var progress=approveFollowup(path,body,"with-file");
         assertEquals(file,progress.path("attachments").get(0).path("id").asText());
         assertFalse(progress.path("attachments").get(0).has("object_key"));

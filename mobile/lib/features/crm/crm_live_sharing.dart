@@ -1124,7 +1124,12 @@ class _FollowupFormState extends ConsumerState<_FollowupForm> {
             crmGap,
             if (method == 'OTHER')
               _field(
-                const _ValueField('followUpOther', '请说明跟进方式', 100),
+                const _ValueField(
+                  'followUpOther',
+                  '具体跟进方式',
+                  100,
+                  required: true,
+                ),
                 extra['followUpOther']!,
                 !saving && !denied,
               ),

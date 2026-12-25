@@ -37,7 +37,7 @@ const _profileFields = [
       'OTHER': '其他',
     },
   ),
-  _ValueField('sourceOther', '请说明客户来源', 100),
+  _ValueField('sourceOther', '具体客户来源', 100, required: true),
   _ValueField('occupation', '职业', 100),
   _ValueField('employer', '单位', 200),
   _ValueField('jobTitle', '职务', 100),
@@ -108,6 +108,7 @@ const _contactFields = [
       'OTHER': '其他',
     },
   ),
+  _ValueField('decisionRoleOther', '具体决策角色', 100, required: true),
   _ValueField('isPrimary', '主联系人', 5, choices: {'true': '是', 'false': '否'}),
   _ValueField('note', '联系人备注', 500, multiline: true),
 ];
@@ -187,6 +188,35 @@ class _CrmChoices extends StatelessWidget {
         ],
       ),
     ],
+  );
+}
+
+const _otherFields = {
+  'sourceOther': 'source',
+  'decisionRoleOther': 'decisionRole',
+};
+
+String _choiceLabel(_ValueField field, CrmRow row) {
+  final value = _formText(row[field.key]);
+  final label = field.choices[value] ?? value;
+  final explanation = _formText(row['${field.key}Other']);
+  return value == 'OTHER' && explanation.isNotEmpty
+      ? '其他（$explanation）'
+      : label;
+}
+
+Widget _conditionalField(
+  _ValueField field,
+  Map<String, TextEditingController> controllers,
+  bool enabled,
+) {
+  final selected = controllers[_otherFields[field.key]];
+  if (selected == null) return const SizedBox.shrink();
+  return ValueListenableBuilder(
+    valueListenable: selected,
+    builder: (_, value, _) => value.text == 'OTHER'
+        ? _field(field, controllers[field.key]!, enabled)
+        : const SizedBox.shrink(),
   );
 }
 
@@ -736,8 +766,11 @@ class _ProfileFormState extends State<_ProfileForm> {
         }
       } else {
         setState(() {
-          conflict = e.code == 'VERSION_CONFLICT';
-          error = conflict ? '档案版本已变化，请读取新版并核对修改。' : _error(e);
+          conflict =
+              e.code == 'VERSION_CONFLICT' || e.code == 'CUSTOMER_ARCHIVED';
+          error = e.code == 'VERSION_CONFLICT'
+              ? '档案版本已变化，请读取新版并核对修改。'
+              : _error(e);
         });
         if (conflict && scroll.hasClients) scroll.jumpTo(0);
       }
@@ -827,13 +860,8 @@ class _ProfileFormState extends State<_ProfileForm> {
               if (field.key == 'name') crmSection('基础身份与联系'),
               if (field.key == 'source') crmSection('商业属性'),
               if (field.key == 'creditCode') crmSection('企业信息'),
-              if (field.key == 'sourceOther')
-                ValueListenableBuilder(
-                  valueListenable: text['source']!,
-                  builder: (c, v, _) => v.text == 'OTHER'
-                      ? _field(field, text[field.key]!, !busy)
-                      : const SizedBox.shrink(),
-                )
+              if (_otherFields.containsKey(field.key))
+                _conditionalField(field, text, !busy)
               else
                 _field(field, text[field.key]!, !busy),
             ],
@@ -916,7 +944,10 @@ class _ValueFormState extends State<_ValueForm> {
   }
 
   CrmRow payload() => {
-    for (final field in widget.fields) field.key: text[field.key]!.text.trim(),
+    for (final field in widget.fields)
+      if (!_otherFields.containsKey(field.key) ||
+          text[_otherFields[field.key]]?.text == 'OTHER')
+        field.key: text[field.key]!.text.trim(),
   };
 
   Future<void> close() async {
@@ -949,6 +980,14 @@ class _ValueFormState extends State<_ValueForm> {
           setState(() => stale = true);
           await widget.reloadDraft!();
           if (mounted) Navigator.of(context).pop(false);
+          return;
+        }
+        if (e.code == 'CUSTOMER_ARCHIVED') {
+          await widget.reloadDraft!();
+          if (mounted) {
+            paperNotice(context, _error(e));
+            Navigator.of(context).pop(false);
+          }
           return;
         }
         if (e.code == 'VERSION_CONFLICT') {
@@ -1027,7 +1066,10 @@ class _ValueFormState extends State<_ValueForm> {
                   crmGap,
                 ],
                 for (final field in widget.fields)
-                  if (field.choices.isEmpty || field.choices.length > 3) ...[
+                  if (_otherFields.containsKey(field.key)) ...[
+                    _conditionalField(field, text, !busy),
+                  ] else if (field.choices.isEmpty ||
+                      field.choices.length > 3) ...[
                     _field(field, text[field.key]!, !busy),
                   ] else ...[
                     crmSection(field.label),

@@ -316,7 +316,9 @@ class _CustomerContentState extends State<_CustomerContent> {
         .whereType<String>()
         .toSet();
     final fields = type == 'PROFILE'
-        ? _profileFields.where((f) => allowed.contains(f.key)).toList()
+        ? _profileFields
+              .where((f) => allowed.contains(_otherFields[f.key] ?? f.key))
+              .toList()
         : const [
             _ValueField('title', '资料名称', 100, required: true),
             _ValueField(
@@ -358,7 +360,11 @@ class _CustomerContentState extends State<_CustomerContent> {
           version = latest['expectedVersion'];
           if (type == 'PROFILE') {
             final rights = (latest['editableFields'] as List? ?? []);
-            if (!fields.every((f) => rights.contains(f.key))) return null;
+            if (!fields.every(
+              (f) => rights.contains(_otherFields[f.key] ?? f.key),
+            )) {
+              return null;
+            }
             old = profile;
           } else if (entry != null) {
             final entryId = entry['id'];
@@ -381,7 +387,8 @@ class _CustomerContentState extends State<_CustomerContent> {
         submit: (body, key) async {
           final changes = <String, dynamic>{
             for (final f in fields)
-              if (_formText(old[f.key]) != body[f.key])
+              if (body.containsKey(f.key) &&
+                  _formText(old[f.key]) != body[f.key])
                 f.key: f.key == 'tags' ? _tags(body[f.key]) : body[f.key],
           };
           if (changes.isEmpty) {
@@ -471,11 +478,15 @@ class _CustomerContentState extends State<_CustomerContent> {
           final updated = {
             ...current,
             for (final f in _contactFields)
-              if (_formText(current[f.key]) != body[f.key])
+              if (body.containsKey(f.key) &&
+                  _formText(current[f.key]) != body[f.key])
                 f.key: f.key == 'isPrimary'
                     ? body[f.key] == 'true'
                     : body[f.key],
           };
+          if (updated['decisionRole'] != 'OTHER') {
+            updated.remove('decisionRoleOther');
+          }
           final changes = all
               ? [for (final c in contacts) c['id'] == contactId ? updated : c]
               : [updated];
@@ -495,12 +506,12 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 
   Widget? _archiveActions(CrmRow row, CrmRow data) {
+    if (row['status'] == 'ARCHIVED' || data['readOnly'] == true) return null;
     if (widget.scope.founder) {
       return data['canEditProfile'] != false
           ? CrmButton('编辑档案', () => edit(row), plain: true)
           : null;
     }
-    if (row['status'] == 'ARCHIVED') return null;
     final editable = (data['editableFields'] as List? ?? []).any(
       (k) => _profileFields.any((f) => f.key == k),
     );
@@ -540,7 +551,8 @@ class _CustomerContentState extends State<_CustomerContent> {
                   'cooperation',
                 }.contains(f.key) &&
                 _formText(row[f.key]).isNotEmpty)
-              (f.label, f.choices[row[f.key]] ?? _formText(row[f.key])),
+              if (!_otherFields.containsKey(f.key))
+                (f.label, _choiceLabel(f, row)),
           if (!row.containsKey('name') && row.containsKey('kind'))
             ('类型', row['kind'] == 'ENTERPRISE' ? '企业' : '个人'),
         ]),
@@ -610,12 +622,12 @@ class _CustomerContentState extends State<_CustomerContent> {
                                   crmStatusPill('主联系人', accent: true),
                                 if (contact['decisionRole'] != null)
                                   crmStatusPill(
-                                    _contactFields
-                                            .firstWhere(
-                                              (f) => f.key == 'decisionRole',
-                                            )
-                                            .choices[contact['decisionRole']] ??
-                                        '未指定',
+                                    _choiceLabel(
+                                      _contactFields.firstWhere(
+                                        (f) => f.key == 'decisionRole',
+                                      ),
+                                      contact,
+                                    ),
                                   ),
                               ],
                             ),
@@ -659,9 +671,11 @@ class _CustomerContentState extends State<_CustomerContent> {
       if (member != null) ...[const SizedBox(height: 16), member],
       crmSection(
         '补充资料',
-        action: widget.scope.founder
+        action: row['status'] == 'ARCHIVED' || data['readOnly'] == true
+            ? null
+            : widget.scope.founder
             ? CrmButton('新增资料', entryForm, plain: true)
-            : row['status'] != 'ARCHIVED' && data['canProposeEntry'] == true
+            : data['canProposeEntry'] == true
             ? CrmButton(
                 '提议新增条目',
                 () => requestChange(data, 'ENTRY_CREATE'),
@@ -680,9 +694,12 @@ class _CustomerContentState extends State<_CustomerContent> {
                   Expanded(
                     child: crmText(crmValue(entry, 'title'), 15, bold: true),
                   ),
-                  if (widget.scope.founder)
+                  if (row['status'] != 'ARCHIVED' &&
+                      data['readOnly'] != true &&
+                      widget.scope.founder)
                     CrmButton('编辑', () => entryForm(entry), plain: true)
                   else if (row['status'] != 'ARCHIVED' &&
+                      data['readOnly'] != true &&
                       (data['editableEntryIds'] as List? ?? []).contains(
                         entry['id'],
                       ))
@@ -988,16 +1005,7 @@ class _CustomerContentState extends State<_CustomerContent> {
       // PUT replaces core fields. Carry them over; omit contacts and extensions
       // so their current IDs and grants are preserved. Never send owner IDs.
       await widget.scope.api.updateCustomer(id, {
-        for (final k in [
-          'kind',
-          'name',
-          'phone',
-          'email',
-          'externalId',
-          'note',
-          'version',
-        ])
-          k: profile[k],
+        'version': profile['version'],
         'status': 'ARCHIVED',
       });
       if (mounted) {
@@ -1018,7 +1026,7 @@ class _CustomerContentState extends State<_CustomerContent> {
   Widget build(BuildContext context) {
     final data = widget.data;
     final profile = data['customer'] as CrmRow;
-    final active = profile['status'] != 'ARCHIVED';
+    final active = profile['status'] != 'ARCHIVED' && data['readOnly'] != true;
     final name = _shown(profile, 'name', '已分享客户资料');
     final org = profile['kind'] == 'ENTERPRISE';
     final member =
@@ -1070,6 +1078,7 @@ class _CustomerContentState extends State<_CustomerContent> {
               ),
             ],
           ),
+          if (!active) ...[crmGap, crmHint('客户已归档，可查看资料和历史记录。')],
           const SizedBox(height: 8),
           PaperTabs(const ['客户资料', '跟进记录', '关联任务'], tab, (next) {
             if (scroll.hasClients) scroll.jumpTo(0);
@@ -1078,19 +1087,21 @@ class _CustomerContentState extends State<_CustomerContent> {
           const Divider(height: 1, color: CrmTone.line),
         ],
       ),
-      dock: Row(
-        spacing: 10,
-        children: [
-          Expanded(
-            child: CrmButton(
-              widget.scope.founder ? '分享授权' : '我的申请',
-              widget.scope.founder ? () => share(data) : requests,
-            ),
-          ),
-          if (canWrite)
-            Expanded(child: CrmButton('写跟进', progress, primary: true)),
-        ],
-      ),
+      dock: active
+          ? Row(
+              spacing: 10,
+              children: [
+                Expanded(
+                  child: CrmButton(
+                    widget.scope.founder ? '分享授权' : '我的申请',
+                    widget.scope.founder ? () => share(data) : requests,
+                  ),
+                ),
+                if (canWrite)
+                  Expanded(child: CrmButton('写跟进', progress, primary: true)),
+              ],
+            )
+          : null,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1250,6 +1261,7 @@ class _FollowupDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final files = crmRows(stage['attachments']);
     final details = stage['details'] as Map? ?? const {};
+    final other = details['followUpOther']?.toString().trim() ?? '';
     final note = crmValue(stage, 'note').trim();
     final method = _FollowupFormState.methods[stage['followUpType']] ?? '其他';
     return CrmFrame(
@@ -1291,7 +1303,9 @@ class _FollowupDetail extends StatelessWidget {
                   ),
                 if (stage['followUpType'] != null)
                   Text(
-                    '沟通方式：${details['followUpOther'] ?? method}',
+                    method == '其他' && other.isNotEmpty
+                        ? '沟通方式：其他（$other）'
+                        : '沟通方式：$method',
                     style: PaperTokens.text(14),
                   ),
                 if (DateTime.tryParse('${stage['nextFollowUpAt']}')

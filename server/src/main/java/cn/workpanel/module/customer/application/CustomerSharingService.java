@@ -75,6 +75,7 @@ public class CustomerSharingService {
         if(reason.length()>500)throw ApiError.bad("INVALID_FIELD","原因最多500字");
         int version=Db.version(body);
         return keys.execute(a,"CRM_REVIEW_SUCCESSOR",key,Map.of("customer",id,"body",body),()->{
+            requireOpen(sharing.lock(a,id));
             var prior=sharing.takeOver(a,id,founder,version);
             customers.audit(a,"CUSTOMER_REVIEW_SUCCESSOR",id,prior,body,reason);
             events.publishEvent(new CustomerRoutingChanged(a,id));
@@ -87,6 +88,7 @@ public class CustomerSharingService {
         if(reason.length()>500)throw ApiError.bad("INVALID_FIELD","原因最多500字");
         int version=Db.version(body);
         return keys.execute(a,"CRM_REVOKE",key,Map.of("customer",id,"window",window,"body",body),()->{
+            requireOpen(sharing.lock(a,id));
             sharing.bump(a,id,version);
             sharing.revoke(a,id,window);
             customers.audit(a,"CUSTOMER_SHARE_REVOKED",id,null,Map.of("window",window),reason);
@@ -113,30 +115,32 @@ public class CustomerSharingService {
         var result=new LinkedHashMap<String,Object>();
         if(!founder)result.putAll(sharing.accessClock(a,id));
         var resources=access(a,id);
-        boolean assigned=founder||sharing.assigned(a,id);
-        var editable=founder?Set.<String>of():sharing.editable(a,id);
-        result.put("canEditProfile",founder);
-        result.put("canAppendProgress",!"ARCHIVED".equals(customers.get(a,id).get("status"))&&CustomerFollowupRevision.allowed(sharing,a,id));
-        result.put("canReadLinkedTasks",founder||resources.contains("collection:tasks")||resources.stream().anyMatch(k->k.startsWith("task:")));
-        result.put("canProposeEntry",assigned);
         var profile=customers.get(a,id);
+        boolean active=!"ARCHIVED".equals(profile.get("status"));
+        boolean assigned=founder||sharing.assigned(a,id);
+        var editable=founder||!active?Set.<String>of():sharing.editable(a,id);
+        result.put("readOnly",!active);
+        result.put("canEditProfile",active&&founder);
+        result.put("canAppendProgress",active&&CustomerFollowupRevision.allowed(sharing,a,id));
+        result.put("canReadLinkedTasks",founder||resources.contains("collection:tasks")||resources.stream().anyMatch(k->k.startsWith("task:")));
+        result.put("canProposeEntry",active&&assigned);
         result.put("expectedVersion",profile.get("version"));
         var visibleCustomer=readAll?profile:CustomerSharing.project(profile,resources);
         result.put("customer",visibleCustomer);
         result.put("memberValueEnabled",founder||resources.contains("collection:memberSummary")||resources.contains("collection:memberHistory")
             ||resources.stream().anyMatch(k->k.startsWith("memberHistoryBefore:")));
         result.putAll(memberValue.visibleFields(a,id,resources));
-        if(!founder)result.put("editableFields",(assigned?CustomerSharing.EDITABLE_FIELDS:editable.stream()
+        if(!founder)result.put("editableFields",!active?List.of():(assigned?CustomerSharing.EDITABLE_FIELDS:editable.stream()
             .filter(k->k.startsWith("field:")).map(k->k.substring(6)).filter(CustomerSharing.EDITABLE_FIELDS::contains)
             .collect(java.util.stream.Collectors.toSet())).stream().sorted().toList());
         if(founder||assigned||resources.contains("collection:memberSummary"))
             result.put("memberPeriod",sharing.period(a,id));
         var entries=sharing.entries(a,id).stream().filter(r->readAll||resources.contains("collection:entries")||resources.contains("entry:"+r.get("id"))).toList();
         result.put("entries",entries);
-        result.put("editableEntryIds",entries.stream().filter(r->founder||assigned||editable.contains("collection:entries")||editable.contains("entry:"+r.get("id"))).map(r->r.get("id")).toList());
+        result.put("editableEntryIds",entries.stream().filter(r->active&&(founder||assigned||editable.contains("collection:entries")||editable.contains("entry:"+r.get("id")))).map(r->r.get("id")).toList());
         if(visibleCustomer.get("contacts") instanceof List<?> contacts)
             result.put("editableContactIds",contacts.stream().filter(Map.class::isInstance).map(c->((Map<?,?>)c).get("id"))
-                .filter(cid->founder||assigned||editable.contains("field:contacts")||editable.contains("contact:"+cid)).toList());
+                .filter(cid->active&&(founder||assigned||editable.contains("field:contacts")||editable.contains("contact:"+cid))).toList());
         result.put("progress",visibleProgress(a,id,resources,ProgressFilter.ALL));
         result.put("pendingProgress",customers.pendingProgress(a,id));
         return result;
@@ -194,7 +198,7 @@ public class CustomerSharingService {
         Actor a=actors.fresh(request);CustomerSharing.requireFounder(a);
         Db.fields(body,"version","resources");int version=Db.version(body);
         var resources=CustomerSharing.resources(body.get("resources"));
-        var current=sharing.lock(a,id);
+        var current=sharing.lock(a,id);requireOpen(current);
         if(version!=((Number)current.get("version")).intValue()) throw ApiError.conflict();
         // 撤权无需接收人仍在职，允许清理已停用账号的旧授权。
         if(!resources.isEmpty()) sharing.recipient(a,user);
@@ -249,12 +253,12 @@ public class CustomerSharingService {
     @Transactional
     public Map<String,Object> addProgress(Actor request,String id,Map<String,Object> body,String key) {
         Actor a=actors.fresh(request);
-        sharing.lock(a,id);var visible=access(a,id);
+        var customer=sharing.lock(a,id);var visible=access(a,id);
+        requireOpen(customer);
         if(!CustomerFollowupRevision.allowed(sharing,a,id))throw ApiError.forbidden();
         var attachmentIds=CustomerSharing.attachments(body.get("attachmentIds"));
         if(key==null||!key.matches("[A-Za-z0-9:_.-]{1,128}")) throw ApiError.bad("INVALID_IDEMPOTENCY_KEY","跟进需要有效的Idempotency-Key");
         var receipt=keys.execute(a,"CUSTOMER_PROGRESS_ADD",key,Map.of("customerId",id,"body",body),()->{
-            requireOpen(customers.lock(a,id));
             var input=FollowupInput.parse(body,java.time.Instant.now());
             var next=input.next();String type=input.method(),stage=input.stage(),note=input.note();
             String period=input.details().get("banquetPeriodId");
@@ -282,7 +286,8 @@ public class CustomerSharingService {
             var saved=customers.addProgress(a,id,stage,note,type,next,null,null);
             sharing.publishDetails(a,id,Db.str(saved,"id"),null,input.details());
             files.bind(a,Db.str(saved,"id"),attachmentIds);
-            customers.audit(a,"CUSTOMER_PROGRESS_ADDED",Db.str(saved,"id"),null,saved,"");
+            String progressId=Db.str(saved,"id");
+            customers.audit(a,"CUSTOMER_PROGRESS_ADDED",progressId,null,customers.progressEntry(a,id,progressId),"");
             return Map.of("id",Db.str(saved,"id"));
         });
         if(receipt.containsKey("reviewId"))return receipt;

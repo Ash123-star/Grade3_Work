@@ -160,13 +160,18 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
       'CALLBACK': '回访',
       'OTHER': '其他',
     };
+    final followUpDetails = snapshot['details'];
+    final other = followUpDetails is Map
+        ? followUpDetails['followUpOther']?.toString().trim() ?? ''
+        : '';
+    final method = methods[snapshot['followUpType']] ?? '其他';
     final next = DateTime.tryParse(
       '${snapshot['nextFollowUpAt']}',
     )?.toUtc().add(const Duration(hours: 8));
     return [
       '客户：${snapshot['customerName'] ?? '已授权客户'}',
       '跟进阶段：${snapshot['stage']}',
-      '跟进方式：${methods[snapshot['followUpType']] ?? '其他'}',
+      '跟进方式：${method == '其他' && other.isNotEmpty ? '其他（$other）' : method}',
       '下次跟进（上海时间）：${next == null ? '未设置' : next.toIso8601String().substring(0, 16).replaceFirst('T', ' ')}',
       '跟进说明：${snapshot['note'] ?? ''}',
       '附件：${(snapshot['attachments'] as List?)?.length ?? 0} 份',
@@ -329,6 +334,7 @@ String _customerChangeValue(Object? key, Object? value) {
       'email': '邮箱',
       'wechat': '微信号',
       'decisionRole': '决策角色',
+      'decisionRoleOther': '决策角色说明',
       'isPrimary': '主联系人',
       'note': '备注',
     };
