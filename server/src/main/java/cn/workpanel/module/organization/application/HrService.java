@@ -7,10 +7,14 @@ import cn.workpanel.module.memory.infrastructure.*;
 import cn.workpanel.*;
 import cn.workpanel.module.organization.domain.ContractDates;
 import cn.workpanel.module.organization.domain.EmployeeInput;
+import cn.workpanel.module.organization.domain.OrganizationPolicy;
 import cn.workpanel.module.organization.infrastructure.HrRepository;
+import cn.workpanel.module.organization.infrastructure.OrganizationRepository;
+import cn.workpanel.module.review.application.ReviewRoutingService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.*;
 
 @Service
@@ -19,10 +23,16 @@ public class HrService {
     private final HrAccess access;
 
     private final BinaryFiles files;
-    public HrService(HrRepository repo, HrAccess access,BinaryFiles files) {
-        this.files=files;
+    private final OrganizationRepository organization;
+    private final ReviewRoutingService routing;
+
+    public HrService(HrRepository repo, HrAccess access, BinaryFiles files,
+                     OrganizationRepository organization, ReviewRoutingService routing) {
+        this.files = files;
         this.repo = repo;
         this.access = access;
+        this.organization = organization;
+        this.routing = routing;
     }
 
     public List<Map<String, Object>> reminders(Actor request) {
@@ -106,33 +116,75 @@ public class HrService {
         var actor=access.require(request);
         Db.fields(body,"version","effectiveOn","reason");
         int version=Db.version(body);
-        String reason=Db.required(body,"reason");
-        if(reason.isBlank()||reason.length()>500||reason.indexOf(0)>=0)throw ApiError.bad("INVALID_REASON","终止原因须为1至500字");
-        var day=ContractDates.date(body,"effectiveOn");
-        repo.lockEmployee(actor.company(),actor.id(),false);
+        String reason = terminationReason(body);
+        var day = ContractDates.date(body, "effectiveOn");
+        String employee = Db.str(repo.contract(actor, id, false), "employee_id");
+        lockTermination(actor, employee);
+        repo.lockRelatedDraft(actor, id);
+        var current = repo.contract(actor, id, true);
+        if (!Integer.valueOf(version).equals(current.get("version"))) throw ApiError.conflict();
+        return terminateLocked(actor, current, day, reason);
+    }
+
+    static String terminationReason(Map<String, Object> body) {
+        String reason = Db.required(body, "reason").strip();
+        if (reason.isEmpty() || reason.length() > 500 || reason.indexOf(0) >= 0)
+            throw ApiError.bad("INVALID_REASON", "终止原因须为1至500字");
+        return reason;
+    }
+
+    void lockTermination(Actor actor, String employee) {
+        organization.lockCompany(actor.company());
+        for (String person : new TreeSet<>(List.of(actor.id(), employee)))
+            repo.lockEmployee(actor.company(), person, person.equals(employee));
         access.require(actor);
-        repo.lockRelatedDraft(actor,id);
-        var current=repo.contract(actor,id,true);
-        if(!Integer.valueOf(version).equals(current.get("version"))||!"SIGNED".equals(current.get("status")))throw ApiError.conflict();
-        var start=java.time.LocalDate.parse(Db.str(current,"starts_on"));
-        var end=java.time.LocalDate.parse(Db.str(current,"ends_on"));
-        if(day.isAfter(ContractDates.today())||day.isBefore(start)||day.isAfter(end))
-            throw ApiError.bad("INVALID_CONTRACT_DATE","终止日期须在合同期内且不晚于今天");
-        Db.conflict(repo.terminateContract(actor,id,reason,day));
-        repo.endRelatedDraft(actor,id,day,reason);
-        var saved=detail(actor,id);
-        repo.saveVersion(actor,id,version+1,saved);
-        repo.audit(actor,"CONTRACT_TERMINATED",id,Map.of("version",version+1,"effectiveOn",day.toString()),reason);
+    }
+
+    /** 两个终止入口均在持有公司、员工及合同相关行锁时调用。 */
+    Map<String, Object> terminateLocked(Actor actor, Map<String, Object> current, LocalDate day, String reason) {
+        if (!"SIGNED".equals(current.get("status"))) throw ApiError.conflict();
+        var start = LocalDate.parse(Db.str(current, "starts_on"));
+        var end = LocalDate.parse(Db.str(current, "ends_on"));
+        if (day.isAfter(ContractDates.today()) || day.isBefore(start) || day.isAfter(end))
+            throw ApiError.bad("INVALID_CONTRACT_DATE", "终止日期须在合同期内且不晚于今天");
+
+        String id = Db.str(current, "id");
+        String employee = Db.str(current, "employee_id");
+        var account = repo.employeeAccount(actor.company(), employee);
+        if ("PENDING".equals(account.get("status")))
+            throw new ApiError(409, "EMPLOYEE_INACTIVE", "待确认员工须先完成入职");
+        boolean disable = "ACTIVE".equals(account.get("status"));
+        if (disable && "ADMIN".equals(account.get("role")))
+            OrganizationPolicy.lastAdministrator(Map.of("role", account.get("role"), "status", "DISABLED"),
+                organization.otherAdministrators(actor.company(), employee));
+
+        Db.conflict(repo.terminateContract(actor, id, reason, day));
+        repo.endRelatedDraft(actor, id, day, reason);
+        if (disable) {
+            repo.disableEmployee(actor.company(), employee);
+            routing.organizationChanged(actor, null);
+            repo.audit(actor, "CONTRACT_EMPLOYEE_DISABLED", employee, Map.of("contractId", id, "status", "DISABLED"), reason);
+        }
+        var saved = detail(actor, id);
+        int version = ((Number) saved.get("version")).intValue();
+        repo.saveVersion(actor, id, version, saved);
+        repo.audit(actor, "CONTRACT_TERMINATED", id,
+            Map.of("employeeId", employee, "version", version, "effectiveOn", day.toString()), reason);
         return saved;
     }
 
     @Transactional
     public Map<String, Object> save(Actor request, String id, Map<String, Object> body) {
-        return save(request,id,body,null);
+        return save(request, id, body, null, false);
+    }
+
+    @Transactional
+    public Map<String, Object> renew(Actor request, String id, Map<String, Object> body) {
+        return save(request, id, body, null, true);
     }
 
     Map<String,Object> archiveIntake(Actor actor,String item,Map<String,Object> body) {
-        return save(actor,null,body,Objects.requireNonNull(item));
+        return save(actor, null, body, Objects.requireNonNull(item), false);
     }
 
     String verifySignedFiles(Actor actor,String employee,String attachment,String item){
@@ -148,7 +200,7 @@ public class HrService {
         repo.assertAvailableOriginal(actor,attachment);
     }
 
-    private Map<String,Object> save(Actor request,String id,Map<String,Object> body,String item) {
+    private Map<String,Object> save(Actor request, String id, Map<String,Object> body, String item, boolean renewal) {
         Actor actor = access.require(request);
         Db.fields(body, "employeeId", "title", "startsOn", "endsOn", "attachmentId", "recipients", "version", "signedOn", "signedConfirmed", "monthlySalary");
         int version = Db.version(body);
@@ -189,16 +241,21 @@ public class HrService {
                 throw ApiError.bad("INVALID_EMPLOYEE","合同不能改归其他员工");
             if(old.get("signed_on")!=null && signedOn.isBefore(java.time.LocalDate.parse(old.get("signed_on").toString())))
                 throw ApiError.bad("INVALID_CONTRACT_DATE","新签署日不能早于上一版");
-            if(monthlySalary==null && old.get("monthly_salary")!=null) monthlySalary=old.get("monthly_salary").toString();
+            if (renewal && !end.isAfter(LocalDate.parse(Db.str(old, "ends_on"))))
+                throw ApiError.bad("INVALID_CONTRACT_DATE", "续签截止日须晚于原合同截止日");
+            String contractSalary = !renewal && monthlySalary == null && old.get("monthly_salary") != null
+                ? old.get("monthly_salary").toString() : monthlySalary;
             pdfId=verifySignedFiles(actor,employee,attachment,null);
-            Db.conflict(repo.updateContract(actor,id,employee,title,start,end,version,attachment,signedOn,monthlySalary));
+            Db.conflict(repo.updateContract(actor,id,employee,title,start,end,version,attachment,signedOn,contractSalary));
         }
-        if (monthlySalary != null) repo.syncSalary(actor,employee,monthlySalary,item!=null?"合同入职归档":"合同归档/修订");
+        String reason = renewal ? "合同续签" : item != null ? "合同入职归档" : "合同归档/修订";
+        if (monthlySalary != null) repo.syncSalary(actor, employee, monthlySalary, reason);
         repo.replaceRecipients(id, recipients);
         var saved = detail(actor, id);
         if(pdfId!=null)saved.put("pdfId",pdfId);
         repo.saveVersion(actor, id, version + 1, saved);
-        repo.audit(actor, "CONTRACT_ARCHIVED", id, Map.of("version", version + 1), "合同归档/修订");
+        repo.audit(actor, renewal ? "CONTRACT_RENEWED" : "CONTRACT_ARCHIVED", id,
+            Map.of("employeeId", employee, "version", version + 1, "endsOn", end.toString()), reason);
         return saved;
     }
 

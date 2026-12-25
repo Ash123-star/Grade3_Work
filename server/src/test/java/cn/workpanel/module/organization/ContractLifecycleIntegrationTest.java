@@ -109,6 +109,9 @@ class ContractLifecycleIntegrationTest extends IntegrationTestSupport {
             Map.of("version", 4, "reason", "协商解除", "effectiveOn", today()));
         assertEquals("TERMINATED", terminated.path("status").asText());
         assertEquals(5, terminated.path("version").asInt());
+        assertEquals("DISABLED", db.one("SELECT status FROM users WHERE id=?", employee).get("status"));
+        assertEquals(0, db.count("SELECT count(*) FROM sessions WHERE user_id=?", employee));
+        call(401, "GET", "/auth/me", employee, null);
         assertEquals(2,db.count("SELECT count(*) FROM employee_contract_versions WHERE contract_id=? AND original_id=? AND pdf_id=?",contract,attachment,pdfId));
         assertEquals("TERMINATED", db.one("SELECT status FROM employee_contracts WHERE id=?", contract).get("status"));
         assertEquals(0, reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")), company));

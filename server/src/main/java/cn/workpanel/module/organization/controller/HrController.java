@@ -27,8 +27,17 @@ import cn.workpanel.*;import cn.workpanel.module.message.application.MessageAppl
  @PostMapping("/contracts") @io.swagger.v3.oas.annotations.Operation(operationId="hr_create") public Object create(HttpServletRequest r,@RequestBody Map<String,Object>b){return service.save(Actor.current(r),null,b);}
  /** 修订；字段同归档，version必填，必须上传新的本人签署件，旧版本409。 */
  @PutMapping("/contracts/{id}") @io.swagger.v3.oas.annotations.Operation(operationId="hr_update") public Object update(HttpServletRequest r,@PathVariable String id,@RequestBody Map<String,Object>b){return service.save(Actor.current(r),id,b);}
- /** v1 指定 Web 管理员按合同 ID、version、effectiveOn 和 reason 终止当前合同，返回新版本并停止提醒。
-  * 无独立幂等键；日期或原因错误400、失权403、不可见404、旧版或重复终止409。 */
+ /** 指定 Web 管理员为本公司当前合同提交新签署件。字段同修订，version 必填，截止日须延长。
+  * 返回已续签的版本；无单独幂等键，非法字段或无效原件 400，失权 403，不可见 404，旧版或已终止 409。 */
+ @PostMapping("/contracts/{id}/renew")
+ @io.swagger.v3.oas.annotations.Operation(operationId="hr_renew", summary="续签员工合同",
+     description="仅指定Web管理员。字段同修订，version为当前合同版本，须上传新签署件并延长截止日。返回续签后的合同及版本。无独立幂等键；非法输入400，失权403，不可见404，旧版或已终止409。")
+ public Object renew(HttpServletRequest request, @PathVariable String id, @RequestBody Map<String,Object> body) {
+     return service.renew(Actor.current(request), id, body);
+ }
+
+ /** 指定 Web 管理员按合同 ID、version、effectiveOn 和 reason 终止，返回新版本并停用账号、撤销会话。
+  * 无独立幂等键；日期、原因错误或最后一个管理员400，失权403，不可见404，旧版或重复终止409。 */
  @PostMapping("/contracts/{id}/terminate")
  public Object terminate(HttpServletRequest request,@PathVariable String id,@RequestBody Map<String,Object> body){
      return service.terminate(Actor.current(request),id,body);
