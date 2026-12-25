@@ -53,4 +53,23 @@ public final class TaskParticipants {
         // 历史数据库升级失败时的安全只读兜底；V16 正常迁移后不会使用。
         return db.rows("SELECT DISTINCT u.id,u.name,u.profile->>'avatarAttachmentId' AS avatar_id FROM tasks t LEFT JOIN task_assignees a ON a.task_id=t.id JOIN users u ON u.id=t.owner_id OR u.id=a.user_id WHERE t.id=? ORDER BY u.id",taskId);
     }
+
+    /** 仅查询已授权的当前页，返回值中不暴露用于分组的任务 ID。 */
+    public static Map<String,List<Map<String,Object>>> forCards(Db db,String company,List<String> ids) {
+        if(ids.isEmpty()) return Map.of();
+        var args=new ArrayList<Object>();
+        args.add(company);
+        args.addAll(ids);
+        var rows=db.rows("""
+            SELECT p.task_id,u.id,u.name,u.profile->>'avatarAttachmentId' AS avatar_id
+            FROM task_participants p JOIN users u ON u.id=p.user_id AND u.company_id=p.company_id
+            WHERE p.company_id=? AND p.task_id IN (%s) ORDER BY p.task_id,u.id
+            """.formatted(Db.placeholders(ids.size())),args.toArray());
+        var result=new HashMap<String,List<Map<String,Object>>>();
+        for(var row:rows) {
+            String id=(String)row.remove("task_id");
+            result.computeIfAbsent(id,key->new ArrayList<>()).add(row);
+        }
+        return result;
+    }
 }

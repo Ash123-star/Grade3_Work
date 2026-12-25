@@ -67,14 +67,17 @@ public class AnalyticsRepository {
         String taskFilter=userFilter(q,args);
         var logScope=Business.accessibleLogOwnerClause(actor,"l"); args.addAll(logScope.args());
         String logFilter=userFilter(q,args);
-        var range=q.range(); args.add(range.from().toString()); args.add(range.to().toString());
+        var range=q.range();
+        // 日志按上海业务日先筛选，避免对整张历史表逐行做时区转换。任务仍按真实事件时间筛选。
+        args.add(range.first()); args.add(range.end());
+        args.add(range.from().toString()); args.add(range.to().toString());
         String group="COALESCE(u."+q.groupColumn()+",'unassigned')";
         String name=switch(q.groupBy()) { case "person" -> "u.name"; case "team" -> "COALESCE(tm.name,'未分配')"; default -> "COALESCE(d.name,'未分配')"; };
         String joins=" JOIN users u ON u.id=t.owner_id AND u.company_id=t.company_id LEFT JOIN departments d ON d.id=u.department_id AND d.company_id=u.company_id LEFT JOIN teams tm ON tm.id=u.team_id AND tm.company_id=u.company_id";
         String sql="WITH task_base AS (SELECT t.id,t.title,t.owner_id,t.version,t.phase,t.deadline,"+group+" AS group_id,"+name+" AS group_name,u.name AS owner_name,"
             +"e.dispatched_at,e.received_at,e.feedback_at,e.accepted_at,e.current_accepted_at FROM tasks t"+joins
             +" LEFT JOIN LATERAL (SELECT min(created_at) FILTER(WHERE type='DISPATCHED') AS dispatched_at,min(created_at) FILTER(WHERE type='RECEIVED') AS received_at,min(created_at) FILTER(WHERE type='FEEDBACK') AS feedback_at,min(created_at) FILTER(WHERE type='ACCEPTED') AS accepted_at,min(created_at) FILTER(WHERE type='ACCEPTED' AND sequence>COALESCE((SELECT max(r.sequence) FROM task_events r WHERE r.task_id=t.id AND r.type='REVISED'),0)) AS current_accepted_at FROM task_events WHERE task_id=t.id AND company_id=t.company_id) e ON true WHERE "+scope.sql()+taskFilter+"),"
-            +"log_base AS (SELECT l.id,l.business_date::text AS title,l.owner_id,l.version,l.business_date,"+group+" AS group_id,"+name+" AS group_name,u.name AS owner_name FROM daily_logs l JOIN users u ON u.id=l.owner_id AND u.company_id=l.company_id LEFT JOIN departments d ON d.id=u.department_id AND d.company_id=u.company_id LEFT JOIN teams tm ON tm.id=u.team_id AND tm.company_id=u.company_id WHERE "+logScope.sql()+" AND l.submitted"+logFilter+"),"
+            +"log_base AS (SELECT l.id,l.business_date::text AS title,l.owner_id,l.version,l.business_date,"+group+" AS group_id,"+name+" AS group_name,u.name AS owner_name FROM daily_logs l JOIN users u ON u.id=l.owner_id AND u.company_id=l.company_id LEFT JOIN departments d ON d.id=u.department_id AND d.company_id=u.company_id LEFT JOIN teams tm ON tm.id=u.team_id AND tm.company_id=u.company_id WHERE "+logScope.sql()+" AND l.submitted"+logFilter+" AND l.business_date>=? AND l.business_date<?),"
             +"all_facts AS (SELECT t.id,'tasks'::text AS resource,t.title,t.owner_id,t.owner_name,t.version,t.phase,t.deadline,t.group_id,t.group_name,v.metric,v.occurred_at FROM task_base t CROSS JOIN LATERAL (VALUES ('dispatched',t.dispatched_at),('received',t.received_at),('feedback',t.feedback_at),('accepted',t.accepted_at),('onTimeAcceptance',CASE WHEN t.current_accepted_at<=t.deadline THEN t.accepted_at END),('overdue',CASE WHEN t.phase<>'WITHDRAWN' AND t.deadline<now() AND (t.current_accepted_at IS NULL OR t.current_accepted_at>t.deadline) THEN t.deadline END)) v(metric,occurred_at) UNION ALL SELECT l.id,'logs',l.title,l.owner_id,l.owner_name,l.version,NULL::text,NULL::timestamptz,l.group_id,l.group_name,'diarySubmitted',l.business_date::timestamp AT TIME ZONE 'Asia/Shanghai' FROM log_base l),"
             +"facts AS (SELECT *, (occurred_at AT TIME ZONE 'Asia/Shanghai')::date AS bucket FROM all_facts WHERE occurred_at>=?::timestamptz AND occurred_at<?::timestamptz) ";
         return new Source(sql,args);

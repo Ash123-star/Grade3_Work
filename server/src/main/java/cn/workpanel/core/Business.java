@@ -65,10 +65,21 @@ public class Business {
         return logOwnerClause(a,alias,false);
     }
     private static Clause logOwnerClause(Actor a,String alias,boolean activeOnly) {
-        var args=new ArrayList<Object>(); args.add(a.company()); args.addAll(Arrays.asList(a.scopeArgs())); args.add(a.id());
-        String scoped="EXISTS (SELECT 1 FROM users scoped_user WHERE scoped_user.id="+alias+".owner_id AND scoped_user.company_id="+alias+".company_id"+(activeOnly?" AND scoped_user.status='ACTIVE'":"")+" AND ("+a.userScope("scoped_user")+"))";
-        String descendants=reportingAncestorPredicate(alias+".owner_id",alias+".company_id");
-        return new Clause(alias+".company_id=? AND ("+scoped+" OR "+descendants+")",args);
+        // 先按公司算出可见成员集合，避免每一篇日志都递归检查同一个作者。
+        var args=new ArrayList<Object>();
+        args.add(a.company());
+        args.add(a.company());
+        args.addAll(Arrays.asList(a.scopeArgs()));
+        String owners="SELECT scoped_user.id FROM users scoped_user WHERE scoped_user.company_id=?"
+            +(activeOnly?" AND scoped_user.status='ACTIVE'":"")+" AND ("+a.userScope("scoped_user")+")";
+        if(!a.global()) {
+            // 只有存在直属关系的成员才需要检查完整上级链，沿用详情的在职、跨公司和循环校验。
+            owners+=" UNION ALL SELECT rel.employee_id FROM reporting_relations rel WHERE rel.company_id=? AND "
+                +reportingAncestorPredicate("rel.employee_id","rel.company_id");
+            args.add(a.company());
+            args.add(a.id());
+        }
+        return new Clause(alias+".company_id=? AND "+alias+".owner_id IN ("+owners+")",args);
     }
     public static void page(int cursor,int limit) { if(cursor<0||limit<1||limit>100) throw ApiError.bad("INVALID_PAGE","cursor >= 0, limit 1–100"); }
     public static List<String> strings(Map<String,Object> m,String key) {
