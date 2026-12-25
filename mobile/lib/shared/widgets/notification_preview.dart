@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:pandora_mobile/data/models/models.dart';
+import 'package:pandora_mobile/data/models/notification_display.dart';
 
 String notificationContent(Record message) {
+  if (message.fields['notificationType'] == followupDueNotificationType) {
+    return '请到公司 → 客户目录，查看「今日跟进」或「已逾期」。';
+  }
   for (final value in [
     message.fields['summary'],
     message.subtitle,

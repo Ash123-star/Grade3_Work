@@ -1,5 +1,66 @@
 import 'models.dart';
 
+const customerFieldLabels = {
+  'name': '客户名称',
+  'kind': '客户类型',
+  'phone': '联系电话',
+  'email': '联系邮箱',
+  'externalId': '商城外部编号',
+  'note': '备注',
+  'status': '客户状态',
+  'contacts': '企业联系人',
+  'gender': '性别',
+  'birthDate': '生日',
+  'wechat': '微信号',
+  'address': '地址',
+  'creditCode': '信用代码',
+  'industry': '行业',
+  'companyScale': '企业规模',
+  'website': '网站',
+  'companyProfile': '企业简介',
+  'source': '来源',
+  'occupation': '职业',
+  'employer': '单位',
+  'jobTitle': '职务',
+  'preferences': '偏好与注意事项',
+  'cooperation': '合作意向与需求',
+  'lifecycleStage': '生命周期',
+  'tags': '标签',
+  'lastFollowUpAt': '最近跟进时间',
+};
+
+String? customerReviewTitle(Object? kind, {Object? changeType}) =>
+    switch (kind) {
+      'CUSTOMER_ACCESS' => '查看申请',
+      'CUSTOMER_UPDATE' => '资料修改申请',
+      'CUSTOMER_ENTRY_UPDATE' =>
+        changeType == 'ENTRY_CREATE' ? '新增条目申请' : '条目修改申请',
+      'CUSTOMER_FOLLOWUP' => '跟进申请',
+      _ => null,
+    };
+
+String customerAccessRequestText(Object? candidate) {
+  final fields = candidate is Map ? candidate : const {};
+  final resources = fields['requestedResources'] ?? fields['reviewResources'];
+  final names = <String>{
+    if (resources is List)
+      for (final code in resources.whereType<String>())
+        if (code.startsWith('field:'))
+          customerFieldLabels[code.substring('field:'.length)] ?? '未知字段',
+  };
+  final end = fields['endsAt'];
+  final date = businessEventTime(end);
+  final expiry = date != null
+      ? '至 ${date.toIso8601String().substring(0, 16).replaceFirst('T', ' ')}（上海时间）'
+      : fields.containsKey('endsAt') && end == null
+      ? '长期'
+      : '期限暂不可用';
+  return [
+    '申请查看：${names.isEmpty ? '范围暂不可用' : names.join('、')}',
+    '申请期限：$expiry',
+  ].join('\n');
+}
+
 const _labels = <String, String>{
   'title': '标题',
   'action': '申请操作',
@@ -119,24 +180,9 @@ String reviewSnapshotText(Object? snapshot, Object? references) {
       }.contains(snapshot['changeType']) &&
       snapshot['changes'] is Map) {
     const labels = {
-      'name': '客户名称',
-      'gender': '性别',
-      'birthDate': '生日',
-      'phone': '电话',
-      'email': '邮箱',
-      'wechat': '微信号',
-      'address': '地址',
-      'creditCode': '信用代码',
-      'industry': '行业',
-      'companyScale': '企业规模',
-      'website': '网站',
-      'companyProfile': '企业简介',
-      'source': '客户来源',
+      ...customerFieldLabels,
+      'sourceOther': '其他来源说明',
       'tier': '客户等级',
-      'lifecycleStage': '生命周期',
-      'tags': '标签',
-      'note': '备注',
-      'contacts': '联系人',
       'title': '条目名称',
       'content': '条目内容',
     };
@@ -256,6 +302,7 @@ String _customerChangeValue(Object? key, Object? value) {
     'MEDIUM': '中型',
     'LARGE': '大型',
     'MALL': '商城',
+    'OUTREACH': '主动联系',
     'PARTNER_REFERRAL': '伙伴推荐',
     'OTHER': '其他',
     'NORMAL': '普通客户',
@@ -285,19 +332,24 @@ String _customerChangeValue(Object? key, Object? value) {
       'isPrimary': '主联系人',
       'note': '备注',
     };
-    return value
+    final contacts = value
         .whereType<Map>()
         .map(
           (contact) => [
             for (final f in labels.entries)
-              if (contact[f.key] != null && contact[f.key] != '')
-                '${f.value}：${contact[f.key] is bool ? (contact[f.key] == true ? '是' : '否') : _customerChangeValue(f.key, contact[f.key])}',
+              if (contact.containsKey(f.key))
+                '${f.value}：${_customerChangeValue(f.key, contact[f.key])}',
           ].join(' · '),
         )
         .where((text) => text.isNotEmpty)
         .join('\n');
+    return contacts.isEmpty ? '无' : contacts;
   }
-  if (value is List) return value.whereType<String>().join('、');
+  if (value is List) {
+    final labels = value.whereType<String>().join('、');
+    return labels.isEmpty ? '无' : labels;
+  }
+  if (value is bool) return value ? '是' : '否';
   if (value is! String || value.isEmpty) return '未填写';
   return const {
         'companyScale',

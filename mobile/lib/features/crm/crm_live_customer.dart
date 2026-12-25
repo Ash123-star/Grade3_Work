@@ -406,7 +406,7 @@ class _CustomerContentState extends State<_CustomerContent> {
   Future<void> requestFields() async {
     final row = widget.data['customer'] as CrmRow;
     final visible = <String>{
-      for (final key in _shareFields.keys)
+      for (final key in customerFieldLabels.keys)
         if (row.containsKey(key)) key,
     };
     final receipt = await widget.scope.open<CrmRow>(
@@ -423,7 +423,7 @@ class _CustomerContentState extends State<_CustomerContent> {
   }
 
   Future<void> requests() async {
-    await widget.scope.open<void>(context, _CustomerRequests(widget.scope, id));
+    await widget.scope.open<void>(context, _CustomerRequests(widget.scope));
     if (mounted) refresh();
   }
 
@@ -1083,7 +1083,7 @@ class _CustomerContentState extends State<_CustomerContent> {
         children: [
           Expanded(
             child: CrmButton(
-              widget.scope.founder ? '分享授权' : '我的修改申请',
+              widget.scope.founder ? '分享授权' : '我的申请',
               widget.scope.founder ? () => share(data) : requests,
             ),
           ),
@@ -1342,18 +1342,17 @@ class _FollowupDetail extends StatelessWidget {
 }
 
 class _CustomerRequests extends StatefulWidget {
-  const _CustomerRequests(this.scope, this.id);
+  const _CustomerRequests(this.scope);
   final _Scope scope;
-  final String id;
   @override
   State<_CustomerRequests> createState() => _CustomerRequestsState();
 }
 
 class _CustomerRequestsState extends State<_CustomerRequests> {
   late Future<List<CrmRow>> rows = load();
+  final withdrawKeys = <String, String>{};
   bool busy = false;
-  Future<List<CrmRow>> load() =>
-      widget.scope.api.listCustomerChangeRequests(widget.id);
+  Future<List<CrmRow>> load() => widget.scope.api.myCustomerRequests();
   void refresh() => setState(() => rows = load());
   Future<void> refreshRequests() async {
     refresh();
@@ -1364,7 +1363,11 @@ class _CustomerRequestsState extends State<_CustomerRequests> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await widget.scope.api.withdrawCustomerChangeRequest(id);
+      await widget.scope.api.withdrawCustomerRequest(
+        id,
+        withdrawKeys.putIfAbsent(id, newCalendarCommandKey),
+      );
+      withdrawKeys.remove(id);
       if (mounted) refresh();
     } catch (e) {
       if (mounted) showAppNotice(context, _error(e), NoticeTone.warning);
@@ -1375,8 +1378,8 @@ class _CustomerRequestsState extends State<_CustomerRequests> {
 
   @override
   Widget build(BuildContext context) => CrmFrame(
-    title: '我的修改申请',
-    subtitle: '客户资料',
+    title: '我的申请',
+    subtitle: '客户申请',
     back: () => Navigator.pop(context),
     onRefresh: refreshRequests,
     body: FutureBuilder(
@@ -1384,20 +1387,30 @@ class _CustomerRequestsState extends State<_CustomerRequests> {
       builder: (context, s) {
         if (s.hasError) return _failure(s.error, refresh);
         if (!s.hasData) return const LinearProgressIndicator();
-        if (s.requireData.isEmpty) return crmHint('暂无修改申请');
+        if (s.requireData.isEmpty) return crmHint('暂无客户申请');
         return Column(
           children: [
             for (final r in s.requireData)
               ListTile(
-                title: Text(crmValue(r, 'reason')),
+                title: Text(customerReviewTitle(r['kind']) ?? '客户申请'),
                 subtitle: Text(
-                  const {
-                        'PENDING': '待审',
-                        'APPROVED': '已通过',
-                        'REJECTED': '已驳回',
-                        'SUPERSEDED': '已撤回或失效',
-                      }[r['status']] ??
-                      '未知',
+                  [
+                    const {
+                          'PENDING': '待审',
+                          'APPROVED': '已通过',
+                          'REJECTED': '已驳回',
+                          'SUPERSEDED': '已撤回或失效',
+                        }[r['status']] ??
+                        '未知',
+                    if (DateTime.tryParse(crmValue(r, 'created_at'))
+                        case final submittedAt?)
+                      MaterialLocalizations.of(context).formatShortDate(
+                        submittedAt.toLocal(),
+                      ),
+                    if (r['status'] == 'PENDING' &&
+                        crmValue(r, 'reviewer_name').isNotEmpty)
+                      '审核人 ${crmValue(r, 'reviewer_name')}',
+                  ].join(' · '),
                 ),
                 onTap: () => context.push(
                   '/me/reviews/${Uri.encodeComponent(crmValue(r, 'id'))}',

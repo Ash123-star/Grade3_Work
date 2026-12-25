@@ -1,3 +1,5 @@
+const followupDueNotificationType = 'FOLLOWUP_DUE';
+
 /// Notification protocol codes stay unchanged; only presentation is localized.
 String notificationCategory(Object? type) => switch (type) {
   'TASK_COMMENT' || 'LOG_COMMENT' => '评论',
@@ -42,6 +44,7 @@ String notificationTitle(Object? type) => switch (type) {
   'AI_READY' => 'AI 分析已完成',
   'AI_WORK_UPDATED' => 'AI 工作状态更新',
   'DELIVERY_CHECKED' => '任务交付检查已完成',
+  followupDueNotificationType => '客户跟进到期',
   _ => '工作通知',
 };
 

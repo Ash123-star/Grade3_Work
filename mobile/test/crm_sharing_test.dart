@@ -306,15 +306,18 @@ class _Fixture {
         }
         changeRequest = Map<String, dynamic>.from(r.data as Map);
         ok({'reviewId': 'review', 'status': 'PENDING'}, 202);
-      case ('GET', '/customers/c/change-requests'):
-        ok([
-          if (changeRequest != null)
-            {
-              'id': 'review',
-              'reason': changeRequest!['reason'],
-              'status': withdrawn ? 'SUPERSEDED' : 'PENDING',
-            },
-        ]);
+      case ('GET', '/reviews') when r.queryParameters['customerQueue'] == 'mine':
+        ok({
+          'items': [
+            if (changeRequest != null)
+              {
+                'id': 'review',
+                'kind': 'CUSTOMER_UPDATE',
+                'status': withdrawn ? 'SUPERSEDED' : 'PENDING',
+              },
+          ],
+          'total': changeRequest == null ? 0 : 1,
+        });
       case ('POST', '/reviews/review/withdraw-customer'):
         withdrawn = true;
         ok({'id': 'review', 'status': 'SUPERSEDED'});
@@ -1029,7 +1032,7 @@ void main() {
     });
     expect(find.text('old-wx'), findsOneWidget);
     expect(find.text('new-wx'), findsNothing);
-    await tap(tester, '我的修改申请');
+    await tap(tester, '我的申请');
     await tap(tester, '撤回');
     expect(fixture.withdrawn, isTrue);
     expect(find.text('已撤回或失效'), findsOneWidget);

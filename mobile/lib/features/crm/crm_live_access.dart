@@ -19,11 +19,11 @@ class _AccessApplicationState extends State<_AccessApplication> {
   String? error;
 
   Map<String, String> get requestable => {
-    for (final e in _shareFields.entries)
+    for (final e in customerFieldLabels.entries)
       if (!widget.visible.contains(e.key)) 'field:${e.key}': e.value,
   };
   Map<String, String> get allFields => {
-    for (final e in _shareFields.entries) 'field:${e.key}': e.value,
+    for (final e in customerFieldLabels.entries) 'field:${e.key}': e.value,
   };
   Set<String> get visibleResources => {
     for (final key in widget.visible) 'field:$key',

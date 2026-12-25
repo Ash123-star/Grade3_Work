@@ -1,34 +1,5 @@
 part of 'crm_live_workspace.dart';
 
-const _shareFields = {
-  'name': '客户名称',
-  'kind': '客户类型',
-  'phone': '联系电话',
-  'email': '联系邮箱',
-  'externalId': '商城外部编号',
-  'note': '备注',
-  'status': '客户状态',
-  'contacts': '企业联系人',
-  'gender': '性别',
-  'birthDate': '生日',
-  'wechat': '微信号',
-  'address': '地址',
-  'creditCode': '信用代码',
-  'industry': '行业',
-  'companyScale': '企业规模',
-  'website': '网站',
-  'companyProfile': '企业简介',
-  'source': '来源',
-  'occupation': '职业',
-  'employer': '单位',
-  'jobTitle': '职务',
-  'preferences': '偏好与注意事项',
-  'cooperation': '合作意向与需求',
-  'lifecycleStage': '生命周期',
-  'tags': '标签',
-  'lastFollowUpAt': '最近跟进时间',
-};
-
 const _shareCollections = {
   'collection:tasks': '关联任务（只读）',
   'collection:entries': '全部补充资料',
@@ -277,7 +248,7 @@ class _SharePageState extends State<_SharePage> {
   Map<String, String> get resources => {
     ..._shareCollections,
 
-    for (final f in _shareFields.entries)
+    for (final f in customerFieldLabels.entries)
       if ((detail['customer'] as CrmRow).containsKey(f.key))
         'field:${f.key}': f.value,
     for (final c in crmRows(detail['customer']['contacts']))

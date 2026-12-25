@@ -35,6 +35,7 @@ class InboxSyncAdapter implements HttpClientAdapter {
       emptyDiary = false;
   bool failDiary = false,
       forbiddenDiary = false,
+      followupDue = false,
       unknownTarget = false,
       removedTarget = false;
   Completer<void>? commandGate, diaryGate;
@@ -77,7 +78,8 @@ class InboxSyncAdapter implements HttpClientAdapter {
           for (final i in pageIndices)
             {
               'id': 'item-$i',
-              'title': i == 30 ? '后页唯一记录' : '工作消息$i',
+              if (o.path != '/notifications' || !followupDue)
+                'title': i == 30 ? '后页唯一记录' : '工作消息$i',
               if (o.path == '/tasks') 'owner_id': 'u1',
               if (o.path == '/reviews') ...{
                 'applicant_id': 'u2',
@@ -85,8 +87,16 @@ class InboxSyncAdapter implements HttpClientAdapter {
               },
               if (o.path == '/notifications') ...{
                 'recipient_id': 'u1',
-                'type': unknownTarget ? 'UNKNOWN' : 'TASK_ASSIGNED',
-                'object_id': 'task-real',
+                'type': followupDue
+                    ? 'FOLLOWUP_DUE'
+                    : unknownTarget
+                    ? 'UNKNOWN'
+                    : 'TASK_ASSIGNED',
+                'object_id': followupDue ? 'followup-plan' : 'task-real',
+                if (followupDue) ...{
+                  'message_title': '客户跟进到期',
+                  'summary': '打开查看具体内容',
+                },
                 'is_read': read,
               },
               if (o.path == '/organization/audit') ...{
@@ -502,6 +512,56 @@ void main() {
       );
     },
   );
+
+  testWidgets('follow-up reminder shows where to go and only marks read', (
+    t,
+  ) async {
+    final a = InboxSyncAdapter()
+      ..total = 1
+      ..followupDue = true;
+    final c = await launchInbox(t, a, '/list/notifications');
+    final reminder = find.text('客户跟进到期');
+    expect(reminder, findsOneWidget);
+    expect(find.textContaining('客户目录'), findsOneWidget);
+    expect(find.text('打开查看具体内容'), findsNothing);
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+
+    await t.tap(reminder);
+    await t.pumpAndSettle();
+    expect(find.textContaining('已读 ·'), findsOneWidget);
+    expect(find.textContaining('关联内容暂不可用'), findsNothing);
+    expect(
+      c.read(routerProvider).routeInformationProvider.value.uri.path,
+      '/list/notifications',
+    );
+    expect(a.requests.where((o) => o.method == 'POST').map((o) => o.path), [
+      '/notifications/item-0/read',
+    ]);
+    expect(a.requests.any((o) => o.path.contains('followup-plan')), isFalse);
+  });
+
+  testWidgets('follow-up reminder can retry a failed read without navigating', (
+    t,
+  ) async {
+    final a = InboxSyncAdapter()
+      ..total = 1
+      ..followupDue = true
+      ..failWrite = true;
+    await launchInbox(t, a, '/list/notifications');
+    final reminder = find.text('客户跟进到期');
+    await t.tap(reminder);
+    await t.pumpAndSettle();
+    expect(find.textContaining('未读 ·'), findsOneWidget);
+    expect(find.textContaining('消息操作未完成'), findsOneWidget);
+    expect(find.textContaining('正在打开关联详情'), findsNothing);
+    expect(find.textContaining('关联内容暂不可用'), findsNothing);
+
+    a.failWrite = false;
+    await t.tap(reminder);
+    await t.pumpAndSettle();
+    expect(find.textContaining('已读 ·'), findsOneWidget);
+    expect(find.textContaining('消息操作未完成'), findsNothing);
+  });
 
   testWidgets(
     'unknown target stays safe and deleted actual target explains return',
