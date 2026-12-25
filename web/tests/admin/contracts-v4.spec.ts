@@ -102,14 +102,15 @@ test('合同修订必须先上传新签署件，再提交签署日与版本', as
   });
   await page.goto('/employees/contracts');
   await page.getByText('修订', { exact: true }).click();
-  await expect(page.getByText('确认归档')).toBeDisabled();
+  await expect(page.getByText('确认修订')).toBeDisabled();
+  await expect(page.getByLabel('月薪（元，选填）')).toHaveValue('');
   await page.getByLabel('签署日期（必填）').fill('2025-01-01');
   await page
     .locator('input[type=file]')
     .setInputFiles({ name: 'signed.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-fixture') });
   await page.getByRole('checkbox').click();
-  await page.getByText('确认归档').click();
-  await expect(page.getByText('签署件已归档')).toBeVisible();
+  await page.getByText('确认修订').click();
+  await expect(page.getByText('合同已修订，提醒按更新后的截止日计算。')).toBeVisible();
   expect(updated).toMatchObject({
     attachmentId: 'new',
     signedOn: '2025-01-01',
@@ -117,6 +118,85 @@ test('合同修订必须先上传新签署件，再提交签署日与版本', as
     version: 2,
     employeeId: 'p',
   });
+});
+
+test('到期提醒可上传新签署件续签，随后刷新提醒和合同列表', async ({ page }) => {
+  await session(page);
+  const contract = {
+    id: 'renewable', title: '劳动合同', employee_id: 'p', employee_name: '陈宁',
+    starts_on: '2025-01-01', ends_on: '2027-02-28', version: 2, status: 'SIGNED',
+  };
+  const requests: string[] = [];
+  let renewal: Record<string, unknown> | undefined;
+  await page.route('**/api/hr/reminders', (r) => r.fulfill({ json: renewal ? [] : [{
+    id: 'reminder', object_id: contract.id, employee_name: '陈宁', title: contract.title,
+    version: 2, ends_on: contract.ends_on, days: 30, remainingDays: 30, level: 'URGENT',
+  }] }));
+  await page.route('**/api/hr/contracts?*', (r) =>
+    r.fulfill({ json: { items: [contract], total: 1 } }));
+  await page.route('**/api/hr/contracts/renewable', (r) => r.fulfill({ json: contract }));
+  await page.route('**/api/admin/console/employees/p/signed-originals', (r) => {
+    requests.push('upload');
+    return r.fulfill({ json: { id: 'new-signed' } });
+  });
+  await page.route('**/api/hr/contracts/renewable/renew', (r) => {
+    expect(r.request().method()).toBe('POST');
+    requests.push('renew');
+    renewal = r.request().postDataJSON();
+    return r.fulfill({ json: { ...contract, version: 3, ends_on: '2028-02-29' } });
+  });
+  await page.goto('/employees/contracts');
+  await page.getByRole('button', { name: '续签', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '续签合同' });
+  await expect(dialog.getByLabel('生效日期（必填）')).toHaveValue('2027-03-01');
+  await capture(page, 'contract-renewal');
+  await expect(dialog.getByRole('button', { name: '确认续签' })).toBeDisabled();
+  await dialog.getByLabel('截止日期（必填）').fill('2028-02-29');
+  await dialog.getByLabel('签署日期（必填）').fill('2025-01-01');
+  await dialog.getByLabel('月薪（元，选填）').fill('9500');
+  await dialog.locator('input[type=file]').setInputFiles({
+    name: 'renewal.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-fixture'),
+  });
+  await dialog.getByRole('checkbox').click();
+  await dialog.getByRole('button', { name: '确认续签' }).click();
+  await expect(page.getByText('合同已续签，提醒按新合同截止日计算。')).toBeVisible();
+  await expect(page.getByText('暂无到期提醒')).toBeVisible();
+  expect(requests).toEqual(['upload', 'renew']);
+  expect(renewal).toMatchObject({
+    employeeId: 'p', startsOn: '2027-03-01', endsOn: '2028-02-29',
+    attachmentId: 'new-signed', version: 2, monthlySalary: '9500', signedConfirmed: true,
+  });
+});
+
+test('终止合同先提示停用账号，确认后刷新合同状态', async ({ page }) => {
+  await session(page);
+  const contract = {
+    id: 'ending', title: '劳动合同', employee_id: 'p', employee_name: '陈宁',
+    starts_on: '2020-01-01', ends_on: '2025-12-31', version: 1, status: 'SIGNED',
+  };
+  let submitted: Record<string, unknown> | undefined;
+  await page.route('**/api/hr/reminders', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/hr/contracts?*', (r) =>
+    r.fulfill({ json: { items: [contract], total: 1 } }));
+  await page.route('**/api/hr/contracts/ending/terminate', (r) => {
+    expect(r.request().method()).toBe('POST');
+    submitted = r.request().postDataJSON();
+    contract.status = 'TERMINATED';
+    contract.version = 2;
+    return r.fulfill({ json: contract });
+  });
+  await page.goto('/employees/contracts');
+  await page.getByRole('button', { name: '终止', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '终止合同' });
+  await expect(dialog.getByText(/停用该员工账号并撤销现有会话/)).toBeVisible();
+  await capture(page, 'contract-termination');
+  await expect(dialog.getByRole('button', { name: '确认终止' })).toBeDisabled();
+  await dialog.getByLabel('终止生效日（必填）').fill('2025-12-30');
+  await dialog.getByLabel('终止原因（必填）').fill('协商终止');
+  await dialog.getByRole('button', { name: '确认终止' }).click();
+  await expect(page.getByText('合同已终止，员工账号已停用。')).toBeVisible();
+  await expect(page.getByRole('row', { name: /陈宁.*已终止/ })).toBeVisible();
+  expect(submitted).toEqual({ version: 1, effectiveOn: '2025-12-30', reason: '协商终止' });
 });
 
 test('员工草稿下载使用同版本模板，编辑后不再返回旧附件或预设工资', async ({ page }) => {

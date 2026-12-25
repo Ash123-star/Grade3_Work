@@ -270,11 +270,13 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 
 Web 合同管理中，「待签署」对应 `DRAFT`，预览后经管理员确认，按保存返回的版本调用 `/submit`。独立制稿只下载文件，不产生草稿记录。「待归档」只选择已有 `PENDING_SIGNATURE`，回读员工和版本、显示只读合同信息，通过 `signed-originals` 上传新签署件后调用 `/sign`，不得复用未签稿。此流程不自动启用员工；新员工入职仍走签署材料核对入口。
 
-员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；换版必须提供新签署件。提醒列表返回当前管理账号本人最新100条合同提醒，不按历史接收人分派，每条含 `days`、`remainingDays` 和 `level`（30 天内为 `URGENT`，60 天内为 `SOON`）。`POST /api/hr/reminders/run` 仅处理本公司上海当天距到期 60 天与 30 天两个节点，按合同版本、节点和接收人去重，不补发错过的历史节点，不生成 7 天或到期当天提醒；扫描后立即投递通知，`queued` 为本次新入队数量，随后 `GET /api/hr/reminders` 可直接读到。写接口不自动重试。
+员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；换版必须提供新签署件。`GET /api/hr/reminders` 实时返回本公司已到期及 60 天内到期的当前已签合同，按截止日排序，每份合同一条，无分页。响应中的 `id` 和 `object_id` 均为合同 ID，`created_at` 为合同创建时间，`version` 为当前版本。`level` 为 `EXPIRED`（已到期）、`URGENT`（0 至 30 天）或 `SOON`（31 至 60 天），`days` 为 30 或 60 天档位，`remainingDays` 最小为 0。`POST /api/hr/reminders/run` 仅处理本公司上海当天距到期 60 天与 30 天两个节点，按合同版本、节点和接收人去重，不补发错过的历史节点，不生成 7 天或到期当天提醒；扫描后立即投递站内通知，`queued` 为本次新入队数量。合同提醒列表可直接读取，无需先扫描。写接口不自动重试。
 
 首次入职仍须按 §7.9 归档有效签署材料，完成后账号直接为 `ACTIVE`，不经过待确认状态。已入职员工在资料编辑中可由管理员停用或恢复启用；`DISABLED → ACTIVE` 不重复检查合同归档或合同有效期。权限、公司范围、版本、原因、组织合法性及唯一管理员校验不变，已撤销的旧会话不会随恢复而复活，员工须重新登录。历史待确认账号仍不能通过普通资料编辑绕过首次入职。
 
-`GET /api/hr/contracts` 支持 `search`（员工姓名或合同标题）和 `filter`（ACTIVE、EXPIRING、EXPIRED、TERMINATED、HISTORY）。EXPIRING 含今天至未来 60 天。每条合同返回 `remainingDays` 与 `expiryLevel`（`URGENT` 为 30 天内，`SOON` 为 60 天内，另有 `ACTIVE`、`NOT_STARTED`、`EXPIRED`、`PENDING`、`TERMINATED`）。HISTORY 仅返回有至少两个同公司、原件就绪且非空的版本的合同，不按版本号推断。历史接口保留缺件标记供审计，阅读器不列出缺件版本。`POST /api/hr/contracts/{id}/terminate` 提交 `version,reason,effectiveOn`。有效终止日期须在合同期内且不晚于今天；终止保留历史，旧版本请求返回 409。
+`GET /api/hr/contracts` 支持 `search`（员工姓名或合同标题）和 `filter`（ACTIVE、EXPIRING、EXPIRED、TERMINATED、HISTORY）。EXPIRING 含今天至未来 60 天。每条合同返回 `remainingDays` 与 `expiryLevel`（`URGENT` 为 30 天内，`SOON` 为 60 天内，另有 `ACTIVE`、`NOT_STARTED`、`EXPIRED`、`PENDING`、`TERMINATED`）。HISTORY 仅返回有至少两个同公司、原件就绪且非空的版本的合同，不按版本号推断。历史接口保留缺件标记供审计，阅读器不列出缺件版本。`POST /api/hr/contracts/{id}/terminate` 提交 `version,reason,effectiveOn`。有效终止日期须在合同期内且不晚于今天。终止保留历史，并与停用账号、撤销已有会话同事务提交。初始合同终止入口的停用行为相同。旧版本返回 409，停用最后一个管理员返回 400 `LAST_ADMIN`。
+
+`POST /api/hr/contracts/{id}/renew` 限有效指定 Web 管理员续签本公司合同。请求字段同修订，必填 `employeeId,title,startsOn,endsOn,signedOn,signedConfirmed,attachmentId,version`，可选 `monthlySalary`。必须上传新签署件，续签截止日须晚于原截止日。返回当前合同及递增后的版本，旧版本和原件继续可读。失权 403，不可见 404，参数或原件不合法 400，版本已变化或已终止 409。无独立幂等键，重复提交旧版本返回 409。修订或续签使旧提醒失效，后续扫描按新截止日生成提醒。提交月薪时同步员工档案，留空保留员工当前月薪。
 
 ## 员工合同生命周期（#130）
 

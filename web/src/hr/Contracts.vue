@@ -16,6 +16,13 @@ import { downloadBlob } from './employee-documents';
 import ContractReader from './ContractReader.vue';
 const props = defineProps<{ token: string }>(),
   emit = defineEmits<{ denied: [string] }>();
+type EditorMode = 'archive' | 'revise' | 'renew' | 'terminate';
+const editorLabels = {
+  archive: { title: '归档合同', confirm: '确认归档' },
+  revise: { title: '修订合同', confirm: '确认修订' },
+  renew: { title: '续签合同', confirm: '确认续签' },
+  terminate: { title: '终止合同', confirm: '确认终止' },
+} satisfies Record<EditorMode, { title: string; confirm: string }>;
 const prepare = ref(false);
 const life = new AbortController(),
   rows = ref<Row[]>([]),
@@ -30,7 +37,7 @@ const life = new AbortController(),
   cursor = ref(0),
   total = ref(0),
   form = ref<Row>(),
-  ending = ref(false),
+  mode = ref<EditorMode>('archive'),
   file = ref<File>();
 const stage = ref<'DRAFT' | 'PENDING_SIGNATURE' | 'SIGNED'>('SIGNED');
 const preparing = ref<Row>();
@@ -118,7 +125,7 @@ function openDraft(p: Row, archive: boolean) {
       life.signal.throwIfAborted();
       draftPreview.value = URL.createObjectURL(pdf);
     }
-    ending.value = false;
+    mode.value = 'archive';
     file.value = undefined;
     form.value = {
       employeeId: p.id,
@@ -219,25 +226,42 @@ async function load(n = 0) {
   rows.value = result.items;
   total.value = Number(result.total);
 }
-async function edit(c: Row, terminate = false) {
-  await act(async () => {
-    file.value = undefined;
-    ending.value = terminate;
-    form.value = {
-      id: c?.id,
-      employeeId: c?.employee_id || '',
-      name: c?.employee_name,
-      title: c?.title || '',
-      startsOn: c?.starts_on || '',
-      endsOn: c?.ends_on || '',
-      signedOn: '',
-      monthlySalary: c?.monthlySalary ? String(c.monthlySalary) : '',
-      signedConfirmed: false,
-      version: c?.version ?? 0,
-      effectiveOn: today,
-      reason: '',
-      attachmentId: '',
-    };
+function nextDay(isoDate: string) {
+  const date = new Date(isoDate + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+function openEditor(c: Row, action: Exclude<EditorMode, 'archive'>) {
+  file.value = undefined;
+  mode.value = action;
+  form.value = {
+    id: c.id,
+    employeeId: c.employee_id,
+    name: c.employee_name,
+    title: c.title,
+    startsOn: action === 'renew' ? nextDay(c.ends_on) : c.starts_on,
+    endsOn: action === 'renew' ? '' : c.ends_on,
+    previousEnd: c.ends_on,
+    signedOn: '',
+    monthlySalary: '',
+    signedConfirmed: false,
+    version: c.version,
+    effectiveOn: c.ends_on < today ? c.ends_on : today,
+    reason: '',
+    attachmentId: '',
+  };
+}
+function edit(c: Row, action: 'revise' | 'terminate' = 'revise') {
+  void act(async () => openEditor(c, action));
+}
+function renew(reminder: Row) {
+  void act(async () => {
+    const current = await api('/hr/contracts/' + encodeURIComponent(reminder.object_id));
+    if (current.status !== 'SIGNED' || Number(current.version) !== Number(reminder.version)) {
+      reminders.value = await api<Row[]>('/hr/reminders');
+      throw Error('合同已更新，请从最新提醒打开续签。');
+    }
+    openEditor({ ...current, employee_name: reminder.employee_name }, 'renew');
   });
 }
 function pick(e: Event) {
@@ -249,7 +273,7 @@ function save() {
   void act(async () => {
     const f = form.value!;
     const path = '/hr/contracts' + (f.id ? '/' + encodeURIComponent(f.id) : '');
-    if (ending.value) {
+    if (mode.value === 'terminate') {
       await api(path + '/terminate', {
         version: f.version,
         effectiveOn: f.effectiveOn,
@@ -262,11 +286,15 @@ function save() {
         !f.signedConfirmed ||
         !f.employeeId ||
         !f.signedOn ||
+        !f.startsOn ||
+        !f.endsOn ||
         f.signedOn > today ||
         f.endsOn < f.startsOn ||
         f.signedOn > f.endsOn
       )
         throw Error('请核对签署件、签署日期与合同期限');
+      if (mode.value === 'renew' && f.endsOn <= f.previousEnd)
+        throw Error('续签截止日须晚于原合同截止日');
       if (salary && !/^\d{1,9}(\.\d{1,2})?$/.test(salary))
         throw Error('请输入 0 至 999999999.99 元，最多保留两位小数');
       if (file.value.size > 10485760) throw Error('签署件不能超过 10 MiB');
@@ -282,7 +310,7 @@ function save() {
       const { employeeId, title, startsOn, endsOn, signedOn, signedConfirmed, attachmentId, version } = f;
       if (f.id) {
         await api(
-          path,
+          mode.value === 'renew' ? path + '/renew' : path,
           {
             employeeId,
             title,
@@ -294,7 +322,7 @@ function save() {
             version,
             ...(salary ? { monthlySalary: salary } : {}),
           },
-          'PUT',
+          mode.value === 'renew' ? 'POST' : 'PUT',
         );
       } else {
         await api(
@@ -309,7 +337,12 @@ function save() {
     clearPreview();
     form.value = undefined;
     file.value = undefined;
-    message.value = ending.value ? '合同已终止' : '签署件已归档';
+    message.value = {
+      terminate: '合同已终止，员工账号已停用。',
+      revise: '合同已修订，提醒按更新后的截止日计算。',
+      renew: '合同已续签，提醒按新合同截止日计算。',
+      archive: '签署件已归档',
+    }[mode.value];
     await load();
     await summary();
     reminders.value = await api<Row[]>('/hr/reminders');
@@ -462,7 +495,7 @@ onBeforeUnmount(() => {
                 ><Button variant="ghost" @click="reader = c.id">查看详情</Button
                 ><template v-if="c.status !== 'TERMINATED'"
                   ><Button variant="ghost" :disabled="busy" @click="edit(c)">修订</Button
-                  ><Button variant="ghost" :disabled="busy" @click="edit(c, true)">终止</Button></template
+                  ><Button variant="ghost" :disabled="busy" @click="edit(c, 'terminate')">终止</Button></template
                 ></TableCell
               ></TableRow
             ></TableBody
@@ -502,21 +535,19 @@ onBeforeUnmount(() => {
           >
         </div>
         <div v-if="reminders.length" class="reminder-list">
-          <Button
-            v-for="r in reminders"
-            :key="r.id || r.object_id"
-            variant="outline"
-            class="reminder-item"
-            @click="reader = r.object_id"
-            ><Badge variant="outline" class="status-badge" :class="'is-' + reminderTone(r)"
-              >{{ r.days }} 天提醒</Badge
-            ><span class="reminder-copy"
-              ><strong>{{ r.title }}</strong
-              ><small>合同截止 {{ r.ends_on }}</small></span
-            ><span class="reminder-left" :class="'is-' + reminderTone(r)"
-              >剩余 {{ reminderDays(r) ?? '—' }} 天</span
-            ></Button
-          >
+          <div v-for="r in reminders" :key="r.id || r.object_id" class="reminder-item">
+            <Badge variant="outline" class="status-badge" :class="'is-' + reminderTone(r)">
+              {{ r.days }} 天提醒
+            </Badge>
+            <Button variant="ghost" class="reminder-copy" @click="reader = r.object_id">
+              <strong>{{ [r.employee_name, r.title].filter(Boolean).join(' · ') }}</strong>
+              <small>合同截止 {{ r.ends_on }}</small>
+            </Button>
+            <span class="reminder-left" :class="'is-' + reminderTone(r)">
+              {{ r.level === 'EXPIRED' ? '已到期' : '剩余 ' + (reminderDays(r) ?? '—') + ' 天' }}
+            </span>
+            <Button :disabled="busy" @click="renew(r)">续签</Button>
+          </div>
         </div>
         <p v-else class="reminder-empty">暂无到期提醒</p></Card
       >
@@ -544,7 +575,7 @@ onBeforeUnmount(() => {
     <WorkDialog
       v-if="form"
       :wide="!!draftPreview"
-      :title="ending ? '终止合同' : form.id ? '修订合同' : '归档合同'"
+      :title="editorLabels[mode].title"
       :busy="busy"
       @close="close"
       ><div :class="{ 'archive-layout': draftPreview }">
@@ -552,9 +583,13 @@ onBeforeUnmount(() => {
         <form class="contract-form" @submit.prevent="save">
           <fieldset :disabled="busy" style="border: 0; padding: 0; margin: 0; min-width: 0">
             <p v-if="error" role="alert">{{ error }}</p>
-            <template v-if="ending"
+            <template v-if="mode === 'terminate'"
               ><strong>{{ form.name }} · {{ form.title }} · v{{ form.version }}</strong
-              ><label>终止生效日（必填）<Input type="date" v-model="form.effectiveOn" required /></label
+              ><p class="contract-action-note is-warning">
+                确认后将停用该员工账号并撤销现有会话。员工档案和合同原件仍可查看。
+              </p>
+              <label>终止生效日（必填）<Input type="date" v-model="form.effectiveOn"
+                :min="form.startsOn" :max="form.endsOn < today ? form.endsOn : today" required /></label
               ><label
                 >终止原因（必填）<Input v-model="form.reason" maxlength="500" required /></label></template
             ><template v-else
@@ -568,18 +603,25 @@ onBeforeUnmount(() => {
                 <p>合同期限：{{ form.startsOn }} 至 {{ form.endsOn }}</p>
               </div>
               <template v-else>
-                <p>{{ form.name }} · 修订 v{{ form.version }}，须上传新的签署件。</p>
+                <p><strong>{{ form.name }}</strong> · 当前合同 v{{ form.version }} · 截止 {{ form.previousEnd }}</p>
+                <p class="contract-action-note" v-if="mode === 'renew'">
+                  上传新签署件。续签成功后按新合同截止日提醒，原合同和原件仍可在历史版本中查看。
+                </p>
+                <p class="contract-action-note" v-else>
+                  上传新签署件。保存后按修订后的截止日提醒，填写的新月薪同步到员工档案。
+                </p>
                 <label>合同名称（必填）<Input required v-model="form.title" maxlength="200" /></label>
-                <label>生效日期（必填）<Input type="date" v-model="form.startsOn" required /></label>
-                <label
-                  >截止日期（必填）<Input type="date" v-model="form.endsOn" :min="form.startsOn" required
-                /></label>
+                <div class="contract-date-fields">
+                  <label>生效日期（必填）<Input type="date" v-model="form.startsOn" required /></label>
+                  <label>截止日期（必填）<Input type="date" v-model="form.endsOn" :min="form.startsOn" required /></label>
+                </div>
               </template>
               <label
                 >签署日期（必填）<Input type="date" v-model="form.signedOn" :max="today" required /></label
               ><label
                 >月薪（元，选填）<Input
                   v-model.trim="form.monthlySalary"
+                  :placeholder="form.id ? '留空保留员工当前月薪' : undefined"
                   inputmode="decimal"
                   maxlength="12" /></label
               ><label
@@ -593,9 +635,14 @@ onBeforeUnmount(() => {
               ></template
             >
           </fieldset>
-          <Button :disabled="busy || (!ending && (!file || !form.signedConfirmed))">{{
-            ending ? '确认终止' : '确认归档'
-          }}</Button>
+          <div class="contract-form-actions">
+            <Button type="button" variant="outline" :disabled="busy" @click="close">取消</Button>
+            <Button
+              type="submit"
+              :class="{ 'contract-terminate-button': mode === 'terminate' }"
+              :disabled="busy || (mode === 'terminate' ? !form.reason.trim() : !file || !form.signedConfirmed)"
+            >{{ editorLabels[mode].confirm }}</Button>
+          </div>
         </form>
       </div></WorkDialog
     >
