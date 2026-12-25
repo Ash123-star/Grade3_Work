@@ -16,11 +16,14 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 class AdminConsoleIntegrationTest extends IntegrationTestSupport {
     private static final java.util.concurrent.atomic.AtomicInteger CARD_SERIAL=new java.util.concurrent.atomic.AtomicInteger(1);
+    private static final java.util.concurrent.atomic.AtomicInteger NAME_SERIAL=new java.util.concurrent.atomic.AtomicInteger(0);
+    private static final String NAME_CHARS="甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥";
+    private static String uniqueName() { int n=NAME_SERIAL.getAndIncrement(); int len=NAME_CHARS.length(); return "新同事"+NAME_CHARS.charAt((n/len)%len)+NAME_CHARS.charAt(n%len); }
     private static String card() { String prefix="11010519900101"+String.format("%03d",CARD_SERIAL.getAndIncrement()*2);int[] weights={7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2};int sum=0;for(int i=0;i<17;i++)sum+=(prefix.charAt(i)-'0')*weights[i];return prefix+"10X98765432".charAt(sum%11); }
     Map<String,Object> employeeCommand() {
         db.update("UPDATE users SET business_position='GENERAL_MANAGER' WHERE id=?",admin);
         String team=Db.id();db.update("INSERT INTO teams(id,company_id,department_id,name) VALUES (?,?,?,'测试组')",team,company,department);
-        var command=new LinkedHashMap<String,Object>(Map.of("account","console-"+Db.id(),"password","Initial-password-2026","phone","138"+String.format("%08d",java.util.concurrent.ThreadLocalRandom.current().nextInt(100000000)),"name","新同事","departmentId",department,"teamId",team,"managerId",admin));command.put("gender","女");command.put("idCardNumber",card());return command;
+        var command=new LinkedHashMap<String,Object>(Map.of("account","console-"+Db.id(),"password","Initial-password-2026","phone","138"+String.format("%08d",java.util.concurrent.ThreadLocalRandom.current().nextInt(100000000)),"name",uniqueName(),"departmentId",department,"teamId",team,"managerId",admin));command.put("gender","女");command.put("idCardNumber",card());return command;
     }
     @Test void jobTitleIsValidatedAuditedAndIndependentOfRole() throws Exception {
         var command=employeeCommand();
@@ -161,14 +164,16 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
 
     @Test void explainsEveryDuplicateFieldWithoutLeakingExistingIdentity() throws Exception {
         var original=employeeCommand();onboard(200,original);
+        var expectedCodes=Map.of("account","ACCOUNT_TAKEN","phone","PHONE_MATCHED","idCardNumber","ID_CARD_MATCHED");
         for(String field:List.of("account","phone","idCardNumber")) {
             var candidate=employeeCommand();candidate.put(field,original.get(field));
             var error=onboard(409,candidate);
-            assertTrue(error.get("fieldErrors").has(field));assertEquals(1,error.get("fieldErrors").size());
+            assertEquals(expectedCodes.get(field),error.path("code").asText(),error.toString());
             assertFalse(error.toString().contains(original.get("idCardNumber").toString()));
         }
         var error=onboard(409,original);
-        assertEquals(3,error.get("fieldErrors").size());
+        assertEquals("ID_CARD_MATCHED",error.path("code").asText(),error.toString());
+        assertFalse(error.toString().contains(original.get("idCardNumber").toString()));
         assertEquals(1,db.count("SELECT count(*) FROM users WHERE account=?",original.get("account")));
     }
     @Test void directorCanReportAcrossDepartmentsToBusinessExecutiveButNotBareAdministrator() throws Exception {
@@ -210,7 +215,7 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
             var results=List.of(a.get(30,java.util.concurrent.TimeUnit.SECONDS),b.get(30,java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(1,results.stream().filter(r->r.statusCode()==200).count());
             var conflict=results.stream().filter(r->r.statusCode()==409).findFirst().orElseThrow();
-            assertTrue(JSON.readTree(conflict.body()).get("fieldErrors").has("phone"));
+            assertEquals("PHONE_MATCHED",JSON.readTree(conflict.body()).path("code").asText(),conflict.body());
         }
         assertEquals(1,db.count("SELECT count(*) FROM users WHERE phone=?",first.get("phone")));
     }
@@ -235,9 +240,9 @@ class AdminConsoleIntegrationTest extends IntegrationTestSupport {
         String batch=Db.id(),item=Db.id(),file=Db.id();
         db.update("INSERT INTO attachments(id,company_id,owner_id,filename,content_type,data,file_hash,contract_intake) VALUES (?,?,?,'fixture.pdf','application/pdf',?,?,true)",file,company,admin,file.getBytes(java.nio.charset.StandardCharsets.UTF_8),Db.hash(file));
         db.update("INSERT INTO hr_contract_intake_batches(id,company_id,actor_id,status,total_files,processed_files,valid_count) VALUES (?,?,?,'REVIEW_READY',1,1,1)",batch,company,admin);
-        db.update("INSERT INTO hr_contract_intake_items(id,batch_id,company_id,seq_no,attachment_id,filename,detected_type,file_hash,status) VALUES (?,?,?,1,?,'fixture.pdf','PDF',?,'VALID')",item,batch,company,file,Db.hash(file));
+        db.update("INSERT INTO hr_contract_intake_items(id,batch_id,company_id,seq_no,attachment_id,filename,detected_type,file_hash,status,extracted_fields) VALUES (?,?,?,1,?,'fixture.pdf','PDF',?,'VALID','{\"signedOn\":\"2026-01-01\"}'::jsonb)",item,batch,company,file,Db.hash(file));
         var input=Map.of("itemId",item,"version",1,"employee",command,"matchAction","CREATE_NEW","contractTitle","劳动合同",
-            "signedOn","2026-01-01","signedConfirmed",true,"startsOn","2026-01-01","endsOn","2027-12-31");
+            "signedConfirmed",true,"startsOn","2026-01-01","endsOn","2027-12-31");
         return http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/api/admin/console/contracts/intake/"+batch+"/commit"))
             .timeout(java.time.Duration.ofSeconds(20)).header("Authorization","Bearer "+tokens.get(admin)).header("Idempotency-Key",batch)
             .header("Content-Type","application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("items",List.of(input))))).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
