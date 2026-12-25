@@ -72,13 +72,14 @@ public class TaskQueryService {
             if(query.snapshotToken()!=null&&!query.snapshotToken().equals(token))throw new ApiError(409,"CALENDAR_SNAPSHOT_CHANGED","日历数据已变化，请整轮重读");
             if(query.cursor()>rows.size() || query.cursor()==rows.size()&&query.cursor()>0) throw ApiError.bad("INVALID_PAGE","游标超出日历范围");
             int end=(int)Math.min(rows.size(),(long)query.cursor()+query.limit());
-            var items=rows.subList(query.cursor(),end).stream().map(t->project(actor,t)).toList();
+            var items=projectPage(actor,rows.subList(query.cursor(),end),true);
             var result=new LinkedHashMap<String,Object>();result.put("items",items);result.put("total",rows.size());
             result.put("nextCursor",end<rows.size()?String.valueOf(end):null);result.put("snapshotToken",token);result.put("scheduleConstraints",constraints.view());return result;
         }
         if(range!=null) { where+=" AND (t.start_at IS NULL OR t.start_at<=t.deadline) AND COALESCE(t.start_at,t.deadline)<?::timestamptz AND t.deadline>=?::timestamptz";args.add(range.to().toString());args.add(range.from().toString()); }
         long total=db.count("SELECT count(*) FROM tasks t WHERE "+where,args.toArray());args.add(0,actor.id());args.add(query.limit());args.add(query.cursor());
-        var items=db.rows("SELECT "+LIST_COLUMNS+",t.phase FROM tasks t"+PIN_JOIN+" WHERE "+where+" ORDER BY (tp.task_id IS NOT NULL) DESC,tp.pinned_at DESC,t.deadline,t.id LIMIT ? OFFSET ?",args.toArray()).stream().map(t->project(actor,t)).toList();
+        var rows=db.rows("SELECT "+LIST_COLUMNS+",t.phase FROM tasks t"+PIN_JOIN+" WHERE "+where+" ORDER BY (tp.task_id IS NOT NULL) DESC,tp.pinned_at DESC,t.deadline,t.id LIMIT ? OFFSET ?",args.toArray());
+        var items=projectPage(actor,rows,true);
         return Map.of("items",items,"total",total,"nextCursor",String.valueOf((long)query.cursor()+query.limit()),"scheduleConstraints",constraints.view());
     }
     /**
@@ -86,27 +87,18 @@ public class TaskQueryService {
      * dispatchAt 来自最早真实 DISPATCHED 事件；缺少事件时间的旧数据排在末尾，同时间按 id 稳定排序。
      * cursor 为稳定偏移分页，limit 范围 1–100；本只读 GET 不要求幂等键。
      */
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> receivedCard(Actor actor,int cursor,int limit,String search) {
         Business.page(cursor,limit);
-        String keyword=keyword(search);
-        var scope=Business.taskScope(actor);
-        var args=new ArrayList<Object>(scope.args());
-        String where=scope.sql()+" AND EXISTS (SELECT 1 FROM task_participants personal WHERE personal.task_id=t.id AND personal.company_id=t.company_id AND personal.user_id=?) AND t.title ILIKE ?";
-        args.add(actor.id());
-        args.add("%"+keyword+"%");
-        long total=db.count("SELECT count(*) FROM tasks t WHERE "+where,args.toArray());
-        args.add(limit); args.add(cursor);
-        var items=db.rows("SELECT "+CARD_COLUMNS+",dispatched.dispatch_at AS dispatch_at FROM tasks t"+DISPATCH_LATERAL
-                +" WHERE "+where+" ORDER BY dispatched.dispatch_at DESC NULLS LAST,t.id LIMIT ? OFFSET ?",args.toArray())
-            .stream().map(task->{
-                var item=new LinkedHashMap<String,Object>();
-                for(String column:List.of("id","issuer_id","title","start_at","deadline","version","phase","created_at")) item.put(column,task.get(column));
-                item.put("dispatchAt",task.get("dispatch_at"));
-                item.put("participants",TaskParticipants.list(db,Db.str(task,"id")));
-                item.put("labels",TaskLabels.list(db,Db.str(task,"id")));
-                item.put("label",TaskLabels.find(db,Db.str(task,"id")));
-                return item;
-            }).toList();
+        String pattern="%"+keyword(search)+"%";
+        // 本人参与已满足 TaskAccess 的参与人分支；按公司和本人走参与表索引，主键保证每个任务只出现一次。
+        String from=" FROM task_participants personal JOIN tasks t ON t.id=personal.task_id AND t.company_id=personal.company_id";
+        String where=" WHERE personal.company_id=? AND personal.user_id=? AND t.title ILIKE ?";
+        long total=db.count("SELECT count(*)"+from+where,actor.company(),actor.id(),pattern);
+        var rows=db.rows("SELECT "+CARD_COLUMNS+",dispatched.dispatch_at"+from+DISPATCH_LATERAL
+                +where+" ORDER BY dispatched.dispatch_at DESC NULLS LAST,t.id LIMIT ? OFFSET ?",
+                actor.company(),actor.id(),pattern,limit,cursor);
+        var items=projectPage(actor,rows,false);
         return Map.of("items",items,"total",total,"nextCursor",String.valueOf(cursor+items.size()));
     }
 
@@ -170,6 +162,9 @@ public class TaskQueryService {
             """.formatted(where);
 
         var rows=db.rows(cte, dayArgs.toArray());
+        // 跨天任务会在多天出现，预览只按不同任务 ID 读取一次标签。
+        var ids=rows.stream().map(row->Db.str(row,"id")).distinct().toList();
+        var labels=TaskLabels.forCards(db,actor.company(),ids);
         var daysMap=new LinkedHashMap<String,Map<String,Object>>();
         for(var row:rows) {
             String day=Db.str(row,"day");
@@ -190,7 +185,8 @@ public class TaskQueryService {
             item.put("deadline",row.get("deadline"));
             item.put("phase",row.get("phase"));
             item.put("version",row.get("version"));
-            item.put("label",TaskLabels.find(db,Db.str(row,"id")));
+            var linked=labels.getOrDefault(Db.str(row,"id"),List.of());
+            item.put("label",linked.isEmpty()?null:linked.getFirst());
             items.add(item);
         }
         var result=new LinkedHashMap<String,Object>();
@@ -208,8 +204,23 @@ public class TaskQueryService {
         return search;
     }
 
-    private Map<String,Object> project(Actor actor,Map<String,Object> task) {
-        var view=TaskListView.of(db,task);view.put("capabilities",Map.of("reschedule",constraints.mayMove(actor,task)));return view;
+    /** 列表和参与卡片共用当前页的批量投影，卡片不返回列表专有的操作能力。 */
+    private List<Map<String,Object>> projectPage(Actor actor,List<Map<String,Object>> rows,boolean includeCapabilities) {
+        if(rows.isEmpty()) return List.of();
+        var ids=rows.stream().map(row->Db.str(row,"id")).toList();
+        var people=TaskParticipants.forCards(db,actor.company(),ids);
+        var labels=TaskLabels.forCards(db,actor.company(),ids);
+        return rows.stream().map(task->{
+            String id=Db.str(task,"id");
+            var item=TaskListView.of(task);
+            var linked=labels.getOrDefault(id,List.of());
+            // 保留升级前缺少参与人记录的历史任务只读兜底。
+            item.put("participants",people.containsKey(id)?people.get(id):TaskParticipants.list(db,id));
+            item.put("labels",linked);
+            item.put("label",linked.isEmpty()?null:linked.getFirst());
+            if(includeCapabilities) item.put("capabilities",Map.of("reschedule",constraints.mayMove(actor,task)));
+            return item;
+        }).toList();
     }
     public static OffsetDateTime[] range(String from,String to) {
         try {

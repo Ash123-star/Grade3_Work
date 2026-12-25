@@ -527,6 +527,31 @@ class TaskDispatchIntegrationTest {
         assertEquals(2,count("SELECT count(*) FROM task_label_links WHERE task_id=?",task.get("id").asText()));
         var noLabel=dispatch("leader",body("无标签任务","alice"),key());
         assertEquals(0,noLabel.get("labels").size());
+        var cards=call(200,"GET","/tasks/received-card?limit=100&search="+java.net.URLEncoder.encode("标签任务",java.nio.charset.StandardCharsets.UTF_8),"alice",null,null);
+        var byTask=new HashMap<String,JsonNode>();
+        cards.get("items").forEach(card->byTask.put(card.get("id").asText(),card));
+        for(var original:List.of(task,noLabel)) {
+            var card=byTask.get(original.get("id").asText());
+            assertNotNull(card);
+            assertEquals(original.get("labels"),card.get("labels"));
+            assertEquals(original.get("label"),card.get("label"));
+            assertEquals(original.get("participants"),card.get("participants"));
+        }
+
+        var page=list(200,"limit=100&search="+java.net.URLEncoder.encode("标签任务",java.nio.charset.StandardCharsets.UTF_8),"alice");
+        for(var item:page.get("items")) {
+            var card=byTask.get(item.get("id").asText());
+            assertEquals(card.get("participants"),item.get("participants"));
+            assertEquals(card.get("labels"),item.get("labels"));
+            assertEquals(card.get("label"),item.get("label"));
+            assertTrue(item.has("capabilities"));
+        }
+        String prefix="calendar-label-"+UUID.randomUUID();
+        String spanning=scheduledTask(prefix,"2026-10-02T00:00:00Z","2026-10-03T00:00:00Z","RECEIVED");
+        jdbc.update("INSERT INTO task_label_links(task_id,label_id,company_id) VALUES (?,?,?)",spanning,labelId,company);
+        var summary=call(200,"GET","/tasks/calendar-summary?search="+prefix+"&from=2026-10-01T00:00:00Z&to=2026-10-04T00:00:00Z","alice",null,null);
+        for(String day:List.of("2026-10-02","2026-10-03"))
+            assertEquals(labelId,summary.at("/days/"+day+"/items/0/label/id").asText());
 
         var stale=new LinkedHashMap<String,Object>(Map.of("name","紧急事项","category","业务","color","#2A7FFF","status","DISABLED","version",0));
         assertEquals("VERSION_CONFLICT",call(409,"PUT","/task-labels/"+labelId,"founder",stale,null).get("code").asText());

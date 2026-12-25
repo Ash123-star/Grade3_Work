@@ -145,6 +145,29 @@ class LogSubordinateContractIntegrationTest {
         assertEquals("FUTURE",future.get("days").get("1").asText());
     }
 
+    @Test void analyticsAndLogsShareLiveScopeAndRejectReportingCycles() throws Exception {
+        LocalDate day=LocalDate.of(2025,7,10);
+        String visible=log("employee",day,true);
+        log("employee",day.minusDays(1),true);
+        log("employeeOther",day,true);
+        log("employeeNoDate",day,false);
+        String stats="/analytics?date="+day+"&period=day&groupBy=person";
+        String list="/logs?date="+day+"&period=day";
+        assertEquals(1,call(200,"GET",stats,"leaderOther").get("diarySubmitted").asInt());
+        assertEquals(visible,call(200,"GET",list,"leaderOther").at("/items/0/id").asText());
+        assertEquals(2,call(200,"GET",stats,"director").get("diarySubmitted").asInt());
+        assertEquals(0,call(200,"GET",stats,"outsider").get("diarySubmitted").asInt());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->jdbc.update(
+            "INSERT INTO reporting_relations(employee_id,manager_id,company_id) VALUES (?,?,?)",
+            id.get("leaderOther"),id.get("employee"),company));
+        assertEquals(1,call(200,"GET",stats,"leaderOther").get("diarySubmitted").asInt());
+        jdbc.update("DELETE FROM reporting_relations WHERE company_id=?",company);
+        assertEquals(0,call(200,"GET",stats,"leaderOther").get("diarySubmitted").asInt());
+        assertEquals(0,call(200,"GET",list,"leaderOther").get("total").asInt());
+        // 解除直属关系后，部门内原有组织权限仍然有效。
+        assertEquals(2,call(200,"GET",stats,"director").get("diarySubmitted").asInt());
+    }
+
     @Test void calendarAuthorizationIsRealtimeAndRejectsOutsiders() throws Exception {
         String path="/logs/subordinates/calendar?ownerId="+id.get("employee")+"&month=2025-07";
         call(403,"GET",path,"employee");

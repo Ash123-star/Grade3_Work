@@ -36,4 +36,23 @@ public final class TaskLabels {
     public static List<Map<String,Object>> list(Db db,String taskId) {
         return db.rows("SELECT l.id,l.name,l.category,l.color,l.status,l.version FROM task_label_links x JOIN task_labels l ON l.id=x.label_id WHERE x.task_id=? ORDER BY l.name,l.id",taskId);
     }
+
+    /** 仅查询已授权的当前页，返回值中不暴露用于分组的任务 ID。 */
+    public static Map<String,List<Map<String,Object>>> forCards(Db db,String company,List<String> ids) {
+        if(ids.isEmpty()) return Map.of();
+        var args=new ArrayList<Object>();
+        args.add(company);
+        args.addAll(ids);
+        var rows=db.rows("""
+            SELECT x.task_id,l.id,l.name,l.category,l.color,l.status,l.version
+            FROM task_label_links x JOIN task_labels l ON l.id=x.label_id
+            WHERE l.company_id=? AND x.task_id IN (%s) ORDER BY x.task_id,l.name,l.id
+            """.formatted(Db.placeholders(ids.size())),args.toArray());
+        var result=new HashMap<String,List<Map<String,Object>>>();
+        for(var row:rows) {
+            String id=(String)row.remove("task_id");
+            result.computeIfAbsent(id,key->new ArrayList<>()).add(row);
+        }
+        return result;
+    }
 }

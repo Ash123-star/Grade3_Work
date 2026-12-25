@@ -2,6 +2,16 @@
 
 需求验收目标见 [统一产品需求文档第 10 章](../方案.md#10-端到端验收用例总表与发版门槛)。本文件记录实际环境、命令、结果与限制，逐用例签收留在关联Issue；历史通过不外推到当前代码或线上环境。
 
+## 任务列表、日历、接收卡片、日志与统计查询性能（2026-12-24 至 25 日）
+
+在 `good@ad2e81d` 上对比后端工作区修复，相关范围为 #28 的参与人和标签、#22 的日志授权。环境为 Windows 11、Java 21.0.8、PostgreSQL 16.15 和 Redis 7，隔离库含 1,012 个用户、10,001 个任务、50,050 条日志。沿用原接口和迁移，未改客户端。
+
+- 12 月 24 日首轮修复时，在同一数据集上分别启动修改前后的 JAR。每个接口串行预热 3 次、采样 10 次。员工查询首屏 20 条任务卡片及日志，响应时间中位数分别从 59.49、837.17 ms 降至 19.73、22.93 ms。总监按部门查看 2026-12-17 所在周统计，从 2,033.87 ms 降至 280.12 ms。各接口最后一次响应按键排序并排除统计生成时间 `updatedAt` 后一致。
+- 12 月 25 日对照基线为 `ad2e81d`。每个版本重新建库并导入相同规模的数据，Locust 2.48.0 四角色、22 个请求项，依次运行 50 用户（10 人/秒、60 秒）、40 用户（8 人/秒、120 秒）。12 月 24 日首次补测期间数据库断连，耐力监控在约 80 秒中断，该批次不参与对比。首轮修复的两档 P95 为 1,500、1,900 ms，耐力测试中任务列表、日历摘要分别为 2,400、3,700 ms，因此补充列表与日历批量加载。
+- 最终对照中，50 用户请求量从 1,247 增至 3,447，整体 P95 从 4,900 ms 降至 800 ms，40 用户请求量从 2,576 增至 5,458，整体 P95 从 3,800 ms 降至 830 ms。两版均未记录脚本失败，草稿写入遇冲突后重读按已处理计。对照各取一次完整运行。额外复跑 50 用户 2,342 次请求、0 失败，整体 P95 为 1,200 ms。组织成员、客户详情、管理历史的 P95 分别从 3,100、2,200、2,100 ms 降到 1,200、1,300、1,200 ms，组织树则从 980 ms 升至 2,200 ms，个别请求仍有波动。2 秒为本次专项参考线，不覆盖方案 §9.2 的 10 万日志、20 并发验收环境。
+- 执行 `powershell -ExecutionPolicy Bypass -File scripts/test-backend.ps1 -Tests "TaskDispatchIntegrationTest,LogSubordinateContractIntegrationTest,CurrentLogContractIntegrationTest,BackendIntegrationTest,MobileDataContractIntegrationTest,Week6AccessIntegrationTest,LogQueryServiceTest"`。最终 100/100 通过，覆盖跨公司隔离、解除关系后撤权、循环关系拦截、分页、多标签、跨日预览及统计口径。`openspec.cmd validate --all --strict` 通过 21 项。
+- 本机验证脚本与证据位于 Git 忽略的 `output/perf-fix/`，包括 `bench/result.json`、`pair-before/`（基线）、`pair-after/`（首轮）、`pair-final/`（最终版）下的 `run/locust/`、`run/monitor/` 、`repeat/run/`（额外复验）及根目录 `final-it.log`。测试会话和造数凭据不得随报告提交。
+
 ## 客户历史兑现、薪资与合同导入边界（2026-12-20）
 
 2026-12-20，Windows、JDK 21，隔离 PostgreSQL/Redis/Neo4j；Flyway 新增 V78（客户兑现流水、员工薪资及版本、合同月薪）、V79（分享后续可见性、对接员工派生和统一修改申请视图）与 V80（旧授权并入对接员工、会员历史快照提升至微秒）。客户历史兑现样例只写入本地场景库 `output/local-docker/seed-v79/seed-business.sql`（8 位客户、11 个会员期、24 条兑现流水），不进入生产迁移。本地数据已核对待兑现金额不再统一为 10000，并生成 `zhao` 30 天 `URGENT`、`zhou` 60 天 `SOON` 两级合同提醒。
