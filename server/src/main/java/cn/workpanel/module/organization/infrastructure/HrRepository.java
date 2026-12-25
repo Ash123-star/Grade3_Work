@@ -330,20 +330,19 @@ public class HrRepository {
             """,actor.company(),actor.id(),item,attachment);
     }
 
-    public List<Map<String, Object>> reminders(Actor actor) {
+    public List<Map<String, Object>> reminders(Actor actor, LocalDate today) {
         return db.rows("""
-            SELECT n.id,n.object_id,c.title,c.ends_on,c.version,u.name AS employee_name,n.created_at,
-              (n.body->>'days')::int AS days,
-              greatest(0,(c.ends_on-(now() AT TIME ZONE 'Asia/Shanghai')::date)) AS "remainingDays",
-              CASE WHEN c.ends_on<(now() AT TIME ZONE 'Asia/Shanghai')::date THEN 'EXPIRED'
-                   WHEN (c.ends_on-(now() AT TIME ZONE 'Asia/Shanghai')::date)<=30 THEN 'URGENT' ELSE 'SOON' END AS level
-            FROM notifications n
-            JOIN employee_contracts c ON c.company_id=n.company_id AND c.id=n.object_id
+            SELECT c.id,c.id AS object_id,c.title,c.ends_on,c.version,u.name AS employee_name,c.created_at,
+              CASE WHEN c.ends_on <= d.day+30 THEN 30 ELSE 60 END AS days,
+              greatest(0,c.ends_on-d.day) AS "remainingDays",
+              CASE WHEN c.ends_on < d.day THEN 'EXPIRED'
+                   WHEN c.ends_on <= d.day+30 THEN 'URGENT' ELSE 'SOON' END AS level
+            FROM employee_contracts c
             JOIN users u ON u.company_id=c.company_id AND u.id=c.employee_id
-            WHERE n.company_id=? AND n.recipient_id=? AND n.type='CONTRACT_EXPIRY' AND c.status='SIGNED' AND n.body->>'version'=c.version::text
-              AND n.body->>'days' IN ('60','30')
-            ORDER BY n.sequence DESC LIMIT 100
-            """, actor.company(), actor.id());
+            CROSS JOIN (SELECT ?::date AS day) d
+            WHERE c.company_id=? AND c.status='SIGNED' AND c.ends_on <= d.day+60
+            ORDER BY c.ends_on,c.id
+            """, today, actor.company());
     }
 
     public List<Map<String, Object>> lockExpiring(LocalDate day, String company) {

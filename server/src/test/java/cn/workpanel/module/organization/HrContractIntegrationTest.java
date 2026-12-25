@@ -190,19 +190,46 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   return http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/api"+path)).header("Authorization","Bearer "+tokens.get(who)).header("Content-Type","application/json").method(method,java.net.http.HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(),java.net.http.HttpResponse.BodyHandlers.ofString()).statusCode();
  }
 
- @Test void allReminderNodesAndNoOtherDays() throws Exception {
-  for(int days:new int[]{60,30,7,0,1,31,61}) {
-   var b=command(attachment(admin));b.put("endsOn",LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(days).toString());String id=call(200,"POST","/hr/contracts",admin,b).get("id").asText();
-   reminders.scan(LocalDate.now(ZoneId.of("Asia/Shanghai")),company);assertEquals(Set.of(60,30).contains(days)?1:0,db.count("SELECT count(*) FROM outbox_events WHERE object_id=?",id));
+ @Test void remindersListAllOverdueAndUpcomingContractsBeforeNotificationsAreSent() throws Exception {
+  LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+  Map<String, Integer> dates = new LinkedHashMap<>();
+  for (int days : new int[]{-180, -1, 0, 1, 7, 30, 31, 60, 61}) {
+   var body = command(attachment(admin));
+   body.put("startsOn", today.minusDays(365).toString());
+   body.put("endsOn", today.plusDays(days).toString());
+   body.put("signedOn", today.minusDays(365).toString());
+   String id = call(200, "POST", "/hr/contracts", admin, body).path("id").asText();
+   dates.put(id, days);
   }
+
+  assertEquals(0, db.count("SELECT count(*) FROM notifications WHERE company_id=? AND type='CONTRACT_EXPIRY'", company));
+  var list = call(200, "GET", "/hr/reminders", admin, null);
+  assertEquals(8, list.size());
+  var expectedIds = dates.entrySet().stream().filter(e -> e.getValue() <= 60).map(Map.Entry::getKey).toList();
+  var actualIds = new ArrayList<String>();
+  for (var row : list) {
+   String id = row.path("object_id").asText();
+   int days = dates.get(id);
+   actualIds.add(id);
+   assertEquals(id, row.path("id").asText());
+   assertEquals(1, row.path("version").asInt());
+   assertEquals(today.plusDays(days).toString(), row.path("ends_on").asText());
+   assertEquals(Math.max(0, days), row.path("remainingDays").asInt());
+   assertEquals(days <= 30 ? 30 : 60, row.path("days").asInt());
+   assertEquals(days < 0 ? "EXPIRED" : days <= 30 ? "URGENT" : "SOON", row.path("level").asText());
+  }
+  assertEquals(expectedIds, actualIds);
+  call(403, "GET", "/hr/reminders", reviewer, null);
+
+  assertEquals(2, reminders.scan(today, company));
+  for (var entry : dates.entrySet()) {
+   assertEquals(Set.of(60, 30).contains(entry.getValue()) ? 1 : 0,
+     db.count("SELECT count(*) FROM outbox_events WHERE object_id=?", entry.getKey()));
+  }
+  assertEquals(2, reminders.scan(today.minusDays(30), company));
   messages.deliverNow();
-  var list=call(200,"GET","/hr/reminders",admin,null);
-  assertEquals(2,list.size());
-  var sixty=java.util.stream.StreamSupport.stream(list.spliterator(),false).filter(r->r.path("days").asInt()==60).findFirst().orElseThrow();
-  var thirty=java.util.stream.StreamSupport.stream(list.spliterator(),false).filter(r->r.path("days").asInt()==30).findFirst().orElseThrow();
-  assertEquals("SOON",sixty.path("level").asText());assertEquals(60,sixty.path("remainingDays").asInt());
-  assertEquals("URGENT",thirty.path("level").asText());assertEquals(30,thirty.path("remainingDays").asInt());
-  LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));
+  assertEquals(list, call(200, "GET", "/hr/reminders", admin, null));
+
   var expiring=call(200,"GET","/hr/contracts?filter=EXPIRING&limit=100",admin,null);
   assertEquals(6,expiring.path("total").asInt());
   for(var row:expiring.path("items")){
@@ -296,26 +323,29 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   String revisedOriginal = attachment(admin);
   var revise = command(revisedOriginal);
   revise.put("version", 1);
-  revise.put("endsOn", today.plusDays(65).toString());
+  revise.put("endsOn", today.plusDays(55).toString());
   var revised = call(200, "PUT", path, admin, revise);
   assertEquals("8000.00", revised.path("monthlySalary").asText());
   assertEquals("9000.00", call(200, "GET", "/admin/console/employees/" + employee + "/archive", admin, null).path("salary").asText());
-  assertEquals(0, call(200, "GET", "/hr/reminders", admin, null).size());
-  assertEquals(0, reminders.scan(today.plusDays(4), company));
-  assertEquals(1, reminders.scan(today.plusDays(5), company));
+  var revisedReminder = call(200, "GET", "/hr/reminders", admin, null);
+  assertEquals(1, revisedReminder.size());
+  assertEquals(2, revisedReminder.at("/0/version").asInt());
+  assertEquals(today.plusDays(55).toString(), revisedReminder.at("/0/ends_on").asText());
+  assertEquals(0, reminders.scan(today.minusDays(6), company));
+  assertEquals(1, reminders.scan(today.minusDays(5), company));
   messages.deliverNow();
-  assertEquals(2, call(200, "GET", "/hr/reminders", admin, null).at("/0/version").asInt());
+  assertEquals(revisedReminder, call(200, "GET", "/hr/reminders", admin, null));
 
   String renewedOriginal = attachment(admin);
   var renew = command(renewedOriginal);
   renew.put("version", 2);
-  renew.put("startsOn", today.plusDays(66).toString());
-  renew.put("endsOn", today.plusDays(65).toString());
+  renew.put("startsOn", today.plusDays(56).toString());
+  renew.put("endsOn", today.plusDays(55).toString());
   call(400, "POST", path + "/renew", admin, renew);
-  renew.put("startsOn", today.plusDays(65).toString());
+  renew.put("startsOn", today.plusDays(55).toString());
   call(400, "POST", path + "/renew", admin, renew);
   renew.put("endsOn", today.plusDays(95).toString());
-  renew.put("startsOn", today.plusDays(66).toString());
+  renew.put("startsOn", today.plusDays(56).toString());
   renew.put("monthlySalary", "9500");
   renew.put("attachmentId", revisedOriginal);
   call(400, "POST", path + "/renew", admin, renew);
@@ -330,10 +360,11 @@ class HrContractIntegrationTest extends IntegrationTestSupport {
   assertEquals(1, reminders.scan(today.plusDays(35), company));
   assertEquals(0, reminders.scan(today.plusDays(35), company));
   messages.deliverNow();
-  var visible = call(200, "GET", "/hr/reminders", admin, null);
-  assertEquals(1, visible.size());
-  assertEquals(3, visible.at("/0/version").asInt());
-  assertEquals(today.plusDays(95).toString(), visible.at("/0/ends_on").asText());
+  assertEquals(0, call(200, "GET", "/hr/reminders", admin, null).size());
+  assertEquals(1, db.count("""
+    SELECT count(*) FROM notifications
+    WHERE object_id=? AND type='CONTRACT_EXPIRY' AND body->>'version'='3' AND body->>'days'='60'
+    """, id));
   assertEquals(List.of(original, revisedOriginal, renewedOriginal), db.rows(
     "SELECT original_id FROM employee_contract_versions WHERE contract_id=? ORDER BY version", id)
     .stream().map(row -> Db.str(row, "original_id")).toList());

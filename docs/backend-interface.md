@@ -265,7 +265,7 @@ GET /employees与GET /managers增加business_position；目录增加manager_role
 
 Web 合同管理中，「待签署」对应 `DRAFT`，预览后经管理员确认，按保存返回的版本调用 `/submit`。独立制稿只下载文件，不产生草稿记录。「待归档」只选择已有 `PENDING_SIGNATURE`，回读员工和版本、显示只读合同信息，通过 `signed-originals` 上传新签署件后调用 `/sign`，不得复用未签稿。此流程不自动启用员工；新员工入职仍走签署材料核对入口。
 
-员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；换版必须提供新签署件。提醒列表返回当前管理账号本人最新100条合同提醒，不按历史接收人分派，每条含当前合同 `version`、`employee_name`、`days`、`remainingDays` 和 `level`（30 天内为 `URGENT`，60 天内为 `SOON`）。`POST /api/hr/reminders/run` 仅处理本公司上海当天距到期 60 天与 30 天两个节点，按合同版本、节点和接收人去重，不补发错过的历史节点，不生成 7 天或到期当天提醒；扫描后立即投递通知，`queued` 为本次新入队数量，随后 `GET /api/hr/reminders` 可直接读到。写接口不自动重试。
+员工目录返回数组，cursor为偏移、limit为1至100；合同列表返回items/total。合同详情返回数据库snake_case字段及历史recipients数组，历史返回version/snapshot/changed_by/changed_at。每次修订保留不可修改快照；换版必须提供新签署件。`GET /api/hr/reminders` 实时返回本公司已到期及 60 天内到期的当前已签合同，按截止日排序，每份合同一条，无分页。响应中的 `id` 和 `object_id` 均为合同 ID，`created_at` 为合同创建时间，`version` 为当前版本。`level` 为 `EXPIRED`（已到期）、`URGENT`（0 至 30 天）或 `SOON`（31 至 60 天），`days` 为 30 或 60 天档位，`remainingDays` 最小为 0。`POST /api/hr/reminders/run` 仅处理本公司上海当天距到期 60 天与 30 天两个节点，按合同版本、节点和接收人去重，不补发错过的历史节点，不生成 7 天或到期当天提醒；扫描后立即投递站内通知，`queued` 为本次新入队数量。合同提醒列表可直接读取，无需先扫描。写接口不自动重试。
 
 首次入职仍须按 §7.9 归档有效签署材料，完成后账号直接为 `ACTIVE`，不经过待确认状态。已入职员工在资料编辑中可由管理员停用或恢复启用；`DISABLED → ACTIVE` 不重复检查合同归档或合同有效期。权限、公司范围、版本、原因、组织合法性及唯一管理员校验不变，已撤销的旧会话不会随恢复而复活，员工须重新登录。历史待确认账号仍不能通过普通资料编辑绕过首次入职。
 

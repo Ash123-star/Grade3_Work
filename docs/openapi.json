@@ -18698,6 +18698,8 @@
     "/api/hr/reminders" : {
       "get" : {
         "tags" : [ "hr-controller" ],
+        "summary" : "查询即将到期和已到期的合同",
+        "description" : "限指定Web管理员。按上海自然日返回本公司已到期和60天内到期的已签合同，每个合同一条。只读、无分页。401未登录，403无权。",
         "operationId" : "hr_reminders",
         "responses" : {
           "200" : {

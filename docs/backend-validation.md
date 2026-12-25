@@ -271,6 +271,8 @@ V60 外部逐笔补记：同一隔离环境下上述四个后端测试类 43/43 
 
 合同终止与续签（2026-12-25，基于 `b6dd365b`）：`scripts/test-backend.ps1 -Tests 'HrContractIntegrationTest,ContractLifecycleIntegrationTest,AdminConsoleIntegrationTest#employedAccountsCanBeReenabledWithoutNewProofButMustLoginAgain'` 在本机隔离数据库通过 26 项，覆盖两条终止入口、旧会话撤销、最后一个管理员保护、员工月薪同步和新旧提醒切换。Web 构建通过，`npm.cmd run test:e2e -- contracts-v4.spec.ts --workers=2` 使用模拟接口通过 20 项，续签和终止弹窗截图位于 `output/web-redesign/`。扩大至员工管理完整测试类时有 7 项入职用例失败，未修改的 `b6dd365b` 复现同样失败。日志位于 `output/hr-contract-verification/`，本次未使用生产合同。
 
+到期提醒列表改为实时查询后，`scripts/test-backend.ps1 -Tests 'HrContractIntegrationTest,ContractLifecycleIntegrationTest'` 通过 25 项，覆盖逾期、当天、30 天和 60 天边界，以及站内通知重复记录不影响提醒条数。通过浏览器登录独立预览库，确认 3 份即将到期、2 份已到期，5 条均可打开续签弹窗。
+
 2026-12-17 本地复核（仅 `pandora-local` 演示公司）：`scripts/test-backend.ps1 -Tests 'SignedOriginalIntegrationTest,AdminConsoleIntegrationTest,ContractIntakeIntegrationTest,ContractLifecycleIntegrationTest,HrContractIntegrationTest,OrganizationIntegrationTest'` 在隔离数据容器通过 55 项；Web `npm run build` 通过，`contracts-v4.spec.ts`、`workbench.spec.ts` 和 `login.spec.ts` 共 22 项桌面和移动端模拟接口测试通过。核对历史筛选、当时的恢复启用材料校验、待确认用户的管理员查看及同版本下载。恢复规则现已由 #168 的账号启停验证替代。真实本机页面已验证会员侧栏金额与历史表、员工档案切换、待确认人员的草稿下载、3 份未签草稿、待归档空态及 9 页劳动合同翻页和专注阅读。转待签、选择待归档合同与上传签署件的前端测试为模拟接口，没有向日常库提交签署操作。数据库回读 23 人文件，20 份归档样本、3 份草稿，状态和入职日期未变；以上均不证明真实签署。日志见 `output/pandora-shad/contracts-v2/` 及其 `supplement/` 子目录，本地测试文件不提交。
 
 

@@ -7,8 +7,13 @@ import cn.workpanel.*;import cn.workpanel.module.message.application.MessageAppl
 @RestController @RequestMapping("/api/hr") public class HrController {
  private final HrService service;private final ContractReminders reminders;private final MessageApplicationService messages;private final HrAccess access;
  public HrController(HrService service,ContractReminders reminders,MessageApplicationService messages,HrAccess access){this.service=service;this.reminders=reminders;this.messages=messages;this.access=access;}
- /** 查询管理账号本人最新100条合同提醒，实时授权且只读幂等。 */
- @GetMapping("/reminders") @io.swagger.v3.oas.annotations.Operation(operationId="hr_reminders") public Object reminders(HttpServletRequest r){return service.reminders(Actor.current(r));}
+ /** 指定 Web 管理员查询本公司已到期及 60 天内到期的已签合同。无参数，不分页，只读幂等。401 未登录，403 无权。 */
+ @GetMapping("/reminders")
+ @io.swagger.v3.oas.annotations.Operation(operationId="hr_reminders", summary="查询即将到期和已到期的合同",
+     description="限指定Web管理员。按上海自然日返回本公司已到期和60天内到期的已签合同，每个合同一条。只读、无分页。401未登录，403无权。")
+ public Object reminders(HttpServletRequest r) {
+     return service.reminders(Actor.current(r));
+ }
  /** 查询管理账号能力，非有效管理员403，幂等。 */
  @GetMapping("/me") @io.swagger.v3.oas.annotations.Operation(operationId="hr_me") public Object me(HttpServletRequest r){return service.me(Actor.current(r));}
  /** 管理账号最小员工目录，不含身份证/手机号；幂等。 */

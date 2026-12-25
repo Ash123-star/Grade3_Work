@@ -36,7 +36,7 @@ public class HrService {
     }
 
     public List<Map<String, Object>> reminders(Actor request) {
-        return repo.reminders(access.require(request));
+        return repo.reminders(access.require(request), ContractDates.today());
     }
 
     public Map<String, Object> me(Actor request) {
